@@ -25,6 +25,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -187,12 +188,46 @@ class PerfCliTest {
     }
 
     @Test
+    fun hangsKeepsTheNewestAndCutsStacks() {
+        val app = fake()
+        app.hang(300)
+        val newest = app.hang(700)
+        val run = cli("hangs", "--limit", "1", "--stack-frames", "3")
+        assertEquals(ExitCode.OK, run.exitCode, run.toString())
+        assertEquals("newest 1 of 2 hangs (--limit 2 for all)", run.lines.first())
+        assertEquals(1, run.lines.count { it.startsWith("#") }, run.stdout)
+        assertEquals(3, run.lines.count { it.startsWith("    at ") }, run.stdout)
+        assertTrue(run.lines.contains("    … 9 more frames (--stack-frames 0 for all)"), run.stdout)
+
+        val jsonLines = cli("hangs", "--limit", "1", "--stack-frames", "3", "--json").lines
+        assertEquals(2, jsonLines.size, jsonLines.toString())
+        val hang = json(jsonLines[0])
+        assertEquals(newest.seq.toString(), hang["seq"]?.jsonPrimitive?.content)
+        assertEquals("true", hang["stacksCut"]?.jsonPrimitive?.content)
+        assertEquals(3, hang["stacks"]!!.jsonArray.single().jsonArray.size)
+        val cut = json(jsonLines[1])
+        assertEquals(listOf("cut", "hangs", "1", "2"), listOf("type", "what", "shown", "total").map { cut[it]?.jsonPrimitive?.content })
+        assertEquals(12, json(cli("hangs", "--stack-frames", "0", "--json").lines.last())["stacks"]!!.jsonArray.single().jsonArray.size)
+    }
+
+    @Test
+    fun snapshotKeepsTheNewestEvents() {
+        val app = fake()
+        repeat(3) { app.hang(300L + it) }
+        val parsed = cli("perf", "snapshot", "--json", "--events", "1").lines.map { json(it) }
+        assertEquals(1, parsed.count { it["type"]?.jsonPrimitive?.content == "perf.event" })
+        val cut = parsed.last()
+        assertEquals(listOf("cut", "events", "1", "3"), listOf("type", "what", "shown", "total").map { cut[it]?.jsonPrimitive?.content })
+        assertTrue(cli("perf", "snapshot", "--events", "1").lines.contains("events (newest 1 of 3):"))
+    }
+
+    @Test
     fun tailStreamsEventsAndSamplesAndHoldsWhatItStarted() {
         val app = fake()
         app.hang(500)
         val lines = LinkedBlockingQueue<String>()
         var exit = -1
-        val runner = thread(name = "test-perf-tail") { exit = cli("perf", "tail", "--samples", "--start", "cpu", stdout = LineSink(lines)).exitCode }
+        val runner = thread(name = "test-perf-tail") { exit = cli("perf", "tail", "--since", "0", "--samples", "--start", "cpu", stdout = LineSink(lines)).exitCode }
         fun next(): String = assertNotNull(lines.poll(10, TimeUnit.SECONDS), "no line")
         assertTrue(next().startsWith("jvm · remote control on"))
         val status = generateSequence { next() }.takeWhile { !it.startsWith("#") }.toList()

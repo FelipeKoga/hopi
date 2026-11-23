@@ -26,6 +26,10 @@ class CliArgsTest {
         assertIs<Invocation.Help>(parseInvocation(listOf("--help")))
         assertIs<Invocation.Help>(parseInvocation(listOf("help")))
         assertIs<Invocation.Help>(parseInvocation(listOf("list", "-h")))
+        assertIs<Invocation.Help>(parseInvocation(listOf("rules", "--help")))
+        // A flag's value is never a request for help.
+        val labelled = assertIs<Invocation.Run>(parseInvocation(listOf("mock", "add", "--match", "GET /a", "--status", "500", "--label", "-h")))
+        assertEquals("-h", labelled.args.values["--label"])
     }
 
     @Test

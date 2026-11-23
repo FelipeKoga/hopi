@@ -112,7 +112,7 @@ public class BridgeClient private constructor(
             val message = visible(reply.json.str("message").orEmpty())
             throw when (code) {
                 "NOT_FOUND" -> CliException(ExitCode.NOT_FOUND, message)
-                "BAD_REQUEST", "LIMIT" -> usageError("the bridge rejected the request: $message")
+                "BAD_REQUEST", "LIMIT" -> CliException(ExitCode.REJECTED, "the app rejected the request ($code): $message")
                 "UNSUPPORTED" -> CliException(ExitCode.UNSUPPORTED, message)
                 "SLOW_CLIENT" -> reply.json.long("since").let { since ->
                     SlowClientException(
@@ -122,7 +122,8 @@ public class BridgeClient private constructor(
                                 ?: "tail again with --since one below the lowest id still pending"),
                     )
                 }
-                else -> notReachable("bridge error ${code?.let(::visible)}: $message")
+                // The app answered: whatever the code, it refused.
+                else -> CliException(ExitCode.REJECTED, "the app rejected the request (${code?.let(::visible)}): $message")
             }
         }
         return reply

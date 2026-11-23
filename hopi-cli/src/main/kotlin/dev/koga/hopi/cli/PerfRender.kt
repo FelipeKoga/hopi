@@ -84,6 +84,7 @@ internal object PerfRender {
         threadsAsked: Boolean,
         pss: Pair<Long?, String?>?,
         lastSample: RemotePerfSample?,
+        maxEvents: Int = 20,
     ): List<String> {
         val lines = ArrayList<String>()
         status?.let { lines += "${visible(it.platform)} · running: ${it.running.joinToString(", ") { m -> m.name }.ifEmpty { "nothing" }}" }
@@ -117,7 +118,7 @@ internal object PerfRender {
             )
             lines += columns(rows)
         }
-        val shown = events.takeLast(MAX_SNAPSHOT_EVENTS)
+        val shown = events.takeLast(maxEvents)
         if (shown.isNotEmpty()) {
             lines += ""
             if (events.size > shown.size) lines += "events (newest ${shown.size} of ${events.size}):" else lines += "events:"
@@ -166,14 +167,21 @@ internal object PerfRender {
         }
     }
 
-    /** `hangs`: each hang's duration, screen and every stack it holds. */
-    fun hang(event: RemotePerfEvent): List<String> {
+    /** `hangs`: each hang's duration, screen and its stacks, each cut to [frames]; a repeated stack is named, not printed again. */
+    fun hang(event: RemotePerfEvent, frames: Int = Int.MAX_VALUE): List<String> {
         val lines = ArrayList<String>()
         lines += event(event)
         if (event.stackMissed) lines += "  (no stack: the main thread moved on during the capture)"
         event.stacks.forEachIndexed { i, stack ->
-            if (event.stacks.size > 1) lines += "  stack ${i + 1} of ${event.stacks.size}${STACK_TIMES.getOrNull(i)?.let { " ($it the threshold)" }.orEmpty()}"
-            stack.forEach { lines += "    at ${visible(it)}" }
+            val title = "  stack ${i + 1} of ${event.stacks.size}${STACK_TIMES.getOrNull(i)?.let { " ($it the threshold)" }.orEmpty()}"
+            val same = event.stacks.subList(0, i).indexOf(stack)
+            if (same >= 0) {
+                lines += "$title: same as stack ${same + 1}"
+                return@forEachIndexed
+            }
+            if (event.stacks.size > 1) lines += title
+            stack.take(frames).forEach { lines += "    at ${visible(it)}" }
+            if (stack.size > frames) lines += "    … ${stack.size - frames} more frames (--stack-frames 0 for all)"
         }
         return lines
     }
@@ -231,5 +239,4 @@ internal object PerfRender {
     /** The captures of one hang are taken at 1x, 2x and 4x its threshold. */
     private val STACK_TIMES = listOf("1x", "2x", "4x")
 
-    private const val MAX_SNAPSHOT_EVENTS = 20
 }

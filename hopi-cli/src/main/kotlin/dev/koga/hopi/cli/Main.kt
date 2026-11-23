@@ -62,14 +62,65 @@ internal fun runCli(argv: List<String>, environment: CliEnvironment): Int {
         } catch (_: StdoutClosedException) {
             // Nobody reads stdout any more; the error still goes to stderr.
         }
-        val hint = if (e.exitCode == ExitCode.USAGE) " (see hopi --help)" else ""
-        printError(environment.stderr, "hopi: ${e.message}$hint")
+        // Looked up in the raw arguments: a command line that failed to parse still asked for JSON.
+        if ("--json" in argv) {
+            printError(environment.stderr, errorLine(e))
+        } else {
+            val hint = if (e.exitCode == ExitCode.USAGE) " (see hopi --help)" else ""
+            printError(environment.stderr, "hopi: ${e.message}$hint")
+        }
         e.exitCode
     } catch (_: StdoutClosedException) {
         // `hopi tail | head -1`: the reader has what it wanted.
         ExitCode.OK
     }
 }
+
+/**
+ * With `--json`, a failure is also one JSON object, on stderr: `exit` and `code` name the exit
+ * code, and the fields an agent acts on come apart from the prose (the apps to choose from, the
+ * seq to resume a tail at).
+ */
+private fun errorLine(e: CliException): String {
+    val w = JsonWriter().beginObject()
+        .field("type", "error")
+        .field("exit", e.exitCode)
+        .field("code", ExitCode.name(e.exitCode))
+        .field("message", e.message.orEmpty())
+    when (e) {
+        is SlowClientException -> e.since?.let { w.field("since", it) }
+        is AmbiguousTargetException -> {
+            w.name("apps").beginArray()
+            e.apps.forEach { w.rawValue(appLine(it)) }
+            w.endArray()
+        }
+        else -> Unit
+    }
+    return w.endObject().toString()
+}
+
+/** Several apps answer and the command line names none of them. */
+internal class AmbiguousTargetException(val apps: List<FoundApp>, message: String) : CliException(ExitCode.USAGE, message)
+
+private fun appLine(app: FoundApp): String = JsonWriter().beginObject()
+    .field("type", "app")
+    .field("app", app.app)
+    .field("platform", app.platform.id)
+    .field("device", app.device)
+    .field("deviceName", app.deviceName)
+    .field("bridgeFile", app.bridgeFile?.toString())
+    .endObject()
+    .toString()
+
+/** `get` without --body shows this much of each body unless --max-body says otherwise. */
+internal const val DEFAULT_MAX_BODY: Long = 8 * 1024
+
+/** `hangs` shows the newest this many, each stack cut to [DEFAULT_STACK_FRAMES] frames. */
+internal const val DEFAULT_HANGS: Int = 5
+internal const val DEFAULT_STACK_FRAMES: Int = 20
+
+/** `perf snapshot` shows the newest this many events. */
+internal const val DEFAULT_SNAPSHOT_EVENTS: Int = 20
 
 private const val NO_APPS = "no app with a Hopi bridge found: run a debug build of the app (hopi devices lists the targets)"
 
@@ -99,6 +150,7 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
             Command.Curl -> curl()
             Command.Clear -> clear()
             Command.Viewer -> viewer()
+            Command.Mark -> mark()
             Command.MockAdd, Command.FailAdd, Command.DelayAdd, Command.EditAdd -> addRule()
             Command.RulesLs -> listRules()
             Command.RulesRm -> removeRules()
@@ -169,12 +221,18 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         PerfRender.status(status, summary, System.currentTimeMillis()).forEach(out::line)
     }
 
+    /** Summaries, series, the newest --events events after --since (20 unless --events all), threads. */
     private fun perfSnapshot() {
         val threads = "--threads" in args.switches
+        val keep = args.values["--events"]?.let { if (it == "all") Int.MAX_VALUE else positive(it, "--events") } ?: DEFAULT_SNAPSHOT_EVENTS
         withPerf { perf ->
-            val lines = perf.snapshot(points = PerfClient.DEFAULT_POINTS, threads = threads, pss = "--pss" in args.switches)
+            val all = perf.snapshot(points = PerfClient.DEFAULT_POINTS, threads = threads, pss = "--pss" in args.switches, since = args.since)
+            val events = all.filter { it.type == "perf.event" }
+            val shownEvents = events.takeLast(keep).toSet()
+            val lines = all.filter { it.type != "perf.event" || it in shownEvents }
             if (args.json) {
                 lines.forEach { out.line(it.raw) }
+                if (events.size > shownEvents.size) out.line(cutLine("events", shownEvents.size, events.size))
                 return@withPerf
             }
             val series = lines.mapNotNull { RemotePerfSeries.decode(it.json) }.associateBy { it.name }
@@ -182,7 +240,8 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
             PerfRender.snapshot(
                 status = lines.firstNotNullOfOrNull { RemotePerfStatus.decode(it.json) },
                 summary = lines.firstNotNullOfOrNull { RemotePerfSummary.decode(it.json) },
-                events = lines.mapNotNull { RemotePerfEvent.decode(it.json) },
+                events = events.mapNotNull { RemotePerfEvent.decode(it.json) },
+                maxEvents = keep,
                 threads = lines.firstOrNull { it.type == "perf.threads" }?.let { RemotePerfThread.decodeAll(it.json) },
                 threadsAsked = threads,
                 pss = pss,
@@ -191,21 +250,33 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         }
     }
 
-    /** Runs until interrupted or until the app goes away; a monitor named in --start runs exactly as long. */
+    /**
+     * Events from now on (all those held too with --since 0), until interrupted, until the app goes
+     * away, after --max events or at the end of --duration; a monitor named in --start runs exactly as long.
+     */
     private fun perfTail() {
         val start = PerfArgs.tailStart(args)
+        val max = args.values["--max"]?.let { positive(it, "--max") }
+        val stopAt = args.values["--duration"]?.let { System.nanoTime() + tailDuration(it) * 1_000_000 }
         withPerf { perf ->
+            val since = if (args.values["--since"] != null) {
+                args.since
+            } else {
+                perf.snapshot(series = listOf("cpu"), points = 1, events = true)
+                    .filter { it.type == "perf.event" }.mapNotNull { it.json.long("seq") }.maxOrNull() ?: 0
+            }
             perf.tail(
-                since = args.since,
+                since = since,
                 samples = "--samples" in args.switches,
                 fps = "--fps" in args.switches,
                 threads = "--threads" in args.switches,
                 start = start,
             )
             val closed = "the app closed the bridge connection (app stopped?)"
-            while (true) {
+            var shown = 0
+            while (max == null || shown < max) {
                 val reply = try {
-                    perf.next(closed)
+                    nextUntil(stopAt) { perf.next(closed) } ?: return@withPerf
                 } catch (e: SlowClientException) {
                     throw CliException(
                         e.exitCode,
@@ -213,6 +284,7 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
                             "run hopi perf tail --since ${e.since ?: "<the last seq shown>"} to resume without losing an event",
                     )
                 }
+                if (reply.type == "perf.event") shown++
                 if (args.json) {
                     out.line(reply.raw)
                 } else {
@@ -231,20 +303,31 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         }
     }
 
-    /** Every hang the app holds after --since, with all its stacks (a snapshot with full stacks). */
+    /** The newest --limit hangs after --since (5 unless given), each stack cut to --stack-frames (20; 0: all). */
     private fun hangs() {
+        val limit = args.values["--limit"]?.let { args.limit } ?: DEFAULT_HANGS
+        val frames = args.values["--stack-frames"]?.let { text ->
+            text.toIntOrNull()?.takeIf { it >= 0 } ?: throw usageError("--stack-frames must be a whole number ≥ 0 (0: every frame), not '$text'")
+        }?.takeIf { it > 0 } ?: if (args.values["--stack-frames"] != null) Int.MAX_VALUE else DEFAULT_STACK_FRAMES
         withPerf { perf ->
-            val lines = perf.snapshot(series = listOf("cpu"), points = 1, events = true, since = args.since, fullStacks = true)
+            val all = perf.snapshot(series = listOf("cpu"), points = 1, events = true, since = args.since, fullStacks = true)
                 .filter { it.type == "perf.event" && it.json.str("kind") == "hang" }
+            val lines = all.takeLast(limit)
             if (args.json) {
-                lines.forEach { out.line(it.raw) }
+                lines.forEach { out.line(CliJson.write(CliJson.cutStacks(it.json, frames))) }
+                if (all.size > lines.size) out.line(cutLine("hangs", lines.size, all.size))
             } else if (lines.isEmpty()) {
                 out.line("no hangs" + if (args.since > 0) " after #${args.since}" else "")
             } else {
-                lines.mapNotNull { RemotePerfEvent.decode(it.json) }.forEach { hang -> PerfRender.hang(hang).forEach(out::line) }
+                if (all.size > lines.size) out.line("newest ${lines.size} of ${all.size} hangs (--limit ${all.size} for all)")
+                lines.mapNotNull { RemotePerfEvent.decode(it.json) }.forEach { hang -> PerfRender.hang(hang, frames).forEach(out::line) }
             }
         }
     }
+
+    /** `{"type":"cut",...}`: a `--json` list shows [shown] of [total] [what]. */
+    private fun cutLine(what: String, shown: Int, total: Int): String =
+        JsonWriter().beginObject().field("type", "cut").field("what", what).field("shown", shown).field("total", total).endObject().toString()
 
     /** Perf commands send nothing before `hello` was verified, and nothing at all to an app without perf (exit 4). */
     private inline fun withPerf(block: (PerfClient) -> Unit) = withBridge(request = null) { client -> block(PerfClient(client)) }
@@ -434,8 +517,9 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         // Lost terminal writes leave transactions pending forever; say so, as tail's notice does.
         val notice = if (dropped > 0) BridgeSession.droppedNotice(dropped) else null
         if (args.json) {
-            notice?.let(out::line)
-            kept.forEach { out.line(it.raw) }
+            // On stderr: stdout holds transactions only, so `jq .id` reads every line.
+            notice?.let { printError(environment.stderr, it) }
+            kept.forEach { out.line(compact(it)) }
         } else {
             if (kept.isEmpty()) {
                 out.line(if (filter != null) "no matching transactions" else "no transactions")
@@ -446,10 +530,13 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         }
     }
 
+    /** A bridge line for `--json`, without its null fields. */
+    private fun compact(reply: Reply): String = CliJson.write(CliJson.withoutNulls(reply.json))
+
     /** The newest [limit] summaries above `--since` that pass [filter]; `list` was sent with the handshake. */
-    private fun summaries(client: BridgeClient, filter: TransactionFilter?, limit: Int): ArrayDeque<Reply> {
+    private fun summaries(client: BridgeClient, filter: TransactionFilter?, limit: Int, since: Long = args.since): ArrayDeque<Reply> {
         val kept = ArrayDeque<Reply>()
-        var since = args.since
+        var after = since
         while (true) {
             var page = 0
             while (true) {
@@ -457,25 +544,60 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
                 if (reply.type == "end") break
                 if (reply.type != "transaction") continue
                 page++
-                since = reply.json.long("id") ?: since
+                after = reply.json.long("id") ?: after
                 if (filter != null && !filter.matches(reply.json)) continue
                 kept.addLast(reply)
                 if (kept.size > limit) kept.removeFirst()
             }
             if (page < MAX_LIMIT) return kept
-            client.send(listRequest(since))
+            client.send(listRequest(after))
         }
     }
 
     /**
-     * HAR 1.2 or NDJSON on stdout, as the viewers export: every retained transaction (or the
-     * newest --limit) that passes the filters, each completed with `get` within the export budget.
+     * What the app holds now: the newest id, the oldest one still pending (null when none is), and
+     * the ids after that one which have ended already. `list` from 0 was sent with the handshake.
+     */
+    private class Baseline(val newest: Long, val oldestPending: Long?, val endedAfterPending: Set<Long>)
+
+    private fun baseline(client: BridgeClient): Baseline {
+        var newest = 0L
+        var oldestPending: Long? = null
+        val ended = HashSet<Long>()
+        while (true) {
+            var page = 0
+            while (true) {
+                val reply = client.reply()
+                if (reply.type == "end") break
+                if (reply.type != "transaction") continue
+                page++
+                val id = reply.json.long("id") ?: continue
+                newest = maxOf(newest, id)
+                if (reply.json.str("state") == "pending") {
+                    if (oldestPending == null) oldestPending = id
+                } else if (oldestPending != null) {
+                    ended += id
+                }
+            }
+            if (page < MAX_LIMIT) return Baseline(newest, oldestPending, ended)
+            client.send(listRequest(newest))
+        }
+    }
+
+    /**
+     * HAR 1.2 or NDJSON, as the viewers export: every retained transaction (or the newest --limit)
+     * that passes the filters, each completed with `get` within the export budget. On stdout, or
+     * in the --output file (what an agent should use: the bodies stay out of its context).
      */
     private fun export() {
         val format = when (val name = args.values["--format"] ?: "har") {
             "har" -> ExportFormat.Har
             "ndjson" -> ExportFormat.Ndjson
             else -> throw usageError("--format must be har or ndjson, not '$name'")
+        }
+        val output = args.values["--output"]?.let {
+            if (it.isEmpty()) throw usageError("--output needs a path")
+            Paths.get(it)
         }
         val filter = TransactionFilter.of(args)
         val limit = if (args.values["--limit"] != null) args.limit else MAX_LIMIT
@@ -491,7 +613,26 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
                 }
             }
             // The bridge redacted every line already, as for curl.
-            SessionExport.write(format, transactions, Redactor.Disabled, out.writer(), fetch, creatorVersion = "hopi-cli")
+            if (output == null) {
+                SessionExport.write(format, transactions, Redactor.Disabled, out.writer(), fetch, creatorVersion = "hopi-cli")
+            } else {
+                val written = try {
+                    Files.newBufferedWriter(output, Charsets.UTF_8).use { file ->
+                        SessionExport.write(format, transactions, Redactor.Disabled, file, fetch, creatorVersion = "hopi-cli")
+                    }
+                } catch (e: IOException) {
+                    throw usageError("cannot write $output: ${e.message}")
+                }
+                out.line(
+                    if (args.json) {
+                        JsonWriter().beginObject().field("type", "export").field("path", output.toString())
+                            .field("transactions", written.transactions).field("withoutBodies", written.withoutBodies).endObject().toString()
+                    } else {
+                        "exported ${written.transactions} transactions to $output"
+                    },
+                )
+                written
+            }
         }
         if (result.withoutBodies > 0) {
             printError(environment.stderr, "hopi: note: ${result.withoutBodies} of ${result.transactions} exported without bodies: over the export budget or gone from the app")
@@ -501,12 +642,36 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
     private fun listRequest(since: Long) =
         BridgeClient.request("list").field("since", since).field("limit", MAX_LIMIT).endObject().toString()
 
-    /** Runs until interrupted or until the app goes away; every line is flushed as it arrives. */
+    /**
+     * `mark`: the newest transaction id, for `wait --since` and `list --since` after an action.
+     * Plain text is the number alone, so `N=$(hopi mark)` needs no jq.
+     */
+    private fun mark() {
+        val newest = withBridge(listRequest(0)) { client -> baseline(client).newest }
+        out.line(if (args.json) JsonWriter().beginObject().field("type", "mark").field("since", newest).endObject().toString() else newest.toString())
+    }
+
+    /**
+     * New transactions as they happen (all retained ones too with --since 0), until interrupted,
+     * until the app goes away, after --max lines or at the end of --duration (exit 0 for both).
+     */
     private fun tail() {
         val filter = TransactionFilter.of(args)
-        val request = BridgeClient.request("tail").field("since", args.since).endObject().toString()
         val full = "--full-bodies" in args.switches
-        withBridge(if (full) null else request) { client ->
+        val max = args.values["--max"]?.let { positive(it, "--max") }
+        val stopAt = args.values["--duration"]?.let { System.nanoTime() + tailDuration(it) * 1_000_000 }
+        val explicit = args.values["--since"] != null
+        fun tailRequest(since: Long) = BridgeClient.request("tail").field("since", since).endObject().toString()
+        // With --since and no --full-bodies, tail goes out with the handshake, as before.
+        val pipelined = when {
+            !explicit -> listRequest(0)
+            full -> null
+            else -> tailRequest(args.since)
+        }
+        withBridge(pipelined) { client ->
+            // Without --since, only what ends from now on: the backlog would fill an agent's context.
+            val since = if (explicit) args.since else baseline(client).newest
+            val request = tailRequest(since)
             if (full) {
                 // An app whose hello does not offer it never gets the command, as in the viewers.
                 if (client.hello.json.bool("fullBodies") != true) {
@@ -518,49 +683,110 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
                 if (ack.type != "capture" || ack.json.bool("fullBodies") != true) {
                     throw CliException(ExitCode.UNSUPPORTED, "the app did not keep full bodies for this connection")
                 }
+            } else if (!explicit) {
+                client.send(request)
             }
             client.waitForever()
             if (!args.json) {
                 out.line(Render.tailRow(Render.SUMMARY_HEADER))
                 out.flush()
             }
-            while (true) {
-                val reply = client.reply(closedMessage = "the app closed the bridge connection (app stopped?)")
+            var shown = 0
+            while (max == null || shown < max) {
+                val reply = nextUntil(stopAt) { client.reply(closedMessage = "the app closed the bridge connection (app stopped?)") } ?: return@withBridge
                 when {
                     reply.type == "transaction" && filter != null && !filter.matches(reply.json) -> continue
-                    args.json -> out.line(reply.raw)
+                    args.json -> out.line(compact(reply))
                     reply.type == "transaction" -> out.line(Render.tailRow(Render.summaryCells(reply.json)))
                     reply.type == "notice" -> out.line(Render.droppedNotice(reply.json.long("dropped") ?: 0))
                     else -> continue
                 }
+                if (reply.type == "transaction") shown++
                 out.flush()
             }
         }
     }
+
+    /** The next line, or null once [stopAt] (a [System.nanoTime]) passes; with no [stopAt], waits as long as it takes. */
+    private inline fun nextUntil(stopAt: Long?, read: () -> Reply): Reply? {
+        if (stopAt == null) return read()
+        val left = (stopAt - System.nanoTime() + 999_999) / 1_000_000
+        if (left <= 0) return null
+        socketTimeout?.invoke(left.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+        return try {
+            read()
+        } catch (_: BridgeTimeoutException) {
+            null
+        } catch (e: CliException) {
+            if (System.nanoTime() >= stopAt) null else throw e
+        }
+    }
+
+    /** Set by [withBridge] to the open client's [BridgeClient.readTimeout]. */
+    private var socketTimeout: ((Int) -> Unit)? = null
+
+    private fun positive(text: String, flag: String): Int =
+        text.toIntOrNull()?.takeIf { it >= 1 } ?: throw usageError("$flag must be a whole number ≥ 1, not '$text'")
+
+    /** `--duration`: 500ms, 30s, 2m; at most an hour. */
+    private fun tailDuration(text: String): Long =
+        PerfArgs.duration(text, "--duration").takeIf { it in 1..3_600_000 } ?: throw usageError("--duration must be 1ms..60m")
 
     private fun get() {
         val part = args.values["--body"]?.also {
             if (it != "request" && it != "response") throw usageError("--body must be request or response, not '$it'")
             if (args.json) throw usageError("--body prints raw bytes: leave out --json")
         }
+        val headersOnly = "--headers-only" in args.switches
+        if (headersOnly && part != null) throw usageError("--headers-only and --body exclude each other")
+        if (headersOnly && args.values["--max-body"] != null) throw usageError("--headers-only and --max-body exclude each other")
+        // Null: the whole body. --body writes it whole unless --max-body says otherwise.
+        val maxBody: Long? = when {
+            headersOnly -> 0
+            args.values["--max-body"] != null -> byteCount(args.values.getValue("--max-body")).takeIf { it > 0 }
+            part != null -> null
+            else -> DEFAULT_MAX_BODY
+        }
         val detail = fetch()
         if (part == null) {
-            out.line(if (args.json) detail.raw else Render.detail(detail.json))
+            if (args.json) {
+                val json = if (maxBody == null) detail.json else CliJson.cutBodies(detail.json, maxBody)
+                out.line(CliJson.write(CliJson.withoutNulls(json)))
+            } else {
+                out.line(Render.detail(detail.json, maxBody))
+            }
             return
         }
         val body = ((detail.json[part] as? JsonObject)?.get("body") as? JsonObject)?.let(Render::capturedBody)
-        when {
-            body == null -> printError(environment.stderr, "hopi: note: no $part body")
-            body.skippedReason != null -> printError(environment.stderr, "hopi: note: the $part body was not captured: ${visible(body.skippedReason!!)}")
-            body.truncated -> printError(environment.stderr, "hopi: note: the $part body is truncated: ${body.bytes.size} of ${body.totalBytes ?: "unknown"} bytes captured (tail --full-bodies keeps whole ones)")
+            ?: throw CliException(ExitCode.NOT_FOUND, "transaction ${args.id} has no $part body")
+        body.skippedReason?.let { throw CliException(ExitCode.NOT_FOUND, "the $part body was not captured: ${visible(it)}") }
+        if (body.truncated) {
+            printError(environment.stderr, "hopi: note: the $part body is truncated: ${body.bytes.size} of ${body.totalBytes ?: "unknown"} bytes captured (tail --full-bodies keeps whole ones)")
         }
-        body?.let { out.bytes(it.bytes) }
+        if (maxBody != null && body.bytes.size > maxBody) {
+            printError(environment.stderr, "hopi: note: showing $maxBody of ${body.bytes.size} bytes (--max-body)")
+            out.bytes(body.bytes.copyOf(maxBody.toInt()))
+        } else {
+            out.bytes(body.bytes)
+        }
+    }
+
+    /** `--max-body`: bytes, or with a k or m suffix (64k); 0 means the whole body. */
+    private fun byteCount(text: String): Long {
+        val match = Regex("""(\d+)([kKmM]?)""").matchEntire(text) ?: throw usageError("--max-body takes bytes, 64k or 1m (0: the whole body), not '$text'")
+        val unit = when (match.groupValues[2].lowercase()) {
+            "k" -> 1024L
+            "m" -> 1024L * 1024
+            else -> 1L
+        }
+        return match.groupValues[1].toLongOrNull()?.times(unit)?.takeIf { it in 0..Int.MAX_VALUE } ?: throw usageError("--max-body is too large: '$text'")
     }
 
     /**
      * Blocks until a transaction that passes the filters ends (complete or failed), prints it and
-     * exits 0; exit 3 when --timeout passes first. Without --since only transactions newer than
-     * the newest one when it starts count, so an agent starts it, then triggers the request.
+     * exits 0; exit 6 when --timeout passes first. With --since (from `hopi mark`) any later one
+     * counts, ended already or not: the safe form. Without it, the ones that end after it connects,
+     * including those already in flight then; stderr says when it listens.
      */
     private fun waitFor() {
         val timeoutMs = args.values["--timeout"]?.let(::waitTimeout) ?: 30_000L
@@ -568,31 +794,28 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         val filter = TransactionFilter.of(args)
         val explicit = args.values["--since"] != null
         withBridge(if (explicit) null else listRequest(0)) { client ->
-            val since = if (explicit) args.since else summaries(client, null, 1).lastOrNull()?.json?.long("id") ?: 0
+            // In flight when it connects counts (the tap may have come first); ended before it does not.
+            val start = if (explicit) null else baseline(client)
+            val since = if (start == null) args.since else start.oldestPending?.let { it - 1 } ?: start.newest
+            val endedBefore = start?.endedAfterPending.orEmpty()
             client.send(BridgeClient.request("tail").field("since", since).endObject().toString())
+            printError(
+                environment.stderr,
+                if (args.json) JsonWriter().beginObject().field("type", "waiting").field("since", since).endObject().toString() else "hopi: waiting for a transaction after #$since",
+            )
             while (true) {
-                // Rounded up: a timeout that fires before the deadline would read as a lost bridge.
-                val left = (deadline - System.nanoTime() + 999_999) / 1_000_000
-                if (left <= 0) throw timedOut(timeoutMs)
-                client.readTimeout(left.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-                val reply = try {
-                    client.reply(closedMessage = "the app closed the bridge connection (app stopped?)")
-                } catch (_: BridgeTimeoutException) {
-                    throw timedOut(timeoutMs)
-                } catch (e: CliException) {
-                    if (System.nanoTime() >= deadline) throw timedOut(timeoutMs)
-                    throw e
-                }
+                val reply = nextUntil(deadline) { client.reply(closedMessage = "the app closed the bridge connection (app stopped?)") } ?: throw timedOut(timeoutMs)
                 if (reply.type != "transaction" || reply.json.str("state") == "pending") continue
+                if (reply.json.long("id") in endedBefore) continue
                 if (filter != null && !filter.matches(reply.json)) continue
-                out.line(if (args.json) reply.raw else Render.table(listOf(Render.SUMMARY_HEADER, Render.summaryCells(reply.json))).joinToString("\n"))
+                out.line(if (args.json) compact(reply) else Render.table(listOf(Render.SUMMARY_HEADER, Render.summaryCells(reply.json))).joinToString("\n"))
                 return@withBridge
             }
         }
     }
 
     private fun timedOut(timeoutMs: Long) =
-        CliException(ExitCode.NOT_FOUND, "no matching transaction ended within ${timeoutMs / 1000.0}s".replace(".0s", "s"))
+        CliException(ExitCode.TIMEOUT, "no matching transaction ended within ${timeoutMs / 1000.0}s".replace(".0s", "s"))
 
     /** 500ms, 30s, 2m; at most an hour. */
     private fun waitTimeout(text: String): Long {
@@ -640,24 +863,14 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
 
     private fun apps() {
         val found = Targets(environment).apps(args.platform, args.device)
+        // Exit 2, as every command that finds no app: an agent tests the exit code, not the text.
+        if (found.isEmpty()) throw notReachable("$NO_APPS; an iPhone on USB is not listed: pass its --device and --app")
         if (args.json) {
             found.forEach { out.line(appLine(it)) }
-        } else if (found.isEmpty()) {
-            out.line(NO_APPS)
         } else {
             Render.apps(found.map { listOf(it.app, it.platform.id, it.device ?: it.bridgeFile.toString(), it.deviceName) }).forEach(out::line)
         }
     }
-
-    private fun appLine(app: FoundApp): String = JsonWriter().beginObject()
-        .field("type", "app")
-        .field("app", app.app)
-        .field("platform", app.platform.id)
-        .field("device", app.device)
-        .field("deviceName", app.deviceName)
-        .field("bridgeFile", app.bridgeFile?.toString())
-        .endObject()
-        .toString()
 
     /**
      * The endpoint the command line names; without --app (and no --bridge-file), the only app
@@ -671,7 +884,8 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         val app = when (found.size) {
             1 -> found[0]
             0 -> throw notReachable("${args.command.wireName}: $NO_APPS; an iPhone on USB needs --app")
-            else -> throw usageError(
+            else -> throw AmbiguousTargetException(
+                found,
                 "several apps have a Hopi bridge, pass one: " +
                     found.joinToString("; ") { "--app ${it.app} " + if (it.bridgeFile != null) "--bridge-file ${it.bridgeFile}" else "--platform ${it.platform.id} --device ${it.device}" },
             )
@@ -682,6 +896,7 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
     private inline fun <T> withBridge(request: String?, block: (BridgeClient) -> T): T =
         openTarget().use { endpoint ->
             BridgeClient.connect(endpoint, environment.readTimeoutMs).use { client ->
+                socketTimeout = client::readTimeout
                 client.handshake(request)
                 block(client)
             }

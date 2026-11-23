@@ -14,6 +14,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The CLI against a bridge that answers with scripted lines, for replies the real bridge sends
@@ -62,20 +65,26 @@ class ScriptedBridgeTest {
             """{"type":"transaction","id":42,"method":"GET","url":"https://a.example/x","code":null,"ms":null,"reqBytes":0,"resBytes":0,"state":"pending"}""",
             """{"type":"error","code":"SLOW_CLIENT","message":"client fell behind","since":41}""",
         )
-        val run = runCapturing("tail", "--bridge-file", file, "--json")
+        val run = runCapturing("tail", "--since", "0", "--bridge-file", file, "--json")
         assertEquals(ExitCode.NOT_REACHABLE, run.exitCode, run.toString())
         assertEquals(1, run.lines.size, run.toString())
+        // --json: the error is an object, with the seq to resume at as a field.
+        val error = Json.parseToJsonElement(run.stderr.trim()).jsonObject
+        assertEquals("not_reachable", error["code"]!!.jsonPrimitive.content)
+        assertEquals("41", error["since"]!!.jsonPrimitive.content)
+        assertTrue("run hopi tail --since 41 to resume without losing a transaction" in error["message"]!!.jsonPrimitive.content, run.stderr)
+        val human = runCapturing("tail", "--since", "0", "--bridge-file", bridge(hello(), """{"type":"error","code":"SLOW_CLIENT","message":"x","since":41}"""))
         assertEquals(
             "hopi: the bridge disconnected this client for reading too slowly (SLOW_CLIENT): " +
                 "run hopi tail --since 41 to resume without losing a transaction\n",
-            run.stderr,
+            human.stderr,
         )
     }
 
     @Test
     fun tailFullBodiesOnAnAppWithoutThemIsUnsupportedAndSendsNothing() {
         // hello without "fullBodies": the CLI sends only hello, then stops with exit 4.
-        val run = runCapturing("tail", "--bridge-file", bridge(hello(), requests = 1), "--json", "--full-bodies")
+        val run = runCapturing("tail", "--since", "0", "--bridge-file", bridge(hello(), requests = 1), "--json", "--full-bodies")
         assertEquals(ExitCode.UNSUPPORTED, run.exitCode, run.toString())
         assertEquals("", run.stdout)
         assertTrue("does not offer full bodies" in run.stderr, run.stderr)
@@ -85,7 +94,9 @@ class ScriptedBridgeTest {
     fun listReportsDropsMadeBeforeItConnected() {
         val json = runCapturing("list", "--bridge-file", bridge(hello(dropped = 3), """{"type":"end"}"""), "--json")
         assertEquals(ExitCode.OK, json.exitCode, json.toString())
-        assertEquals(listOf("""{"type":"notice","dropped":3}"""), json.lines)
+        // On stderr: stdout holds transactions only.
+        assertEquals("", json.stdout)
+        assertEquals("""{"type":"notice","dropped":3}""", json.stderr.trim())
 
         val human = runCapturing("list", "--bridge-file", bridge(hello(dropped = 3), """{"type":"end"}"""))
         assertEquals(ExitCode.OK, human.exitCode, human.toString())

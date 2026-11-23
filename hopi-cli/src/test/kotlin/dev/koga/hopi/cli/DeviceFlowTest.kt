@@ -134,7 +134,8 @@ class DeviceFlowTest {
         val missing = android("list", "--app", APP, "--json", adb = Adb(fixture("adb-devices.txt")) { ok("$squatter\n") })
         assertEquals(ExitCode.NOT_REACHABLE, missing.exitCode, missing.toString())
         assertEquals("", missing.stdout, "a squatter's transactions reached stdout")
-        assertTrue(missing.stderr.startsWith(impostor), missing.stderr)
+        // --json: the same message, as the error object's message.
+        assertTrue(""""message":"${impostor.removePrefix("hopi: ")}""" in missing.stderr, missing.stderr)
 
         val guessed = androidBridge(proof = "0".repeat(64), key = null)
         val clearAdb = Adb(fixture("adb-devices.txt")) { ok("$guessed\n") }
@@ -209,7 +210,7 @@ class DeviceFlowTest {
         }
         val tail = thread {
             runCli(
-                listOf("tail", "--app", APP, "--json"),
+                listOf("tail", "--since", "0", "--app", APP, "--json"),
                 CliEnvironment(
                     stdout = stdout,
                     stderr = ByteArrayOutputStream(),
@@ -275,7 +276,7 @@ class DeviceFlowTest {
         var exit = -1
         val tail = thread {
             exit = runCli(
-                listOf("tail", "--app", APP, "--json"),
+                listOf("tail", "--since", "0", "--app", APP, "--json"),
                 CliEnvironment(
                     stdout = stdout,
                     stderr = stderr,
@@ -291,7 +292,9 @@ class DeviceFlowTest {
         closeables.removeAt(closeables.lastIndex).close()
         tail.join(10_000)
         assertFalse(tail.isAlive)
-        return exit to stderr.toString(Charsets.UTF_8)
+        // The tail ran with --json: its error is an object; the message is what the text form prints.
+        val error = Json.parseToJsonElement(stderr.toString(Charsets.UTF_8).trim()).jsonObject
+        return exit to "hopi: ${error["message"]!!.jsonPrimitive.content}\n"
     }
 
     @Test
@@ -335,7 +338,7 @@ class DeviceFlowTest {
         var exit = -1
         val tail = thread {
             exit = runCli(
-                listOf("tail", "--app", APP, "--json"),
+                listOf("tail", "--since", "0", "--app", APP, "--json"),
                 CliEnvironment(
                     stdout = stdout,
                     stderr = ByteArrayOutputStream(),

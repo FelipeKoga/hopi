@@ -863,7 +863,7 @@ curl: `@file` reads a host file, `@-` stdin, anything else is the literal text. 
 mock from a record inside the app. Durations take `ms` and `s`. `add` prints the rule
 (`#3  GET */users/*  mock 500 (61 B)  times 3`) and one `hopi: warning: …` line on stderr per
 `unsupported` entry. `rules ls` prints `ID ON PRI HITS MATCH ACTION`. New exit code 4: unsupported
-(rules off or absent in the app). Validation errors from the app are exit 1, like `BAD_REQUEST` today.
+(rules off or absent in the app). Validation errors from the app (`BAD_REQUEST`, `LIMIT`) are exit 5, rejected.
 
 ### In-process API (`hopi-api`, `dev.koga.hopi.rules`; Swift: `HopiRules.shared`)
 

@@ -90,7 +90,7 @@ class InstalledBinaryTest {
     @Test
     fun tailExitsQuietlyWhenItsReaderGoesAway() {
         record()
-        val process = start("tail", "--bridge-file", bridge.bridgeFile.toString(), "--json")
+        val process = start("tail", "--since", "0", "--bridge-file", bridge.bridgeFile.toString(), "--json")
         val reader: BufferedReader = process.inputStream.bufferedReader()
         assertTrue(reader.readLine().orEmpty().startsWith("""{"type":"transaction""""))
         // `hopi tail | head -1`: the reader is gone, so the next event's write fails.

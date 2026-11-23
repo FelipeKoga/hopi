@@ -21,6 +21,8 @@ import kotlinx.serialization.json.JsonPrimitive
 internal object Render {
     val SUMMARY_HEADER: List<String> = listOf("ID", "METHOD", "CODE", "TIME", "SIZE", "URL")
 
+    private const val MAX_URL_CHARS = 200
+
     /** Columns aligned to the right; the others, and always the last, to the left. */
     private val RIGHT_ALIGNED = setOf(0, 3, 4)
 
@@ -36,8 +38,10 @@ internal object Render {
         val time = summary.long("ms")?.let { "$it ms" } ?: "-"
         val size = if (state == "pending") "-" else formatBytes(summary.long("resBytes") ?: 0)
         val url = buildString {
-            append(visible(summary.str("url").orEmpty()))
-            if (summary.bool("urlTruncated") == true) append('…')
+            val shown = visible(summary.str("url").orEmpty())
+            // One row stays one short line; get <id> shows the whole URL.
+            append(shown.take(MAX_URL_CHARS))
+            if (shown.length > MAX_URL_CHARS || summary.bool("urlTruncated") == true) append('…')
             summary.str("finalUrl")?.let { final ->
                 append("  -> ").append(visible(final))
                 if (summary.bool("finalUrlTruncated") == true) append('…')
@@ -150,8 +154,12 @@ internal object Render {
         }
     }
 
-    /** The `get` detail: an overview block, then request and response headers and bodies. */
-    fun detail(detail: JsonObject): String = buildString {
+    /**
+     * The `get` detail: an overview block, then request and response headers and bodies, each body
+     * cut to [maxBody] bytes (null: whole; 0: left out, for --headers-only).
+     */
+    fun detail(detail: JsonObject, maxBody: Long? = null): String = buildString {
+        val id = detail.long("id")?.toString() ?: "<id>"
         appendLine("${visible(detail.str("method").orEmpty())} ${visible(detail.str("url").orEmpty())}")
         val overview = buildList {
             detail.str("finalUrl")?.let { add("Final URL" to visible(it)) }
@@ -169,12 +177,15 @@ internal object Render {
         }
         val width = overview.maxOf { it.first.length }
         overview.forEach { (key, value) -> appendLine("  ${key.padEnd(width)}  $value") }
-        exchange("Request", detail["request"] as? JsonObject)
+        exchange("Request", detail["request"] as? JsonObject, BodyView(id, "request", maxBody))
         // A failed exchange's response is what arrived before the failure.
-        exchange(if (detail.str("state") == "failed") "Response (partial)" else "Response", detail["response"] as? JsonObject)
+        exchange(if (detail.str("state") == "failed") "Response (partial)" else "Response", detail["response"] as? JsonObject, BodyView(id, "response", maxBody))
     }.trimEnd()
 
-    private fun StringBuilder.exchange(title: String, exchange: JsonObject?) {
+    /** Which body an exchange shows, for the hint to read the rest. */
+    private class BodyView(val id: String, val part: String, val maxBody: Long?)
+
+    private fun StringBuilder.exchange(title: String, exchange: JsonObject?, view: BodyView) {
         appendLine()
         appendLine("$title headers")
         val headers = headerPairs(exchange)
@@ -200,15 +211,24 @@ internal object Render {
             )
         }.joinToString(", ")
         val skipped = body.str("skippedReason")
+        val whole = "hopi get ${view.id} --body ${view.part}"
         when {
             skipped != null -> appendLine("$title body: not captured (${visible(skipped)}); $facts")
+            view.maxBody == 0L -> appendLine("$title body: $facts, left out (--headers-only; $whole prints it)")
             body.str("encoding") == "utf8" -> {
                 val text = body.str("text").orEmpty()
                 appendLine("$title body ($facts)")
-                // After pretty-printing, so whatever it decodes is escaped as well.
-                appendLine(visible(if (isJson(contentType, text)) prettyPrintJson(text) else text, multiline = true))
+                val shown = view.maxBody?.let { CliJson.utf8Prefix(text, it) } ?: text
+                if (shown.length == text.length) {
+                    // After pretty-printing, so whatever it decodes is escaped as well.
+                    appendLine(visible(if (isJson(contentType, text)) prettyPrintJson(text) else text, multiline = true))
+                } else {
+                    // Cut, so not pretty-printed: half a JSON document does not parse.
+                    appendLine(visible(shown, multiline = true))
+                    appendLine("… cut at ${formatBytes(shown.encodeToByteArray().size.toLong())} of ${formatBytes(captured)}: $whole for the whole body, or --max-body 0")
+                }
             }
-            else -> appendLine("$title body: binary, ${formatBytes(captured)} captured ($facts); --json has it as base64")
+            else -> appendLine("$title body: binary, ${formatBytes(captured)} captured ($facts); $whole > file writes its bytes")
         }
     }
 

@@ -70,9 +70,10 @@ perf start    [--frames] [--hangs [--hang-ms 250]] [--cpu] [--memory] [--interva
               [--for 10m | --no-expiry]       the app stops them when the lease ends
 perf stop     [--frames] [--hangs] [--cpu] [--memory]   none named: all
 perf status   one line per monitor: setting, owners, lease, counts
-perf snapshot [--threads] [--pss]             summaries, recent events, top threads
-perf tail     [--since SEQ] [--samples] [--fps] [--threads] [--start hangs,frames]
-hangs         [--since SEQ]                   every hang held, with main-thread stacks
+perf snapshot [--threads] [--pss] [--since SEQ] [--events N|all]   summaries, newest 20 events, top threads
+perf tail     [--since SEQ] [--samples] [--fps] [--threads] [--start hangs,frames] [--max N] [--duration D]
+              events from now on; --since 0 first replays the ones held
+hangs         [--since SEQ] [--limit N] [--stack-frames N]   newest 5 hangs, 20 frames per stack (0: all)
 ```
 
 What each monitor measures:
@@ -87,6 +88,9 @@ What each monitor measures:
 Good practice:
 
 - Start only the monitors you need, run the scenario, take one `snapshot`, then `stop`.
+- Prefer text over `--json` for `snapshot` and `hangs`: it is shorter. With `--json`, a
+  `{"type":"cut",...}` line says how many events or hangs were left out.
+- `perf tail` never ends on its own: give it `--duration 30s` or `--max N`.
 - `perf tail --start hangs` holds the monitor only while the tail runs.
 - Emulator and simulator frame times are not representative. Compare runs on the same target, or
   use a device.

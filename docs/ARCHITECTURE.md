@@ -2207,8 +2207,13 @@ behind.
 
 Human output: `list` and `tail` print aligned columns (`ID METHOD CODE TIME SIZE URL`; `...` is
 pending, `ERR` failed with the error after the URL); `tail` pads to fixed widths since it cannot
-measure rows ahead. `get` prints an overview block, then headers and bodies, JSON bodies
-pretty-printed with `prettyPrintJson`; a binary body is only described (`--json` has its base64).
+measure rows ahead; a URL is cut at 200 characters with `…`. `get` prints an overview block, then
+headers and bodies, each cut to `--max-body` (8 KB by default, `0` for whole, `--headers-only`
+for none) with a line naming `hopi get N --body …` for the rest; a whole JSON body is
+pretty-printed with `prettyPrintJson`, a cut one is not. A binary body is only described.
+`get --json` cuts the same way (`"cut":true`, `"shownBytes"`; a cut binary body loses `data`).
+`--json` lines are the bridge's with null fields left out, rewritten with core's `JsonWriter`, so
+strings stay escaped as the bridge escapes them.
 `list` ends with `! the app's store has dropped N transactions …` when `hello` reported drops.
 Every value that comes from the bridge (URL, method, error, header names and values, body text,
 content type, skip reason, and peer strings quoted in error messages) is printed with C0 controls
@@ -2216,15 +2221,20 @@ content type, skip reason, and peer strings quoted in error messages) is printed
 move the cursor, rewrite lines or send OSC sequences (clipboard writes) to the developer's
 terminal. `--json` needs nothing: JSON escapes them.
 
-Exit codes: 0 ok, 1 usage (including several targets without `--device` and a bridge
-`BAD_REQUEST`), 2 not reachable (no device, app not installed, app not running, bridge off, a
+Exit codes: 0 ok, 1 usage (including several targets without `--device`), 2 not reachable (no device, app not installed, app not running, bridge off, a
 `SLOW_CLIENT` disconnect, which says `run hopi tail --since N to resume without losing a transaction`, the app closing the connection, adb dropping the forward, a bridge that fails the Android proof), 3 not found (`get`/`curl` of an id the
 store does not hold, a rule id the app does not have, a perf event it no longer holds), 4
 unsupported (rules off or absent in the app's Hopi, no perf monitors in it, a monitor the platform
-lacks, or a perf start or stop with `remoteControl = false`). A rule the app rejects (`BAD_REQUEST`,
-`LIMIT`) is exit 1, as is a perf value out of range.
+lacks, or a perf start or stop with `remoteControl = false`), 5 rejected (the app answered
+`BAD_REQUEST`, `LIMIT` or a code the CLI does not know: a rule it refuses, a perf value out of
+range), 6 timeout (`wait` reached `--timeout`). `apps` with no app found is exit 2, and `get
+--body` with no such body (or one not captured) exit 3.
 The rule commands (`mock|fail|delay|edit add`, `rules ls|rm|clear|enable|disable|reset`)
-are listed in `hopi --help` and docs/design/rules.md ("CLI"). Every error is one actionable line on stderr, `hopi: <message>`.
+are listed in `hopi --help` and docs/design/rules.md ("CLI"). Every error is one actionable line on stderr, `hopi: <message>`;
+with `--json` (anywhere in the arguments, even when they fail to parse) it is one object instead:
+`{"type":"error","exit":N,"code":"usage|not_reachable|not_found|unsupported|rejected|timeout","message":…}`,
+with `apps` (one `hopi apps --json` object each) when several apps answer and `since` after a
+`SLOW_CLIENT`. `list --json` writes the dropped notice on stderr, so stdout holds transactions only.
 stdout is a buffered writer over the raw file descriptor (not `System.out`, which hides write
 errors), flushed once at the end, and after every line in `tail`; when stdout is closed (`hopi
 tail | head -1`) the CLI exits 0 without a message.

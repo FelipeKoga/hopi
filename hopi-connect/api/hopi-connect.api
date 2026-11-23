@@ -81,8 +81,11 @@ public final class dev/koga/hopi/connect/ExitCode {
 	public static final field NOT_FOUND I
 	public static final field NOT_REACHABLE I
 	public static final field OK I
+	public static final field REJECTED I
+	public static final field TIMEOUT I
 	public static final field UNSUPPORTED I
 	public static final field USAGE I
+	public final fun name (I)Ljava/lang/String;
 }
 
 public final class dev/koga/hopi/connect/ExportBudget {

@@ -38,6 +38,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -180,7 +181,15 @@ class CliBridgeTest {
         val none = runCapturing("list", "--json", jvmBridgeRoot = root.resolve("dead"))
         assertEquals(ExitCode.NOT_REACHABLE, none.exitCode, none.toString())
         assertTrue("no app with a Hopi bridge found" in none.stderr, none.stderr)
-        assertEquals(listOf("no app with a Hopi bridge found: run a debug build of the app (hopi devices lists the targets)"), runCapturing("apps", jvmBridgeRoot = root.resolve("dead")).lines)
+        val noApps = runCapturing("apps", jvmBridgeRoot = root.resolve("dead"))
+        assertEquals(ExitCode.NOT_REACHABLE, noApps.exitCode, noApps.toString())
+        assertEquals("", noApps.stdout)
+        assertTrue(noApps.stderr.startsWith("hopi: no app with a Hopi bridge found"), noApps.stderr)
+        val noAppsJson = runCapturing("apps", "--json", jvmBridgeRoot = root.resolve("dead"))
+        val error = parse(noAppsJson.stderr.trim())
+        assertEquals("error", error["type"]!!.jsonPrimitive.content)
+        assertEquals("not_reachable", error["code"]!!.jsonPrimitive.content)
+        assertEquals(ExitCode.NOT_REACHABLE.toString(), error["exit"]!!.jsonPrimitive.content)
 
         val second = JvmAgentBridge.start(HopiStore(), root.resolve("second"), app = "dev.koga.other")
         try {
@@ -188,6 +197,10 @@ class CliBridgeTest {
             assertEquals(ExitCode.USAGE, several.exitCode, several.toString())
             assertTrue("several apps have a Hopi bridge, pass one: --app $APP --bridge-file $bridgeFile" in several.stderr, several.stderr)
             assertTrue("--app dev.koga.other --bridge-file" in several.stderr, several.stderr)
+            // With --json, the choices come as data.
+            val choices = parse(runCapturing("list", "--json", jvmBridgeRoot = root).stderr.trim())
+            assertEquals("usage", choices["code"]!!.jsonPrimitive.content)
+            assertEquals(setOf(APP, "dev.koga.other"), choices["apps"]!!.jsonArray.map { it.jsonObject["app"]!!.jsonPrimitive.content }.toSet())
         } finally {
             second.close()
         }
@@ -216,7 +229,8 @@ class CliBridgeTest {
 
         val ndjson = cli("export", "--bridge-file", bridgeFile, "--format", "ndjson", "--limit", "1")
         assertEquals(ExitCode.OK, ndjson.exitCode, ndjson.toString())
-        assertEquals(cli("get", missing.id.toString(), "--bridge-file", bridgeFile, "--json").lines, ndjson.lines)
+        // get --json is the same line, without its null fields.
+        assertEquals(cli("get", missing.id.toString(), "--bridge-file", bridgeFile, "--json").lines.map(::parse), ndjson.lines.map { CliJson.withoutNulls(parse(it)) })
         assertTrue("--format must be har or ndjson" in cli("export", "--bridge-file", bridgeFile, "--format", "csv").stderr)
     }
 
@@ -236,7 +250,7 @@ class CliBridgeTest {
         assertEquals(fresh.id, parse(done.lines.single())["id"]!!.jsonPrimitive.content.toLong())
 
         val timeout = cli("wait", "--bridge-file", bridgeFile, "--url", "/never", "--timeout", "300ms")
-        assertEquals(ExitCode.NOT_FOUND, timeout.exitCode, timeout.toString())
+        assertEquals(ExitCode.TIMEOUT, timeout.exitCode, timeout.toString())
         assertTrue("no matching transaction ended within 0.3s" in timeout.stderr, timeout.stderr)
         // --since takes what is already there.
         val old = cli("wait", "--bridge-file", bridgeFile, "--status", "404", "--since", "0", "--json", "--timeout", "5s")
@@ -284,7 +298,8 @@ class CliBridgeTest {
         assertEquals(1, run.lines.size)
         val detail = parse(run.lines.single())
         assertEquals(
-            listOf("type", "id", "startedAt", "method", "url", "state", "source", "code", "ms", "protocol", "error", "request", "response"),
+            // Null fields (error) are left out.
+            listOf("type", "id", "startedAt", "method", "url", "state", "source", "code", "ms", "protocol", "request", "response"),
             detail.keys.toList(),
         )
         val request = detail["request"]!!.jsonObject
@@ -297,10 +312,71 @@ class CliBridgeTest {
         val responseBody = detail["response"]!!.jsonObject["body"]!!.jsonObject
         assertEquals("""{"id":7,"name":"a'b"}""", responseBody["text"]!!.jsonPrimitive.content)
         assertEquals(
-            listOf("encoding", "text", "truncated", "capturedBytes", "totalBytes", "contentType", "skippedReason"),
+            listOf("encoding", "text", "truncated", "capturedBytes", "totalBytes", "contentType"),
             responseBody.keys.toList(),
         )
         assertFalse("secret-value" in run.stdout)
+    }
+
+    @Test
+    fun getCutsBodiesToMaxBodyAndCanLeaveThemOut() {
+        val post = postUser()
+        val id = post.id.toString()
+        val cut = parse(cli("get", id, "--bridge-file", bridgeFile, "--json", "--max-body", "5").lines.single())
+        val body = cut["response"]!!.jsonObject["body"]!!.jsonObject
+        assertEquals("{\"id\"", body["text"]!!.jsonPrimitive.content)
+        assertEquals("true", body["cut"]!!.jsonPrimitive.content)
+        assertEquals("5", body["shownBytes"]!!.jsonPrimitive.content)
+        // Under the default 8 KB, nothing is cut.
+        assertNull(parse(cli("get", id, "--bridge-file", bridgeFile, "--json").lines.single())["response"]!!.jsonObject["body"]!!.jsonObject["cut"])
+
+        val human = cli("get", id, "--bridge-file", bridgeFile, "--max-body", "5").stdout
+        assertTrue("… cut at 5 B of 21 B: hopi get $id --body response for the whole body, or --max-body 0" in human, human)
+        val headers = cli("get", id, "--bridge-file", bridgeFile, "--headers-only").stdout
+        assertTrue("Response body: application/json" in headers && "left out (--headers-only; hopi get $id --body response prints it)" in headers, headers)
+        assertFalse("\"name\"" in headers, headers)
+        val headersJson = parse(cli("get", id, "--bridge-file", bridgeFile, "--json", "--headers-only").lines.single())
+        assertNull(headersJson["request"]!!.jsonObject["body"]!!.jsonObject["text"])
+
+        assertEquals("{\"id\"", cli("get", id, "--bridge-file", bridgeFile, "--body", "response", "--max-body", "5").stdout)
+        assertTrue("exclude each other" in cli("get", id, "--bridge-file", bridgeFile, "--headers-only", "--body", "request").stderr)
+    }
+
+    @Test
+    fun getBodyThatIsNotThereIsExitThree() {
+        val get = getPath("/a")
+        val run = cli("get", get.id.toString(), "--bridge-file", bridgeFile, "--body", "request")
+        assertEquals(ExitCode.NOT_FOUND, run.exitCode, run.toString())
+        assertEquals("", run.stdout)
+        assertTrue("has no request body" in run.stderr, run.stderr)
+    }
+
+    @Test
+    fun markThenWaitSinceFindsARequestThatEndedBeforeWaitStarted() {
+        getPath("/missing")
+        val mark = cli("mark", "--bridge-file", bridgeFile)
+        assertEquals(ExitCode.OK, mark.exitCode, mark.toString())
+        val since = mark.stdout.trim().toLong()
+        // Another path: the helper returns the first ended transaction with that URL.
+        val fresh = getPath("/fresh")
+        getPath("/missing")
+        val run = cli("wait", "--bridge-file", bridgeFile, "--since", since.toString(), "--json", "--timeout", "5s")
+        assertEquals(ExitCode.OK, run.exitCode, run.toString())
+        assertEquals(fresh.id, parse(run.lines.single())["id"]!!.jsonPrimitive.content.toLong())
+        assertTrue(parse(cli("mark", "--bridge-file", bridgeFile, "--json").lines.single())["since"]!!.jsonPrimitive.content.toLong() >= fresh.id)
+    }
+
+    @Test
+    fun tailStartsFromNowAndStopsAtMaxOrDuration() {
+        getPath("/a")
+        getPath("/b")
+        // From now: the two retained ones are not replayed, and nothing new ends in 300 ms.
+        val live = cli("tail", "--bridge-file", bridgeFile, "--json", "--duration", "300ms")
+        assertEquals(ExitCode.OK, live.exitCode, live.toString())
+        assertEquals("", live.stdout)
+        val first = cli("tail", "--bridge-file", bridgeFile, "--json", "--since", "0", "--max", "1")
+        assertEquals(ExitCode.OK, first.exitCode, first.toString())
+        assertTrue(parse(first.lines.single())["url"]!!.jsonPrimitive.content.contains("/a?"), first.stdout)
     }
 
     @Test
@@ -360,7 +436,7 @@ class CliBridgeTest {
         var exit = -1
         val tail = thread(name = "test-tail") {
             exit = runCli(
-                listOf("tail", "--bridge-file", bridgeFile, "--json"),
+                listOf("tail", "--since", "0", "--bridge-file", bridgeFile, "--json"),
                 CliEnvironment(stdout = LineSink(lines), stderr = stderr, shutdownHooks = RecordingShutdownHooks()),
             )
         }
@@ -380,7 +456,8 @@ class CliBridgeTest {
         tail.join(10_000)
         assertFalse(tail.isAlive)
         assertEquals(ExitCode.NOT_REACHABLE, exit)
-        assertTrue(stderr.toString().startsWith("hopi: the app closed the bridge connection"), stderr.toString())
+        // --json: the error is an object on stderr.
+        assertTrue(""""message":"the app closed the bridge connection""" in stderr.toString(), stderr.toString())
     }
 
     @Test
@@ -390,7 +467,7 @@ class CliBridgeTest {
         val lines = LinkedBlockingQueue<String>()
         val tail = thread(name = "test-tail") {
             runCli(
-                listOf("tail", "--bridge-file", bridgeFile, "--json", "--full-bodies"),
+                listOf("tail", "--since", "0", "--bridge-file", bridgeFile, "--json", "--full-bodies"),
                 CliEnvironment(stdout = LineSink(lines), stderr = ByteArrayOutputStream(), shutdownHooks = RecordingShutdownHooks()),
             )
         }
@@ -414,7 +491,7 @@ class CliBridgeTest {
         val lines = LinkedBlockingQueue<String>()
         val tail = thread(name = "test-tail") {
             runCli(
-                listOf("tail", "--bridge-file", bridgeFile),
+                listOf("tail", "--since", "0", "--bridge-file", bridgeFile),
                 CliEnvironment(stdout = LineSink(lines), stderr = ByteArrayOutputStream(), shutdownHooks = RecordingShutdownHooks()),
             )
         }

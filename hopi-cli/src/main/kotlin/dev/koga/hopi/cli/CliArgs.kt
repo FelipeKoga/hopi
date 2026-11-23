@@ -16,13 +16,14 @@ internal enum class Command(val wireName: String, val ids: Ids, val flags: Set<S
     Devices("devices", Ids.NONE, setOf("--json", "--platform")),
     Apps("apps", Ids.NONE, setOf("--json", "--platform", "--device")),
     List("list", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--json", "--limit", "--since")),
-    Tail("tail", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--json", "--since", "--full-bodies")),
-    Get("get", Ids.ONE, TARGET_FLAGS + setOf("--json", "--body")),
+    Tail("tail", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--json", "--since", "--full-bodies", "--max", "--duration")),
+    Get("get", Ids.ONE, TARGET_FLAGS + setOf("--json", "--body", "--max-body", "--headers-only")),
     Wait("wait", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--json", "--since", "--timeout")),
     Curl("curl", Ids.ONE, TARGET_FLAGS),
     Clear("clear", Ids.NONE, TARGET_FLAGS + "--json"),
-    Export("export", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--format", "--limit", "--since")),
+    Export("export", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--format", "--limit", "--since", "--output")),
     Viewer("viewer", Ids.NONE, setOf("--app", "--platform", "--device")),
+    Mark("mark", Ids.NONE, TARGET_FLAGS + "--json"),
     MockAdd("mock add", Ids.NONE, RULE_FLAGS + setOf("--status", "--header", "--body", "--from", "--delay")),
     FailAdd("fail add", Ids.NONE, RULE_FLAGS + setOf("--with", "--after")),
     DelayAdd("delay add", Ids.NONE, RULE_FLAGS + setOf("--before-request", "--before-response")),
@@ -41,9 +42,9 @@ internal enum class Command(val wireName: String, val ids: Ids, val flags: Set<S
     PerfStart("perf start", Ids.NONE, TARGET_FLAGS + MONITOR_FLAGS + setOf("--json", "--hang-ms", "--interval", "--for", "--no-expiry")),
     PerfStop("perf stop", Ids.NONE, TARGET_FLAGS + MONITOR_FLAGS + "--json"),
     PerfStatus("perf status", Ids.NONE, TARGET_FLAGS + "--json"),
-    PerfSnapshot("perf snapshot", Ids.NONE, TARGET_FLAGS + setOf("--json", "--threads", "--pss")),
-    PerfTail("perf tail", Ids.NONE, TARGET_FLAGS + setOf("--json", "--since", "--samples", "--fps", "--threads", "--start")),
-    Hangs("hangs", Ids.NONE, TARGET_FLAGS + setOf("--json", "--since")),
+    PerfSnapshot("perf snapshot", Ids.NONE, TARGET_FLAGS + setOf("--json", "--threads", "--pss", "--since", "--events")),
+    PerfTail("perf tail", Ids.NONE, TARGET_FLAGS + setOf("--json", "--since", "--samples", "--fps", "--threads", "--start", "--max", "--duration")),
+    Hangs("hangs", Ids.NONE, TARGET_FLAGS + setOf("--json", "--since", "--limit", "--stack-frames")),
     ;
 
     val takesId: Boolean get() = ids != Ids.NONE
@@ -68,7 +69,7 @@ internal val REPEATABLE: Set<String> = setOf(
 
 /** Flags without a value. */
 private val SWITCHES = setOf(
-    "--json", "--disabled", "--allow-other-origin", "--full-bodies", "--frames", "--hangs", "--cpu", "--memory", "--no-expiry", "--threads", "--pss", "--samples", "--fps",
+    "--json", "--disabled", "--allow-other-origin", "--full-bodies", "--headers-only", "--frames", "--hangs", "--cpu", "--memory", "--no-expiry", "--threads", "--pss", "--samples", "--fps",
 )
 
 /** `perf start` and `perf stop`: one switch per monitor, named as on the wire. */
@@ -114,8 +115,10 @@ internal sealed interface Invocation {
     class Run(val args: CliArgs) : Invocation
 }
 
-internal const val DEFAULT_LIMIT: Int = 100
+internal const val DEFAULT_LIMIT: Int = 20
 internal const val MAX_LIMIT: Int = 10_000
+
+private val HELP = setOf("-h", "--help")
 
 /** The `--app` pattern (see [TargetIds]). */
 private val APP_ID = TargetIds.APP
@@ -123,10 +126,10 @@ private val APP_ID = TargetIds.APP
 private val DEVICE_ID = TargetIds.DEVICE
 
 internal fun parseInvocation(argv: kotlin.collections.List<String>): Invocation {
-    if (argv.isEmpty() || argv.any { it == "-h" || it == "--help" || it == "help" && argv.size == 1 }) {
-        return Invocation.Help
-    }
+    // Only in a flag's place: `--label -h` is a label, not a request for help.
+    if (argv.isEmpty() || argv[0] in HELP || argv[0] == "help" && argv.size == 1) return Invocation.Help
     val twoWords = argv[0] in NOUNS
+    if (twoWords && argv.getOrNull(1) in HELP) return Invocation.Help
     val name = if (twoWords) argv[0] + " " + (argv.getOrNull(1) ?: throw usageError("${argv[0]} needs a subcommand")) else argv[0]
     val command = Command.entries.firstOrNull { it.wireName == name }
         ?: throw usageError("unknown command '$name'")
@@ -138,6 +141,7 @@ internal fun parseInvocation(argv: kotlin.collections.List<String>): Invocation 
     var i = if (twoWords) 2 else 1
     while (i < argv.size) {
         val arg = argv[i++]
+        if (arg in HELP) return Invocation.Help
         if (!arg.startsWith("--")) {
             if (command.ids == Ids.NONE || command.ids == Ids.ONE && positional.isNotEmpty()) {
                 throw usageError("unexpected argument '$arg' for ${command.wireName}")
@@ -210,18 +214,23 @@ internal val USAGE_TEXT: String = """
     |  apps                    list the apps whose Hopi bridge answers (Android, simulators, JVM),
     |                          with the --platform, --device and --app that reach each
     |  list                    the newest transactions (--limit, default $DEFAULT_LIMIT), oldest first
-    |  tail [--full-bodies]    retained transactions, then live events until interrupted; with
+    |  mark                    the newest transaction id, for --since: N=$(hopi mark), act, hopi wait --since ${'$'}N
+    |  wait [--timeout 30s]    until a transaction passing --url, --method, --status ends, then print it
+    |                          (exit 6 at the timeout); --since N: any after N, ended already or not;
+    |                          else the ones that end after it connects (stderr says when)
+    |  tail [--full-bodies]    transactions as they end, until interrupted, --max N lines or --duration D;
+    |                          --since N replays the retained ones after N first (0: all); with
     |                          --full-bodies, requests that start while it runs keep whole bodies
     |                          (8 to 64 MB, by the app's memory), for hopi get while tail runs
-    |  get <id>                full detail of one transaction, bodies included
-    |  get <id> --body request|response   that body's bytes alone, for jq or a file
-    |  wait [--timeout 30s]    until a transaction passing --url, --method, --status ends, then print it;
-    |                          only ones after --since, else after the newest when it starts
-    |                          (exit 3 at the timeout)
+    |  get <id>                one transaction: overview, headers, each body cut to --max-body
+    |                          (default 8k; 0: whole), or --headers-only
+    |  get <id> --body request|response   that body's bytes alone, whole, for jq or a file
+    |                          (exit 3 when there is none)
     |  curl <id>               the request as a cURL command
     |  clear                   drop every recorded transaction
-    |  export [--format har|ndjson]   every retained transaction (or the newest --limit) with headers
-    |                          and bodies, on stdout: HAR 1.2 (default) or one get --json line each
+    |  export [--format har|ndjson] [--output FILE]   every retained transaction (or the newest
+    |                          --limit) with headers and bodies, to FILE or stdout: HAR 1.2 (default)
+    |                          or one get --json line each
     |  viewer                  open the macOS viewer (Hopi.app); with --app it connects to that app
     |
     |Rules (in the app's memory only; gone when it restarts):
@@ -250,10 +259,13 @@ internal val USAGE_TEXT: String = """
     |                [--for 10m | --no-expiry]   the app stops them when the lease ends (10m)
     |  perf stop     [--frames] [--hangs] [--cpu] [--memory]   none named: all, whoever started them
     |  perf status   one line per monitor: setting, owners and lease, counts
-    |  perf snapshot [--threads] [--pss]   summaries, recent events, the top threads
-    |  perf tail     [--since SEQ] [--samples] [--fps] [--threads] [--start hangs,frames]
-    |                events (and samples) as they happen; --start holds monitors until it ends
-    |  hangs         [--since SEQ]   every hang the app holds, with its main-thread stacks
+    |  perf snapshot [--threads] [--pss] [--since SEQ] [--events N|all]   summaries, the newest
+    |                events (20), the top threads
+    |  perf tail     [--since SEQ] [--samples] [--fps] [--threads] [--start hangs,frames] [--max N]
+    |                [--duration D]   events (and samples) from now on (--since 0: the held ones
+    |                first); --start holds monitors until it ends
+    |  hangs         [--since SEQ] [--limit N] [--stack-frames N]   the newest hangs (5), each with its
+    |                main-thread stacks cut to 20 frames (0: all)
     |
     |Options:
     |  --app <id>              applicationId (Android) or bundle id (iOS); when left out, the only
@@ -262,17 +274,19 @@ internal val USAGE_TEXT: String = """
     |  --device <id>           adb serial, simulator UDID or USB iPhone UDID, when several are attached;
     |                          an iPhone is picked unnamed only when no adb device or simulator is ready
     |  --bridge-file <path>    bridge.json of a JVM process (implies --platform jvm)
-    |  --json                  NDJSON output, one object per line (the stable contract for agents)
-    |  --limit <n>             list: at most n transactions, 1..$MAX_LIMIT
+    |  --json                  NDJSON output, one object per line (the stable contract for agents);
+    |                          null fields left out; a failure is also one object on stderr:
+    |                          {"type":"error","exit":2,"code":"not_reachable","message":...}
+    |  --limit <n>             list, export, hangs: at most n, 1..$MAX_LIMIT
     |  --url <text>            list, tail, export, wait: only URLs containing text (any case)
     |  --method <M,...>        list, tail, export, wait: only these methods (GET,POST)
     |  --status <S,...>        list, tail, export, wait: only these codes, classes, failed or pending (404,5xx,failed);
     |                          list keeps the newest --limit that match
-    |  --since <id>            list, tail: only transactions with a greater id;
-    |                          perf tail, hangs: only events with a greater seq
+    |  --since <id>            list, tail, wait, export: only transactions with a greater id;
+    |                          perf snapshot, perf tail, hangs: only events with a greater seq
     |  -h, --help              this help
     |
-    |Exit codes: 0 ok, 1 usage (or rejected by the app), 2 not reachable (no device, app not running,
-    |bridge off), 3 not found, 4 unsupported (rules off or absent, no perf monitors in the app, or
-    |a monitor the platform lacks).
+    |Exit codes: 0 ok, 1 usage, 2 not reachable (no device, app not running or suspended, bridge
+    |off), 3 not found, 4 unsupported (rules off or absent, no perf monitors in the app, or a monitor
+    |the platform lacks), 5 rejected by the app, 6 timeout (wait).
 """.trimMargin()

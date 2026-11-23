@@ -74,11 +74,11 @@ Or build it: `./gradlew :hopi-cli:installDist` (`hopi-cli/build/install/hopi-cli
 ```bash
 hopi apps                                         # apps with Hopi; with one, --app is optional
 hopi list --status 4xx,5xx,failed --url /users    # filter what was captured
-hopi wait --url /login --json                     # block until a new matching request ends
-hopi get 42 --body response | jq .                # one body, raw
+N=$(hopi mark); hopi wait --since $N --url /login # after an action: the first matching request
+hopi get 42 --body response | jq .                # one body, raw (get alone cuts bodies to 8 KB)
 hopi tail --full-bodies --json                    # live, whole bodies
 hopi mock add --from 42 --status 500              # mock that request's response
-hopi export > session.har                         # HAR or NDJSON
+hopi export --output session.har                  # HAR or NDJSON
 hopi perf start --frames --hangs && hopi hangs    # monitors
 ```
 

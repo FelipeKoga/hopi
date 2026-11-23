@@ -616,17 +616,29 @@ or build it with `./gradlew :hopi-cli:installDist`; the binary is then
 hopi devices --json                        # reachable targets
 hopi apps --json                           # apps whose bridge answers; with one, --app may be left out
 hopi viewer --app <id>                     # the macOS viewer on that app
-hopi list --app <applicationId or bundle id> --json --limit 20
+hopi list --app <applicationId or bundle id> --json             # the newest 20 (--limit)
 hopi list --app <id> --json --status 4xx,5xx,failed --url /users   # filters: --url, --method, --status
-hopi tail --app <id> --json                # live, one line per event, until interrupted
+N=$(hopi mark --app <id>)                  # the newest id, before an action
+hopi wait --app <id> --since $N --url /login --json   # the first match after N (exit 6 at --timeout, 30s)
+hopi tail --app <id> --json --duration 30s # what ends from now on (--since 0: the retained ones first)
 hopi tail --app <id> --json --full-bodies  # and requests that start meanwhile keep whole bodies
-hopi get  <transaction id> --app <id> --json
-hopi get  <transaction id> --app <id> --body response | jq .   # one body's bytes alone
-hopi wait --app <id> --url /login --status 2xx,4xx --json      # blocks until a new match ends (exit 3 at --timeout, 30s)
+hopi get  <transaction id> --app <id> --json            # each body cut to 8 KB (--max-body 0: whole)
+hopi get  <transaction id> --app <id> --headers-only
+hopi get  <transaction id> --app <id> --body response | jq .   # one body's bytes alone, whole
 hopi curl <transaction id> --app <id>      # a cURL command that replays the request
 hopi clear --app <id> --json
-hopi export --app <id> > session.har       # HAR 1.2 with headers and bodies; --format ndjson, filters
+hopi export --app <id> --output session.har   # HAR 1.2 with headers and bodies; --format ndjson, filters
 ```
+
+The defaults keep an agent's context small: `list` shows 20 rows, `get` cuts each body to 8 KB
+(a cut text body has `"cut":true` and `"shownBytes"`; a cut binary one loses its base64 `data`),
+`tail` and `perf tail` start from now, `hangs` shows the newest 5 with 20 frames per stack, and
+`perf snapshot` the newest 20 events (a `{"type":"cut","what":...,"shown":...,"total":...}` line
+says what was left out). `--json` lines leave out null fields.
+
+`wait` sees only what ends after it connects, which takes about a second: a request already in
+flight then still counts, one that ended before does not. `wait --since $(hopi mark)` has no such
+gap: take the mark, act, then wait.
 
 A body is captured up to the app's cap (256 KB by default), and `get` marks a cut one
 `"truncated":true`. With `tail --full-bodies` running, requests that start keep whole bodies, up
@@ -636,8 +648,11 @@ and later traffic may evict the large bodies. An app whose Hopi predates full bo
 exit 4.
 
 `--platform android|ios` and `--device <serial|udid>` choose the target when more than one is
-reachable. Exit codes: 0 ok, 1 usage (and a rule the app rejects), 2 not reachable, 3 not found,
-4 unsupported (rules off or absent in the app's Hopi); errors are one line on stderr. The rule
+reachable. Exit codes: 0 ok, 1 usage, 2 not reachable, 3 not found (also `get --body` with no
+such body), 4 unsupported (rules off or absent in the app's Hopi), 5 rejected by the app (a rule
+it refuses, a limit), 6 timeout (`wait`). An error is one line on stderr; with `--json` that line
+is an object: `{"type":"error","exit":1,"code":"usage","message":...}`, plus `apps` (the choices)
+when several apps answer and `since` (where to resume) when a tail fell behind. The rule
 commands are in [Rules](#rules-mock-fail-delay-edit).
 Secrets are redacted on every channel; the `--json` line shapes are specified in
 [`docs/ARCHITECTURE.md`](ARCHITECTURE.md#agent-access).

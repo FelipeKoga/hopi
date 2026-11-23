@@ -146,11 +146,11 @@ class RuleClientTest {
     }
 
     @Test
-    fun validationErrorsAreUsageErrorsAndUnsupportedIsExitFour() {
+    fun validationErrorsAreRejectionsAndUnsupportedIsExitFour() {
         connect().use { client ->
             val rules = RuleClient(client)
             val bad = assertFailsWith<CliException> { rules.add("""{"match":{"path":"nope"},"fail":"reset"}""") }
-            assertEquals(ExitCode.USAGE, bad.exitCode)
+            assertEquals(ExitCode.REJECTED, bad.exitCode)
             assertTrue("match.path" in bad.message.orEmpty(), bad.message)
             val missing = assertFailsWith<CliException> { rules.remove(Long.MAX_VALUE) }
             assertEquals(ExitCode.NOT_FOUND, missing.exitCode)

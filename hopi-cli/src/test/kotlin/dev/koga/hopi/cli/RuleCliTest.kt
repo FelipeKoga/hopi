@@ -205,9 +205,9 @@ class RuleCliTest {
     }
 
     @Test
-    fun appValidationIsExitOneAndRulesOffIsExitFour() {
+    fun appValidationIsExitFiveAndRulesOffIsExitFour() {
         val rejected = cli("mock", "add", "--match", "/a", "--status", "200", "--header", "Set-Cookie: a=b")
-        assertEquals(ExitCode.USAGE, rejected.exitCode)
+        assertEquals(ExitCode.REJECTED, rejected.exitCode)
         assertTrue("mock.headers" in rejected.stderr, rejected.stderr)
         RuleEngine.recorderStarted(rules = false)
         val off = cli("rules", "ls")

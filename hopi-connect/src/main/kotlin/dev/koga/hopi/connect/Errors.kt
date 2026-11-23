@@ -12,6 +12,24 @@ public object ExitCode {
 
     /** The app cannot do it: rules off or absent in its Hopi, no perf monitors, a monitor its platform lacks. */
     public const val UNSUPPORTED: Int = 4
+
+    /** The app answered and refused the request (`BAD_REQUEST`, `LIMIT`, or a code this CLI does not know). */
+    public const val REJECTED: Int = 5
+
+    /** `hopi wait` reached its `--timeout` with no matching transaction. */
+    public const val TIMEOUT: Int = 6
+
+    /** The stable name of [exitCode] in a `--json` error line. */
+    public fun name(exitCode: Int): String = when (exitCode) {
+        OK -> "ok"
+        USAGE -> "usage"
+        NOT_REACHABLE -> "not_reachable"
+        NOT_FOUND -> "not_found"
+        UNSUPPORTED -> "unsupported"
+        REJECTED -> "rejected"
+        TIMEOUT -> "timeout"
+        else -> "error"
+    }
 }
 
 /** Ends the command with [exitCode]; [message] is the one line printed to stderr. */

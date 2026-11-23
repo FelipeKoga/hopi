@@ -51,37 +51,46 @@ hopi devices          # adb devices, booted simulators, iPhones on USB
 hopi apps             # apps whose bridge answers, with the --platform/--device/--app for each
 ```
 
-With one app, `--app` is optional. Put every option after the command:
+With one app, `--app` is optional. `apps` does not list an app on an iPhone over USB: pass its
+`--device <udid>` (from `devices`) and `--app <bundle id>`. Put every option after the command:
 `hopi list --platform ios` (correct), `hopi --platform ios list` (error).
 
-Exit codes: 0 ok, 1 usage or rejected by the app, 2 not reachable, 3 not found (also `wait` at
-its timeout), 4 unsupported (rules off, no perf runtime, or a monitor the platform lacks).
-Add `--json` to any command for NDJSON output (one object per line, a stable contract).
+Exit codes: 0 ok, 1 usage, 2 not reachable (also `apps` with nothing found), 3 not found, 4
+unsupported (rules off, no perf runtime, or a monitor the platform lacks), 5 rejected by the app,
+6 timeout (`wait`). Use `--json` for NDJSON (one object per line, null fields left out). With
+`--json` an error is also one object on stderr: `{"type":"error","exit":1,"code":"usage",
+"message":...}`; when several apps answer it lists them in `apps`, so pick one from there.
 
 ## Core loop: prove what the app sent
 
-`wait` only sees transactions that end after it starts. Start it before you trigger the action:
+Take a mark before the action, then wait for what came after it. Each command is a separate
+call, nothing runs in the background, and a request that ended before `wait` started is still
+found:
 
 ```bash
-hopi wait --url /v1/login --method POST --timeout 60s --json > /tmp/hopi-wait.json &
+N=$(hopi mark)                                   # the newest transaction id, a plain number
 # ...drive the app: tap the button, submit the form...
-wait %1; cat /tmp/hopi-wait.json      # exit 3 means no match before the timeout
+hopi wait --since "$N" --url /v1/login --method POST --timeout 60s --json   # exit 6: no match in time
 ```
 
-Or note the newest id first and use `--since <id>` with `list`.
+Then read only what you need, smallest first:
 
 ```bash
-hopi list --limit 20                             # ID METHOD CODE TIME SIZE URL [source] [rule]
-hopi list --status 4xx,5xx,failed --url /users   # filters: --url, --method, --status
-hopi get 42                                      # headers and bodies of one transaction
-hopi get 42 --body response | jq .               # one body, raw bytes
+hopi list --since "$N"                           # ID METHOD CODE TIME SIZE URL [source] [rule]
+hopi list --status 4xx,5xx,failed --url /users   # filters: --url, --method, --status (20 rows, --limit)
+hopi get 42 --headers-only                       # overview and headers, no bodies
+hopi get 42                                      # each body cut to 8 KB, with a line on how to get the rest
+hopi get 42 --body response | jq '.items | length'   # one whole body, raw: query it with jq, don't print it
 hopi curl 42                                     # the request as a cURL command
 hopi clear                                       # drop the recorded transactions (rules stay)
-hopi export > session.har                        # HAR 1.2, or --format ndjson
+hopi export --output session.har                 # HAR 1.2 to a file (--format ndjson); never to your context
 ```
 
-Bodies are kept up to 256 KB (`"truncated":true` when cut). For larger bodies, keep
-`hopi tail --full-bodies` running in the background while the request happens, then `get` it.
+A cut body in `get --json` has `"cut":true` and `"shownBytes"`; `--max-body 64k` shows more and
+`--max-body 0` everything. A binary body is left out: `hopi get 42 --body response > file`.
+`get --body` exits 3 when there is no such body. The app captures bodies up to 256 KB
+(`"truncated":true` beyond that). For larger ones, run `hopi tail --full-bodies --duration 60s`
+in the background while the request happens, then `get` it.
 
 ## Simulate the server
 
@@ -113,8 +122,8 @@ Needs `hopi-perf` in the app. Every monitor is off until started.
 ```bash
 hopi perf start --frames --hangs --cpu --memory   # lease of 10 minutes (--for 30m, --no-expiry)
 # ...drive the scenario: scroll the list, open the screen...
-hopi perf snapshot --json                        # summaries, recent events, top threads
-hopi hangs                                       # every hang with its main-thread stack
+hopi perf snapshot                               # summaries, the newest 20 events (--events N)
+hopi hangs                                       # the newest 5 hangs, stacks cut to 20 frames
 hopi perf stop
 ```
 
@@ -137,7 +146,8 @@ Read the numbers with care:
 
 | Symptom | Cause and fix |
 | --- | --- |
-| `hopi apps` is empty, exit 2 | No debug build running, the app is in the background (iOS), or no runtime: add `hopi-network` as `debugImplementation` |
+| `hopi apps` finds nothing, exit 2 | No debug build running, the app is in the background (iOS), an iPhone on USB (pass `--device` and `--app`), or no runtime: add `hopi-network` as `debugImplementation` |
+| `wait` exit 6 | No match before `--timeout`. Check `hopi list --since "$N"`: the request may have another URL or method, or the app never sent it |
 | Rule command exit 4 | Rules are off in the app (`rules = false`) |
 | `perf` exit 4 | `hopi-perf` is not declared, or the monitor does not exist on that platform |
 | iOS requests at launch are missing | `Hopi.shared.start()` must run first, before SDK setup |
