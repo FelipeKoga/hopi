@@ -152,6 +152,9 @@ nonisolated enum Compare {
     static func body(_ a: WireBody?, _ b: WireBody?) -> BodyComparison {
         let truncated = [(a, "A"), (b, "B")].compactMap { $0.0?.truncated == true ? $0.1 : nil }
         let ra = reason(a), rb = reason(b)
+        if a == nil, b == nil {
+            return BodyComparison(result: .unavailable("Neither request has a body."), truncated: truncated)
+        }
         if ra != nil || rb != nil {
             let parts = [ra.map { "A: \($0)" }, rb.map { "B: \($0)" }].compactMap { $0 }
             return BodyComparison(result: .unavailable(parts.joined(separator: "; ")), truncated: truncated)

@@ -87,6 +87,10 @@ final class CompareTests: XCTestCase {
         XCTAssertEqual(lines.filter { $0.kind != .same }.count, 2)
     }
 
+    func testNeitherHasBody() {
+        XCTAssertEqual(Compare.body(nil, nil).result, .unavailable("Neither request has a body."))
+    }
+
     func testUnavailableBodies() {
         XCTAssertEqual(Compare.body(nil, body("x")).result, .unavailable("A: none"))
         XCTAssertEqual(Compare.body(body(nil), body("x")).result, .unavailable("A: binary"))

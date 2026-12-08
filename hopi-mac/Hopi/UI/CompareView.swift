@@ -12,6 +12,8 @@ struct CompareView: View {
         case ready(Detail, Detail, Computed)
         /// Which side(s) cannot be shown, and why.
         case problem(String)
+        /// A side has not finished: not an error, the comparison follows once it does.
+        case waiting(String)
     }
 
     private struct Computed {
@@ -39,6 +41,14 @@ struct CompareView: View {
             switch loaded {
             case .none:
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .waiting(let message):
+                VStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Waiting for Bodies").font(.headline)
+                    Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .problem(let message):
                 ContentUnavailableView("Cannot Compare", systemImage: "exclamationmark.triangle",
                                        description: Text(message))
@@ -73,7 +83,7 @@ struct CompareView: View {
         if da.state == .pending || db.state == .pending {
             let pending = [da.state == .pending ? "A (#\(a))" : nil, db.state == .pending ? "B (#\(b))" : nil]
                 .compactMap { $0 }.joined(separator: " and ")
-            loaded = .problem("\(pending) still pending. The comparison shows when it ends.")
+            loaded = .waiting("\(pending) still pending. The comparison shows when it ends.")
             return
         }
         let work = Task.detached(priority: .userInitiated) {
@@ -149,6 +159,7 @@ struct CompareView: View {
     private func valueLine(_ side: String, _ value: String, differs: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(side).font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 12)
+                .accessibilityLabel("Request \(side)")
             Text(value).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
         }
     }
