@@ -56,7 +56,8 @@ final class Viewer {
         }
     }
     @ObservationIgnored private var scanSelecting = false
-    var selectedTransaction: Summary.ID?
+    /// The rows selected in the table: one opens its detail, two compare, more only a message.
+    var selectedTransactions: Set<Summary.ID> = []
     var search = ""
     /// Bumped by ⌘F; the list focuses its search field.
     var findRequests = 0
@@ -112,7 +113,7 @@ final class Viewer {
         session = nil
         perf?.stop()
         perf = nil
-        selectedTransaction = nil
+        selectedTransactions = []
         guard let target = targets.first(where: { $0.id == selectedTarget }) else { return }
         let session = Session(target: target)
         self.session = session
