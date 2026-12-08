@@ -58,6 +58,15 @@ final class Viewer {
     @ObservationIgnored private var scanSelecting = false
     /// The rows selected in the table: one opens its detail, two compare, more only a message.
     var selectedTransactions: Set<Summary.ID> = []
+
+    /// What the table's new selection means. A plain click on a row of a multiple selection comes
+    /// from the table as an empty selection, not as that row: the row under the click, when it was
+    /// selected, is what the click chose.
+    nonisolated static func selection(from old: Set<Summary.ID>, to new: Set<Summary.ID>,
+                          clicked: Summary.ID?) -> Set<Summary.ID> {
+        if new.isEmpty, old.count > 1, let clicked, old.contains(clicked) { return [clicked] }
+        return new
+    }
     var search = ""
     /// Bumped by ⌘F; the list focuses its search field.
     var findRequests = 0

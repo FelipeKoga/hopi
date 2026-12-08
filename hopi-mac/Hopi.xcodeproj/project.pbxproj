@@ -24,6 +24,7 @@
 		733ABC2A90D520791460A941 /* AppPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64EA829056E0156C5AA14267 /* AppPicker.swift */; };
 		73AA0970226BAE1E392FFA21 /* Discovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 058FDE9C7DCC3C896E045DA5 /* Discovery.swift */; };
 		7B66FB7BBF547306094DC8E7 /* LineConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89365ACE3DCE512AA5612077 /* LineConnection.swift */; };
+		8600DA6FC874E947BABDC192 /* CompareSelectionUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D6F5BA255274A4E4820D985 /* CompareSelectionUITests.swift */; };
 		8EAF9812DCD4FDB129EC91BD /* RequestList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3602C289C75D5372822A0541 /* RequestList.swift */; };
 		9E2C5AC46F328B4CEA555570 /* PerfSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = E82F66A8731D06A05039BEE3 /* PerfSession.swift */; };
 		A178C9BC8649F74C193F6607 /* PerfView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0FBDC51EF571913F4663B2 /* PerfView.swift */; };
@@ -64,6 +65,7 @@
 		363F34563771B290756DFE95 /* Format.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Format.swift; sourceTree = "<group>"; };
 		390044B9BA6ADBC6F6A5D81C /* Hopi.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Hopi.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		470E35B345DC9B31881AE8B4 /* HopiUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HopiUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		5D6F5BA255274A4E4820D985 /* CompareSelectionUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompareSelectionUITests.swift; sourceTree = "<group>"; };
 		5D99396527592166EC6328C4 /* Compare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Compare.swift; sourceTree = "<group>"; };
 		64EA829056E0156C5AA14267 /* AppPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPicker.swift; sourceTree = "<group>"; };
 		72EB4FCDF7FD2EB213F2B020 /* Viewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Viewer.swift; sourceTree = "<group>"; };
@@ -116,6 +118,7 @@
 		6940045D3055FDEF813ABE09 /* HopiUITests */ = {
 			isa = PBXGroup;
 			children = (
+				5D6F5BA255274A4E4820D985 /* CompareSelectionUITests.swift */,
 				9BD873EC72880A6CCD1CD352 /* DeviceFlowUITests.swift */,
 				E0E1190C5ED0ECC246F14131 /* RulesPerfUITests.swift */,
 				BE24267FEB35C4411566E608 /* UITestSupport.swift */,
@@ -318,6 +321,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8600DA6FC874E947BABDC192 /* CompareSelectionUITests.swift in Sources */,
 				1F3547F2A2289F341630E6FB /* DeviceFlowUITests.swift in Sources */,
 				681467AF1AC5E4AC1DB17ACE /* RulesPerfUITests.swift in Sources */,
 				6043FE7A22EACC41B0C824C7 /* UITestSupport.swift in Sources */,

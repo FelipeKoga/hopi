@@ -115,3 +115,19 @@ final class CompareTests: XCTestCase {
         XCTAssertEqual(Compare.status(code: nil, state: .pending), "pending")
     }
 }
+
+/// What the table's selection change means for the viewer.
+final class SelectionTests: XCTestCase {
+    func testPlainClickOnARowOfAMultipleSelectionKeepsOnlyThatRow() {
+        XCTAssertEqual(Viewer.selection(from: [1, 2], to: [], clicked: 2), [2])
+        XCTAssertEqual(Viewer.selection(from: [1, 2, 3], to: [], clicked: 1), [1])
+    }
+
+    func testOtherChangesPassThrough() {
+        // Blank space, a row outside the selection, a single row, or a change that is not empty.
+        XCTAssertEqual(Viewer.selection(from: [1, 2], to: [], clicked: nil), [])
+        XCTAssertEqual(Viewer.selection(from: [1, 2], to: [], clicked: 3), [])
+        XCTAssertEqual(Viewer.selection(from: [1], to: [], clicked: 1), [])
+        XCTAssertEqual(Viewer.selection(from: [1, 2], to: [2], clicked: 2), [2])
+    }
+}

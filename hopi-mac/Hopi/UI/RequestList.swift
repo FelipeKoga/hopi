@@ -112,8 +112,32 @@ struct RequestList: View {
         }
     }
 
+    /// The table's selection. The table reports a plain click on a row of a multiple selection as an
+    /// empty selection: that click means the row alone (see `Viewer.selection`).
+    private var selection: Binding<Set<Summary.ID>> {
+        Binding(get: { viewer.selectedTransactions },
+                set: { new in
+                    viewer.selectedTransactions = Viewer.selection(from: viewer.selectedTransactions, to: new,
+                                                                   clicked: clickedRow())
+                })
+    }
+
+    /// The row under the mouse event being handled, if it is a click on the table.
+    private func clickedRow() -> Summary.ID? {
+        guard let event = NSApp.currentEvent, event.type == .leftMouseDown || event.type == .leftMouseUp,
+              let content = event.window?.contentView, let table = Self.firstTable(in: content) else { return nil }
+        let row = table.row(at: table.convert(event.locationInWindow, from: nil))
+        return viewer.visibleTransactions.indices.contains(row) ? viewer.visibleTransactions[row].id : nil
+    }
+
+    private static func firstTable(in view: NSView) -> NSTableView? {
+        if let table = view as? NSTableView { return table }
+        for sub in view.subviews { if let found = firstTable(in: sub) { return found } }
+        return nil
+    }
+
     private func rows(_ session: Session) -> some View {
-        Table(viewer.visibleTransactions, selection: $viewer.selectedTransactions) {
+        Table(viewer.visibleTransactions, selection: selection) {
             TableColumn("Status") { StatusBadge(code: $0.code, state: $0.state) }
                 .width(58)
             TableColumn("Method") { summary in
