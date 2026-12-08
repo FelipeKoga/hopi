@@ -24,6 +24,19 @@ Full base check, the CI's (slow; needs the iOS simulator). Run it before a PR:
 
 macOS viewer changes: `cd hopi-mac && xcodebuild -project Hopi.xcodeproj -scheme Hopi -configuration Debug -derivedDataPath build build`.
 
+## See a change running (viewer, CLI)
+
+The viewer and the CLI need a live debug app with traffic. With the Android emulator:
+
+    $ANDROID_HOME/emulator/emulator -avd <avd> -no-window &   # any AVD from `emulator -list-avds`
+    python3 sample/devserver/devserver.py &                    # the sample's server, 127.0.0.1:8765
+    adb wait-for-device && adb reverse tcp:8765 tcp:8765
+    ./gradlew :sample:androidApp:installDebug && adb shell am start -n dev.koga.hopi.sample/.MainActivity
+
+Then build and open the viewer (`hopi-mac/README.md`), or `./gradlew :hopi-cli:installDist` for the
+CLI, and make requests in the sample (Items, Reload). Capture what you see with
+`screencapture -x <file>.png`. Stop the emulator, the server and the viewer when done.
+
 ## Rules
 
 - A public API change updates its ABI dump: `./gradlew updateLegacyAbi`, and commit the dump.
