@@ -286,10 +286,9 @@ stay `dev.koga.hopi`): each POM carries the project's information, every publica
 an empty javadoc jar, and the release build signs every file; `:checkPublication` checks Maven
 Central's rules, and `scripts/central-release.sh` uploads a tag's bundle through the Central
 Portal, for the owner to press Publish (`docs/RELEASING.md`). GitHub Actions runs the full check on
-macOS on every push and pull request. Left:
+macOS on every push and pull request. `CHANGELOG.md` and `SECURITY.md` exist. Left:
 - Real API docs in the javadoc jars (Dokka), which are empty placeholders.
 - The Gradle Plugin Portal, for apps that resolve plugins from it alone.
-- A `CHANGELOG.md` and a `SECURITY.md`.
 - The CLI as a download (a CLI archive), and the macOS viewer's DMG signed and notarized.
 
 ### Replay (no priority)

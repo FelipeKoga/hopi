@@ -1,0 +1,47 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- An agent skill (`skills/hopi`), installable with `npx skills add FelipeKoga/hopi`.
+- The CLI as a release download: `hopi-cli.tar.gz`, always available at `releases/latest/download/hopi-cli.tar.gz`.
+
+### Changed
+- **BREAKING:** the `hopi` CLI bounds its output by default. `get` cuts each body to 8 KB (`--max-body N`, `0` for whole), `list` shows 20 rows, `tail` and `perf tail` start from now (`--since 0` replays), and `perf snapshot` keeps the newest 20 events and 5 hangs.
+- **BREAKING:** with `--json`, an error is one JSON object on stderr. New exit codes: 5 (rejected by the app) and 6 (`wait` timed out); `apps` with nothing found exits 2 and `get --body` with no body exits 3.
+- Added `hopi mark` and `hopi wait --since`, so a wait started after an action no longer races it, and `export --output FILE`.
+- `hopi-cli`, `hopi-connect` and the `jvm()` targets of the Kotlin Multiplatform modules emit JDK 17 bytecode whatever JDK builds them. The published 0.1.0 jars are unaffected.
+
+### Security
+- The app now refuses an edit rule that sends a request to another host or port unless the rule carries `allowOtherOrigin`, and it drops every redacted query parameter on the way to another origin, as it already dropped credential headers. The CLI sends the field with `--allow-other-origin`; the macOS rule form has a "Send to another origin" switch.
+- cURL export no longer lets a line break from an untrusted app end a comment line and start a command, and the macOS "Copy as cURL" quotes a method that is not a plain token.
+- The CLI and the macOS viewer read bridge files only if they belong to the user (not links, not writable by others) and cap what they read. The app refuses a default bridge root that is a link, another user's or writable by others.
+
+## [0.1.0] - 2026-11-11
+
+### Added
+- Automatic capture of every HTTP request, third-party SDKs included: OkHttp and `HttpURLConnection` on Android (instrumented by the Gradle plugin in debuggable variants), URLSession on iOS, and a Ktor plugin.
+- Rules matched by method, host, path, query and headers: mock, fail, delay and edit. An edit to another host never carries the app's credentials.
+- Performance monitors: frames, hangs, CPU and memory.
+- A native macOS viewer (`hopi-mac`, SwiftUI) with the request list, JSON bodies, rules and performance views, Android and USB iPhone connections, and export as HAR or NDJSON.
+- The `hopi` CLI, built for agents: apps, filters, `wait`, `export` and whole bodies.
+- The `io.github.felipekoga.hopi` Gradle plugin, which declares the runtimes as `debugImplementation` only, so they never reach a release build, and generates the iOS entry `Hopi`. Release builds are guarded against the runtimes on Android and iOS.
+- An agent bridge, on by default in debug builds, local to the machine.
+- Full request and response bodies while a viewer is attached.
+- Redaction of tokens and credentials by default, in every URL and in the secret fields of request and response bodies.
+- Publication to Maven Central under `io.github.felipekoga.hopi`, with an Apache-2.0 license and CI.
+
+### Changed
+- Hopi is split into `hopi-api`, the only module a release build may link, and debug-only runtimes.
+- The CLI needs `--allow-other-origin` for an edit to another origin.
+
+### Removed
+- The in-app inspector UI.
+- The Compose Desktop viewer; the macOS app is the viewer.
+
+[Unreleased]: https://github.com/FelipeKoga/hopi/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/FelipeKoga/hopi/releases/tag/v0.1.0

@@ -1122,8 +1122,8 @@ the sample, whose iOS klibs Kotlin/Native 2.2 reads), Ktor 3.3.3 (`-Phopi.ktorFo
 `hopi-network`'s and `hopi-ktor`'s tests on 3.5.2). `./gradlew check` runs the tests (including the
 iOS simulator tests), the ABI dump checks (`checkLegacyAbi` on `hopi-api`, `hopi-ktor`,
 `hopi-start`, the runtimes' empty dumps and `hopi-connect`; `updateLegacyAbi` rewrites a dump) and
-the publication check. The base check, one Gradle invocation, is in the README's
-[Development](../README.md#development) section.
+the publication check. The base check, one Gradle invocation, is in
+[`AGENTS.md`, "Verify a change"](../AGENTS.md#verify-a-change).
 
 GitHub Actions runs it on macOS for every push and pull request (`.github/workflows/`), and a
 `v<version>` tag runs the Maven Central release ([`docs/RELEASING.md`](RELEASING.md)).
