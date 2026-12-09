@@ -525,10 +525,12 @@ reads after a scenario); the per-thread scan is, because it is the expensive par
 Every sample (µs each, to verify): Java heap (`Runtime.totalMemory() - freeMemory()`, max),
 native heap (`Debug.getNativeHeapAllocatedSize()`: `mallinfo()`, which walks the allocator's
 arenas or Scudo's per-thread caches under their stats locks, so it can briefly contend with the
-app's allocations; measured on API 29 (jemalloc) and 35 (Scudo)), RSS from `/proc/self/statm`
-(kept open and re-read from offset 0 with `Os.pread` into a reused `ByteArray`: no open per
-sample), GC count and blocking-GC time (`Debug.getRuntimeStat("art.gc.gc-count")`,
-`"art.gc.blocking-gc-time"`); iOS `task_info(TASK_VM_INFO).phys_footprint` (what jetsam counts),
+app's allocations; measured on API 29 (jemalloc) and 35 (Scudo)); on Android, RSS from
+`/proc/self/statm` (kept open and re-read from offset 0 with `Os.pread` into a reused
+`ByteArray`: no open per read), GC count and blocking-GC time (`Debug.getRuntimeStat("art.gc.gc-count")`,
+`"art.gc.blocking-gc-time"`) are read at most every 5 s and repeated in the samples between
+(`SLOW_MEMORY_READ_PERIOD_MS`; at a sampling interval of 5 s or more every sample reads, and the
+first sample after memory is turned on reads fresh; every sample keeps its own timestamp); iOS `task_info(TASK_VM_INFO).phys_footprint` (what jetsam counts),
 `os_proc_available_memory()` (headroom, iOS 13+, below the sample app's 16.0 target; weak-linked
 behind `__builtin_available` should the library's minimum ever be lower) and the Kotlin/Native
 heap when the runtime reports it. A sample allocates a little and boundedly (the two
@@ -1267,6 +1269,19 @@ per interval, but a tick costs about 0.8 to 1.2 ms of CPU in a debug build (budg
 publishing, the 10 s log line), not in a data source; most likely interpreted code, since a debug
 app's sampler runs once a second and never gets hot enough for the JIT. All four on and idle cost
 0.12 % of one core (budget 0.1 %). Open, not fixed in this stage.
+
+First cut at the shared tick (`perf/sampler-cheaper-tick`: one wall-clock read per wake, RSS and
+the GC counters read every 5 s), `hopi-perf-samp` schedstat over 60 s on the API 35 emulator, 3
+runs each, per tick. The emulator drifted upward during the session, so "after" is compared with
+the baseline taken next to it:
+
+| Monitors | before | after |
+| --- | --- | --- |
+| CPU only | 0.40 ms (23.8 ms per 60 ticks) | 0.44 ms (26.6 ms): no gain, within noise |
+| memory only | 0.58 ms (34.5 ms) | 0.49 ms (29.5 ms), about 15 % less |
+| all four | 0.61 ms (36.9 ms) | 0.51 ms (30.7 ms), about 17 % less |
+
+Run-to-run spread is about 3 ms per 60 ticks. The tick is still well above the budget.
 
 **Device verification, iOS simulator: 20 of 21 checks pass** (`ios-verify-iphone17-ios27.0.json`;
 the click burn is a button there, not driven, and iOS overhead was not benched).
