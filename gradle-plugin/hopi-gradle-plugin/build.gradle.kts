@@ -17,6 +17,17 @@ val hopiVersion: String = providers.fileContents(layout.projectDirectory.file(".
     .map { text -> text.lineSequence().first { it.startsWith("hopi.version=") }.substringAfter('=').trim() }.get()
 version = hopiVersion
 
+// The pages' "Source" links, to this version's tag (docs/RELEASING.md); the root build does the same for the libraries.
+dokka {
+    dokkaSourceSets.configureEach {
+        sourceLink {
+            localDirectory.set(rootProject.projectDir.parentFile)
+            remoteUrl.set(uri("https://github.com/FelipeKoga/hopi/blob/v${project.version}"))
+            remoteLineSuffix.set("#L")
+        }
+    }
+}
+
 java {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
