@@ -27,6 +27,9 @@ xcodebuild -project Hopi.xcodeproj -scheme Hopi -configuration Release -derivedD
 open build/Build/Products/Release/Hopi.app
 ```
 
+To read or drive the running viewer from a script or an agent (accessibility tree, click, keys,
+wait), use `scripts/viewer-ax` (`scripts/viewer-ax --help`).
+
 ## End-to-end tests
 
 The UI tests drive the viewer against a real app: run a debug build with Hopi (the sample works),

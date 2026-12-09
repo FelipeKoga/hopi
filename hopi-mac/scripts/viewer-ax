@@ -1,0 +1,16 @@
+#!/bin/bash
+# Drive the Hopi macOS viewer through Accessibility (read the tree, click, type, wait).
+# Compiles viewer-ax.swift with the Xcode toolchain once and caches the binary; `viewer-ax --help`.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+src="$here/viewer-ax.swift"
+cache="${VIEWER_AX_CACHE:-$here/.build}"
+bin="$cache/viewer-ax"
+if [ ! -x "$bin" ] || [ "$src" -nt "$bin" ]; then
+  mkdir -p "$cache"
+  tmp="$bin.$$"
+  swiftc -O -o "$tmp" "$src" 2>&1 | grep -v "^$" >&2 || true
+  [ -x "$tmp" ] || { echo "viewer-ax: swiftc failed (needs the Xcode command line tools)" >&2; exit 1; }
+  mv "$tmp" "$bin"
+fi
+exec "$bin" "$@"

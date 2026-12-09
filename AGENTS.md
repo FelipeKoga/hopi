@@ -37,6 +37,19 @@ Then build and open the viewer (`hopi-mac/README.md`), or `./gradlew :hopi-cli:i
 CLI, and make requests in the sample (Items, Reload). Capture what you see with
 `screencapture -x <file>.png`. Stop the emulator, the server and the viewer when done.
 
+To read and drive the viewer from a script or an agent, use `hopi-mac/scripts/viewer-ax` instead of
+writing click scripts (first run compiles and caches it; the calling terminal needs Accessibility
+permission). The accessibility tree is also the proof of the screen when `screencapture` is denied:
+
+    open hopi-mac/build/Build/Products/Debug/Hopi.app
+    hopi-mac/scripts/viewer-ax wait app-picker      # the viewer is up
+    hopi-mac/scripts/viewer-ax tree                 # roles, ids, labels, values, selected
+    hopi-mac/scripts/viewer-ax row 2 --cmd          # ⌘-click row 2 of the requests table (--shift, --right)
+    hopi-mac/scripts/viewer-ax press export         # AXPress by identifier or label
+    hopi-mac/scripts/viewer-ax key escape           # keys: arrows, tab, return, letters (--cmd --shift --opt)
+
+`viewer-ax --help` lists the commands and exit codes.
+
 ## Rules
 
 - A public API change updates its ABI dump: `./gradlew updateLegacyAbi`, and commit the dump.
