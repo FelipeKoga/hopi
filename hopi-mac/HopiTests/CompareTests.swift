@@ -92,7 +92,13 @@ final class CompareTests: XCTestCase {
     }
 
     func testUnavailableBodies() {
-        XCTAssertEqual(Compare.body(nil, body("x")).result, .unavailable("A: none"))
+        XCTAssertEqual(Compare.body(nil, body("x")).result, .unavailable("Only B has a body."))
+        XCTAssertEqual(Compare.body(body("x"), nil, noun: "response body").result,
+                       .unavailable("Only A has a response body."))
+        XCTAssertEqual(Compare.body(nil, body(nil), noun: "request body").result,
+                       .unavailable("Only B has a request body (binary)."))
+        XCTAssertEqual(Compare.body(body(nil, skipped: "too big"), nil, noun: "response body").result,
+                       .unavailable("Only A has a response body (not captured (too big))."))
         XCTAssertEqual(Compare.body(body(nil), body("x")).result, .unavailable("A: binary"))
         XCTAssertEqual(Compare.body(body(nil, skipped: "too big"), body("x")).result,
                        .unavailable("A: not captured (too big)"))
@@ -147,5 +153,19 @@ final class SelectionTests: XCTestCase {
         XCTAssertEqual(Viewer.selection(from: [1], to: [], rowsSelected: []), [])
         XCTAssertEqual(Viewer.selection(from: [1], to: [], rowsSelected: [1]), [])
         XCTAssertEqual(Viewer.selection(from: [1, 2], to: [2], rowsSelected: [2]), [2])
+    }
+}
+
+final class BodyFolderTests: XCTestCase {
+    func testFolderIsPerProcess() {
+        XCTAssertEqual(BodyFile.directory.lastPathComponent, String(getpid()))
+        XCTAssertEqual(BodyFile.directory.deletingLastPathComponent().lastPathComponent, "hopi-bodies")
+    }
+
+    func testStaleOnlyForDeadProcesses() {
+        XCTAssertFalse(BodyFile.isStale(String(getpid())))
+        XCTAssertFalse(BodyFile.isStale(String(getppid())))
+        XCTAssertFalse(BodyFile.isStale("notes"))
+        XCTAssertTrue(BodyFile.isStale("2147483646"))
     }
 }

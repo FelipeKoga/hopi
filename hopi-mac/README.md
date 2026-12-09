@@ -10,7 +10,7 @@ simulators and JVM apps (`bridge.json` plus token). Three views, ⌘1 to ⌘3:
   Right-click a request to mock its response. Select two (⌘-click or ⇧-click) to compare them:
   method, URL, status, headers and bodies, with what differs marked. "Open in Editor" in the Body
   section opens the captured body in the default app for its type, from a private temporary file
-  (`$TMPDIR/hopi-bodies`, removed when the viewer quits).
+  (`$TMPDIR/hopi-bodies/<pid>`, one folder per viewer, removed when that viewer quits).
 - **Rules**: mock, fail, delay or edit matching requests; hits, limits, enable and remove.
 - **Performance**: CPU, memory, frames per second and janky frames as live charts, and hangs,
   janky frames, stalls and memory signals with their stacks. Monitors started here stop when the

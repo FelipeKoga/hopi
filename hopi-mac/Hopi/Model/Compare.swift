@@ -149,11 +149,17 @@ nonisolated enum Compare {
 
     /// Compares two bodies as text after `Format.prettyBody`, so the same JSON with another
     /// indentation is equal.
-    static func body(_ a: WireBody?, _ b: WireBody?) -> BodyComparison {
+    static func body(_ a: WireBody?, _ b: WireBody?, noun: String = "body") -> BodyComparison {
         let truncated = [(a, "A"), (b, "B")].compactMap { $0.0?.truncated == true ? $0.1 : nil }
         let ra = reason(a), rb = reason(b)
         if a == nil, b == nil {
             return BodyComparison(result: .unavailable("Neither request has a body."), truncated: truncated)
+        }
+        if a == nil || b == nil {
+            let side = a == nil ? "B" : "A"
+            let why = (a == nil ? rb : ra).map { " (\($0))" } ?? ""
+            return BodyComparison(result: .unavailable("Only \(side) has a \(noun)\(why)."),
+                                  truncated: truncated)
         }
         if ra != nil || rb != nil {
             let parts = [ra.map { "A: \($0)" }, rb.map { "B: \($0)" }].compactMap { $0 }

@@ -40,6 +40,8 @@ final class Viewer {
     private(set) var perf: PerfSession?
     /// A mock to make from a request: set by "Mock This Response", read by the rules view.
     var draftMock: Summary?
+    /// "Only differences" in the comparison: kept while the viewer is open, whatever pair is shown.
+    var compareHideSame = false
 
     /// What `hopi viewer --app … --platform … --device …` asked for: attached as soon as a scan
     /// finds it, then forgotten, so later scans keep whatever is selected.

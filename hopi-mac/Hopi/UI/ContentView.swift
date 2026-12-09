@@ -89,7 +89,7 @@ struct ContentView: View {
         case 1:
             DetailView(session: session, id: ids[0]).id(ids[0])
         case 2:
-            CompareView(session: session, a: ids[0], b: ids[1]).id(ids)
+            CompareView(session: session, viewer: viewer, a: ids[0], b: ids[1]).id(ids)
         default:
             ContentUnavailableView("Select One or Two", systemImage: "list.bullet.rectangle",
                                    description: Text("Select one request to inspect, or two to compare."))

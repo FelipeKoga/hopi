@@ -5,8 +5,8 @@ struct HopiApp: App {
     @State private var viewer = Viewer()
 
     init() {
-        // Bodies opened in an editor live until the viewer quits; a crash's leftovers go at launch.
-        BodyFile.removeAll()
+        // Bodies opened in an editor live in this viewer's own folder until it quits; the folders of viewers that crashed go at launch.
+        BodyFile.removeStale()
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                object: nil, queue: .main) { _ in BodyFile.removeAll() }
     }

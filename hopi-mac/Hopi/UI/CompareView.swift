@@ -4,6 +4,7 @@ import SwiftUI
 /// headers and bodies. Both come from `get`; the diff is `Compare`, run off the main thread.
 struct CompareView: View {
     let session: Session
+    @Bindable var viewer: Viewer
     /// The older request (smaller id) and the newer one.
     let a: Int64
     let b: Int64
@@ -24,7 +25,6 @@ struct CompareView: View {
     }
 
     @State private var loaded: Loaded?
-    @State private var hideSame = false
 
     /// Both summaries' states, so a pending request is fetched again once it ends.
     private struct Key: Hashable {
@@ -90,8 +90,8 @@ struct CompareView: View {
             Computed(
                 requestHeaders: Compare.headers(da.request.headers, db.request.headers),
                 responseHeaders: Compare.headers(da.response?.headers ?? [], db.response?.headers ?? []),
-                requestBody: Compare.body(da.request.body, db.request.body),
-                responseBody: Compare.body(da.response?.body, db.response?.body))
+                requestBody: Compare.body(da.request.body, db.request.body, noun: "request body"),
+                responseBody: Compare.body(da.response?.body, db.response?.body, noun: "response body"))
         }
         let computed = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
         guard !Task.isCancelled else { return }
@@ -104,7 +104,7 @@ struct CompareView: View {
                 HStack {
                     Text("A  #\(da.id)  →  B  #\(db.id)").font(.headline)
                     Spacer()
-                    Toggle("Only differences", isOn: $hideSame)
+                    Toggle("Only differences", isOn: $viewer.compareHideSame)
                         .toggleStyle(.checkbox)
                         .accessibilityIdentifier("compare-hide-same")
                 }
@@ -135,6 +135,10 @@ struct CompareView: View {
                 Divider()
                 fieldRow("Status", Compare.status(code: da.code, state: da.state),
                          Compare.status(code: db.code, state: db.state))
+                if da.error != nil || db.error != nil {
+                    Divider()
+                    fieldRow("Error", da.error ?? "None", db.error ?? "None")
+                }
             }
             .background(.quinary, in: .rect(cornerRadius: 10))
         }
@@ -167,7 +171,7 @@ struct CompareView: View {
     // MARK: Headers
 
     private func headerSection(_ title: String, _ rows: [Compare.HeaderRow]) -> some View {
-        let shown = hideSame ? rows.filter { $0.status != .same } : rows
+        let shown = viewer.compareHideSame ? rows.filter { $0.status != .same } : rows
         return VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.headline)
             if rows.isEmpty {
@@ -197,7 +201,7 @@ struct CompareView: View {
             HStack(spacing: 6) {
                 Text(row.name).font(.system(.callout, design: .monospaced).weight(.medium))
                 if let tag { DiffTag(text: tag.0, color: tag.1) }
-                else { Text("same").font(.caption).foregroundStyle(.tertiary) }
+                else { Text("Same").font(.caption).foregroundStyle(.tertiary) }
             }
             if let va = row.a { valueLine("A", va.joined(separator: "\n"), differs: row.status != .same) }
             if let vb = row.b { valueLine("B", vb.joined(separator: "\n"), differs: row.status != .same) }
@@ -220,7 +224,7 @@ struct CompareView: View {
             }
             switch comparison.result {
             case .unavailable(let reason):
-                Text("Not compared. \(reason)").foregroundStyle(.secondary)
+                Text(reason.hasPrefix("Only ") ? reason : "Not compared. \(reason)").foregroundStyle(.secondary)
             case .identical:
                 Text("Identical").foregroundStyle(.secondary)
             case .tooLarge(let ca, let cb):

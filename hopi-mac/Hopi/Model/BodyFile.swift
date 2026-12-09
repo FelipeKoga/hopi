@@ -15,9 +15,14 @@ nonisolated enum BodyFile {
         }
     }
 
-    /// `hopi-bodies` in the user's own temporary directory.
-    static var directory: URL {
+    /// `hopi-bodies` in the user's own temporary directory: one subfolder per viewer process.
+    static var root: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("hopi-bodies", isDirectory: true)
+    }
+
+    /// This process's own folder, named by its pid, so a second viewer never touches it.
+    static var directory: URL {
+        root.appendingPathComponent(String(getpid()), isDirectory: true)
     }
 
     /// Whether there is anything to open: captured, and not empty.
@@ -81,9 +86,15 @@ nonisolated enum BodyFile {
         return url
     }
 
-    /// The folder, created 0700 or checked to be a real directory of this user and made 0700.
+    /// The folders, created 0700 or checked to be real directories of this user and made 0700.
     private static func prepareDirectory() throws -> URL {
+        try preparePrivate(root)
         let url = directory
+        try preparePrivate(url)
+        return url
+    }
+
+    private static func preparePrivate(_ url: URL) throws {
         if mkdir(url.path, 0o700) != 0 && errno != EEXIST {
             throw Failure.io("Could not create \(url.lastPathComponent): \(String(cString: strerror(errno)))")
         }
@@ -92,11 +103,32 @@ nonisolated enum BodyFile {
               chmod(url.path, 0o700) == 0 else {
             throw Failure.io("the temporary folder \(url.lastPathComponent) is not private to this user.")
         }
-        return url
     }
 
-    /// Removes the folder and what is in it: at launch (a leftover) and when the viewer quits.
+    /// Removes this process's folder and what is in it: when the viewer quits.
     static func removeAll() {
         try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// At launch: removes the folders of viewers that are no longer running (a crash's leftovers),
+    /// never one that is.
+    static func removeStale() {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        for name in names {
+            let url = root.appendingPathComponent(name)
+            var info = stat()
+            guard lstat(url.path, &info) == 0 else { continue }
+            // A loose file is a body left by the flat layout; folders follow the pid rule.
+            if (info.st_mode & S_IFMT) == S_IFREG || isStale(name) && (info.st_mode & S_IFMT) == S_IFDIR {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+    }
+
+    /// A folder named by a pid that is gone. Anything else (another name, a live pid, a pid we may
+    /// not signal) stays.
+    static func isStale(_ name: String, own: Int32 = getpid()) -> Bool {
+        guard let pid = Int32(name), pid > 0, pid != own else { return false }
+        return kill(pid, 0) != 0 && errno == ESRCH
     }
 }
