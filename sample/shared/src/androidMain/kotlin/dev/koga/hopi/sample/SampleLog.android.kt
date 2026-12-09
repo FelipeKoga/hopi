@@ -20,6 +20,7 @@ internal actual fun runtimeStats(): Map<String, Long> {
     for ((key, name) in GC_STATS) stats[key] = Debug.getRuntimeStat(name)?.toLongOrNull() ?: -1
     stats["javaHeapUsedKb"] = (runtime.totalMemory() - runtime.freeMemory()) / 1024
     stats["nativeHeapKb"] = Debug.getNativeHeapAllocatedSize() / 1024
+    stats[HEAP_MAX_KEY] = runtime.maxMemory() / 1024
     return stats
 }
 

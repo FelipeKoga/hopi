@@ -38,6 +38,15 @@ internal expect fun sampleLog(line: String)
  */
 internal expect fun runtimeStats(): Map<String, Long>
 
+/** The runtime's heap ceiling in [runtimeStats] (KiB); read to skip sizes that cannot fit, never logged. */
+internal const val HEAP_MAX_KEY = "heapMaxKb"
+
+/**
+ * Heap a run needs per MiB of body: the bytes, the decoded text and the parsed [JsonElement] tree
+ * (about 50 thousand values per MiB). Measured on Android: 20 MiB overflows the default 192 MB heap.
+ */
+private const val HEAP_PER_MB = 10L
+
 /** A full garbage collection, so each run starts from the same heap. */
 internal expect fun collectGarbage()
 
@@ -155,7 +164,16 @@ internal suspend fun runGiant(client: HttpClient, spec: GiantSpec): String {
         delay(spec.delaySeconds * 1_000L)
     }
     sampleLog("{$header,\"start\":true}")
+    val heapMaxKb = runtimeStats()[HEAP_MAX_KEY]?.takeIf { it > 0 }
     for (mb in spec.sizesMb) {
+        if (heapMaxKb != null && mb * HEAP_PER_MB * 1024 > heapMaxKb) {
+            // Building the tree would exhaust the heap and take the app down: say so instead.
+            val reason = "needs about ${mb * HEAP_PER_MB} MB of heap, the app has ${heapMaxKb / 1024} MB " +
+                "(build with -Psample.largeHeap=true for the large heap)"
+            sampleLog("{$header,\"mb\":$mb,\"skipped\":\"$reason\"}")
+            totals += "$mb MB: not run, $reason"
+            continue
+        }
         val millis = ArrayList<Long>(spec.runs)
         repeat(spec.runs) { run ->
             withContext(Dispatchers.Default) { collectGarbage() }
@@ -186,7 +204,7 @@ internal suspend fun runGiant(client: HttpClient, spec: GiantSpec): String {
                 }
                 val after = runtimeStats()
                 millis += fetchMs + parseMs
-                val stats = after.entries.joinToString("") { (key, value) ->
+                val stats = after.entries.filter { it.key != HEAP_MAX_KEY }.joinToString("") { (key, value) ->
                     ",\"$key\":${value - (before[key] ?: 0)},\"${key}After\":$value"
                 }
                 "{$header,\"mb\":$mb,\"run\":${run + 1},\"fetchMs\":$fetchMs,\"parseMs\":$parseMs," +
