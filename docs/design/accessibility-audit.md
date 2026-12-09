@@ -3,7 +3,7 @@
 Status: explored, not built. Roadmap item "Accessibility audit". This doc records the decision on
 the open question in the roadmap, the Android mechanism it depends on, and the first version's
 scope. Nothing here is in the runtime yet. Android API facts are read from the SDK 34 source and
-the Compose UI 1.12.1 artifact; none of it is run on a device yet (see "Spikes").
+the Compose UI 1.12.1 artifact; only spikes 1 and 2 ran, on the API 35 emulator (see "Spikes").
 
 ## Decision
 
@@ -34,10 +34,8 @@ Hopi's minSdk is 24. Reading the tree from inside the app is only public from AP
 So **v1 requires API 34+**. Below that, `a11y.audit` returns `unsupported` with the reason, and
 never a partial report that looks complete.
 
-Open until spiked: whether Compose fills its nodes when no accessibility service is on. The Compose
-UI artifact has `RootForTest.forceAccessibilityForTesting`, which suggests the provider is gated on
-an active service. If it is gated, v1 cannot audit Compose screens without a service and the
-walk's claim about Compose is void; the spike decides it.
+Spike 1 (see "Spikes"): on API 35 with no accessibility service on, Compose's nodes do come out of
+the decor view's tree. So the walk does not depend on a service on API 35. API 34 is not run yet.
 
 ## Scope of v1 (Android only, API 34+)
 
@@ -58,12 +56,12 @@ description (truncated), and its path from the root, so an agent can locate it.
 - **On demand only.** Never on a timer, never on a frame. Zero cost when nothing asks.
 - **Triggered from the bridge or the CLI.** No button in the app and no in-app screen (the rule in
   `ROADMAP.md`: the surfaces are the bridge/CLI, the macOS viewer and the log line).
-- **Main thread, bounded.** Building nodes reads View and Compose state, which is main-thread only,
-  so the walk runs on the main thread. Two limits:
-  - a node cap of 2,000, and
-  - a time budget of 8 ms per walk; past either one, the walk stops and the report says
-    `truncated`.
-  A walk that stops early is never presented as a full audit.
+- **Main thread, in slices.** Reading a node is a main-thread call, so the walk runs on the main
+  thread. Each message reads nodes for at most 4 ms and posts the next slice for a later frame, so
+  the UI keeps its frames. A slice can overshoot by at most one node read, since a single read
+  cannot be split. The walk ends when the tree is done or when a limit is hit: 2,000 nodes or 10 s
+  of wall time. Then the report says `truncated`, and a walk that stops early is never presented
+  as a full audit. (The earlier single 8 ms budget per walk was wrong; spike 2 below.)
 - **Windows.** v1 walks the focused Activity's decor view only. Dialogs and popups are separate
   windows and their list is hidden API, so they are not covered in v1 (see "Open for the owner").
 
@@ -73,7 +71,7 @@ agent / CLI                 app process (debug, API 34+)
 a11y.audit  ──bridge──▶  hopi-a11y runtime
                            │ post to main thread
                            ▼
-                         walk focused decor view (node cap, 8 ms budget)
+                         walk focused decor view, 4 ms slices (2,000 nodes, 10 s)
                            │ findings or "truncated"
 ◀──────────── JSON ────────┘
 ```
@@ -92,9 +90,14 @@ nothing alone.
 ## Cost
 
 - Off: zero (no listener, no hook, no module code reached).
-- On demand: one tree walk per request on the main thread, bounded by the node cap and the time
-  budget. No measured figure yet. The first measurement is taken on the sample app and recorded in
-  an "As built" section; no per-node figure is claimed here.
+- On demand: one tree walk per request. Measured (spike 2, API 35 emulator, a 22-node screen, eight
+  walks): 12.8 to 19.8 ms each, so about 0.6 to 0.9 ms of main-thread time per node; the first walk
+  after launch took 106 ms. These figures are extrapolated from one 22-node screen, and they include
+  fixed per-walk costs, so the true per-node cost may be lower. At that rate a 2,000-node walk is
+  about 1.2 to 1.8 s of main-thread time. Spread over frames at one 4 ms slice per 60 Hz frame,
+  that is about 290 to 450 slices, or 4.8 to 7.5 s of wall time. On a 30 Hz device the same walk
+  takes about twice as long, so the 10 s limit can stop it before 2,000 nodes. Per-device figures
+  are not measured yet.
 
 ## Not in v1
 
@@ -122,11 +125,21 @@ nothing alone.
 
 ## Spikes (before any code)
 
-1. On an API 34 emulator with no accessibility service on: does the sample's Compose screen expose
-   its nodes through the decor view's provider? This decides whether v1 can audit Compose at all
-   without a service.
-2. Does `setQueryFromAppProcessEnabled` on the main thread return the same nodes as with a service
-   on? Measure the walk time of a 500-node screen against the 8 ms budget.
+Done on the local API 35 emulator (`Grifo_API_35`, Google image). The spike was a throwaway branch
+that read the tree from the sample's `MainActivity` and was never merged. API 34 is not run: no API
+34 image is installed here.
+
+1. **Compose without a service: passed on API 35.** `enabled_accessibility_services` was `null`.
+   The walk from the decor view returned 22 nodes: a `ComposeView` host whose children are `View`,
+   `TextView` and `Button` nodes, with the text of the buttons in child `TextView`s. So Compose is
+   not gated on a service here. The same check on API 34 is still open.
+2. **Walk cost: over budget.** `setQueryFromAppProcessEnabled(decor, true)` was set before the walk.
+   Steady walks took 12.8 to 19.8 ms for 22 nodes; the first took 106 ms. The 8 ms per-walk budget
+   fails already at 22 nodes, so the design now uses 4 ms slices (see "How it runs"). Not measured:
+   the same walk with an accessibility service on, and a large screen (the 500-node case).
+3. **Label rule needs descendants.** A clickable `Button` has no text of its own; its label is in a
+   child `TextView`. The missing-label check therefore reads the text of non-focusable descendants,
+   as the table says. A check on the node alone would flag every Compose button.
 
 ## Verification plan
 
@@ -135,4 +148,8 @@ nothing alone.
 - Sample app, after spike 1 passes: a screen with known faults (an unlabeled icon button, a 24 dp
   clickable, an unlabeled text field) must produce exactly those findings, on a native screen and
   on a Compose screen.
-- Emulator run (API 34+): `hopi a11y` against the sample, output checked by hand.
+- Emulator run (API 34 and 35): `hopi a11y` against the sample, output checked by hand.
+- Large screen: per-node cost on a long list (the sample's giant-list screen), to confirm the 4 ms
+  slice, the 2,000-node cap and the 10 s wall limit. At 60 Hz, 2,000 nodes should take 4.8 to 7.5 s
+  of wall time; record whether the walk reaches 2,000 nodes or stops on `truncated` first. Not run
+  yet.
