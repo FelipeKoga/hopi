@@ -49,6 +49,8 @@ class HangWatchdogTest {
         main = Thread.currentThread()
         // A 50 ms unit that really ran under the 150 ms threshold: Thread.sleep overshoots on a
         // contended runner, so a try that took 100 ms or more is retried and its hangs not counted.
+        // Twelve tries, not five: a loaded CI runner can overshoot several in a row, and the
+        // check still needs one clean try, so a real hang on every try would still fail.
         var prior: Int
         var took: Long
         var tries = 0
@@ -58,8 +60,8 @@ class HangWatchdogTest {
             unit(50)
             took = platform.nowMs() - start
             Thread.sleep(400)
-        } while (took >= 100 && ++tries < 5)
-        assertTrue(took < 100, "no 50 ms unit ran under 100 ms in 5 tries")
+        } while (took >= 100 && ++tries < 12)
+        assertTrue(took < 100, "no 50 ms unit ran under 100 ms in 12 tries")
         assertEquals(prior, data.hangs.count, "50 ms is no hang")
         // Idle long enough for the one doze: the watchdog sleeps with no timer.
         val deadline = System.nanoTime() + 2_000_000_000

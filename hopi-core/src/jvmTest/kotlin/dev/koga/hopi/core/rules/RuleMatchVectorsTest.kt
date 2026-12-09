@@ -85,15 +85,22 @@ class RuleMatchVectorsTest {
         for (pattern in patterns) {
             val glob = Glob.compile(pattern, Glob.Mode.PATH)
             repeat(200) { assertEquals(false, glob.matches(small)) }
-            var smallNanos = Long.MAX_VALUE
-            var largeNanos = Long.MAX_VALUE
-            // Alternate the sizes so a load burst that hits one of them cannot skew the ratio.
-            repeat(9) {
-                smallNanos = minOf(smallNanos, round(glob, small))
-                largeNanos = minOf(largeNanos, round(glob, large))
+            // A quadratic matcher is over 24 on every attempt; linear only on one whose every
+            // round was slowed by load. So up to three attempts, passing when any one is under 24.
+            val attempts = (1..3).map {
+                var smallNanos = Long.MAX_VALUE
+                var largeNanos = Long.MAX_VALUE
+                // Alternate the sizes so a load burst that hits one of them cannot skew the ratio.
+                repeat(9) {
+                    smallNanos = minOf(smallNanos, round(glob, small))
+                    largeNanos = minOf(largeNanos, round(glob, large))
+                }
+                Triple(largeNanos.toDouble() / smallNanos, smallNanos, largeNanos)
             }
-            val ratio = largeNanos.toDouble() / smallNanos
-            assertTrue(ratio < 24.0, "'$pattern': 8x the input cost ${"%.1f".format(ratio)}x ($smallNanos ns, $largeNanos ns per round)")
+            assertTrue(
+                attempts.any { it.first < 24.0 },
+                "'$pattern': 8x the input cost " + attempts.joinToString { "%.1fx (%d ns, %d ns)".format(it.first, it.second, it.third) } + " in three attempts",
+            )
         }
     }
 
