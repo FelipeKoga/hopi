@@ -77,30 +77,31 @@ class RuleMatchVectorsTest {
         // No absolute time limit: it measured the machine's load as much as the matcher. Instead
         // the same pattern runs on an input 8x longer. Linear matching costs about 8x as much,
         // quadratic about 64x, so a ratio under 24 (the geometric middle, ~22.6) separates them.
-        // Each size takes the fastest of several rounds after a warm-up, so a pause from load or
+        // Each size takes the fastest of several alternating rounds after a warm-up, so a pause from load or
         // the JIT inflates neither side for good; the ratio then depends on the algorithm alone.
-        val patterns = listOf("*a*a*a*a*a*a*a*a*a*a*a*a*b*", "**a**a**a**a**a**a**a**a**b**", "/" + "*a".repeat(60) + "*b*", "/" + "**a".repeat(80) + "**b**")
+        val patterns = listOf("/*a*a*a*a*a*a*a*a*a*a*a*a*b*", "**a**a**a**a**a**a**a**a**b**", "/" + "*a".repeat(60) + "*b*", "/" + "**a".repeat(80) + "**b**")
         val small = "/" + "a".repeat(1_000)
         val large = "/" + "a".repeat(8_000)
         for (pattern in patterns) {
             val glob = Glob.compile(pattern, Glob.Mode.PATH)
             repeat(200) { assertEquals(false, glob.matches(small)) }
-            val smallNanos = fastestRound(glob, small)
-            val largeNanos = fastestRound(glob, large)
+            var smallNanos = Long.MAX_VALUE
+            var largeNanos = Long.MAX_VALUE
+            // Alternate the sizes so a load burst that hits one of them cannot skew the ratio.
+            repeat(9) {
+                smallNanos = minOf(smallNanos, round(glob, small))
+                largeNanos = minOf(largeNanos, round(glob, large))
+            }
             val ratio = largeNanos.toDouble() / smallNanos
             assertTrue(ratio < 24.0, "'$pattern': 8x the input cost ${"%.1f".format(ratio)}x ($smallNanos ns, $largeNanos ns per round)")
         }
     }
 
-    /** The fastest of several rounds of 50 matches of [input], in nanoseconds. */
-    private fun fastestRound(glob: Glob, input: String): Long {
-        var best = Long.MAX_VALUE
-        repeat(9) {
-            val started = System.nanoTime()
-            repeat(50) { assertEquals(false, glob.matches(input)) }
-            best = minOf(best, System.nanoTime() - started)
-        }
-        return best
+    /** The time of one round of 50 matches of [input], in nanoseconds. */
+    private fun round(glob: Glob, input: String): Long {
+        val started = System.nanoTime()
+        repeat(50) { assertEquals(false, glob.matches(input)) }
+        return System.nanoTime() - started
     }
 
     /** Pattern semantics by exhaustive recursion: `**` any run, `*` (path) any run without `/`. */
