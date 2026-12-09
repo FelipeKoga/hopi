@@ -80,7 +80,8 @@ struct DetailView: View {
                 .controlSize(.large)
                 if let exchange = side == .request ? detail.request : detail.response {
                     HeaderTable(headers: exchange.headers)
-                    BodySection(content: exchange.body, key: "\(id)/\(side.rawValue)/\(detail.state)/\(exchange.body?.capturedBytes ?? -1)")
+                    BodySection(content: exchange.body, transaction: id, side: side.rawValue.lowercased(),
+                                key: "\(id)/\(side.rawValue)/\(detail.state)/\(exchange.body?.capturedBytes ?? -1)")
                 } else {
                     Text(detail.state == .pending ? "Waiting for the response…" : "No response.")
                         .foregroundStyle(.secondary)
@@ -194,12 +195,17 @@ private struct HeaderTable: View {
 
 private struct BodySection: View {
     let content: WireBody?
+    /// The transaction and side ("request" or "response"), naming the file "Open in Editor" writes.
+    let transaction: Int64
+    let side: String
     /// Which body this is: rendering runs again only when it changes, never on every redraw
     /// (the inspector redraws whenever a request lands in the list).
     let key: String
 
     @State private var rendered: RenderedBody?
     @State private var renderedKey: String?
+    /// Why the last "Open in Editor" failed, shown in the section until the body changes.
+    @State private var openFailure: String?
 
     /// Up to this many characters SwiftUI's `Text` lays a body out at once; past it a text view
     /// that lays out only what scrolls into sight.
@@ -212,7 +218,20 @@ private struct BodySection: View {
                 Spacer()
                 if let content {
                     Text(caption(content)).font(.caption).foregroundStyle(.secondary)
+                    if BodyFile.canOpen(content) {
+                        Button("Open in Editor", systemImage: "arrow.up.forward.app") { open(content) }
+                            .controlSize(.small)
+                            .accessibilityLabel("Open Body in Editor")
+                            .accessibilityIdentifier("open-body")
+                            .help("Open the captured body, as is, in the default app for its type (a private temporary file, removed when Hopi quits)")
+                    }
                 }
+            }
+            if let openFailure {
+                Label(openFailure, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("open-body-failure")
             }
             if let content {
                 if let reason = content.skippedReason {
@@ -253,6 +272,30 @@ private struct BodySection: View {
             }
         }
         .task(id: key) { await render() }
+        .onChange(of: key) { openFailure = nil }
+    }
+
+    /// Writes the raw body (not the formatted one) to its file and hands it to the default app.
+    private func open(_ body: WireBody) {
+        openFailure = nil
+        let url: URL
+        do {
+            url = try BodyFile.write(body, id: transaction, side: side)
+        } catch {
+            openFailure = "Could not open: \(error.localizedDescription)"
+            return
+        }
+        guard NSWorkspace.shared.urlForApplication(toOpen: url) != nil else {
+            openFailure = "No app opens .\(url.pathExtension) files."
+            return
+        }
+        Task {
+            do {
+                try await NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
+            } catch {
+                openFailure = "Could not open \(url.lastPathComponent): \(error.localizedDescription)"
+            }
+        }
     }
 
     /// Re-indents and colors off the main thread; a newer body cancels an older one's result.

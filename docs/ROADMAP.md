@@ -133,7 +133,9 @@ against 2526 to 2704 ms disconnected.
   are configured (`docs/RELEASING.md`, "The macOS viewer"). Never shipped as a dependency of the
   app.
 - Done: diff two transactions (select two requests in the viewer).
-- Later: open a body in an external editor, larger bodies shown more comfortably.
+- Built: open a body in an external editor (the inspector's Body section, "Open in Editor": the
+  captured body as is, in a private temporary file the viewer removes when it quits).
+- Later: larger bodies shown more comfortably.
 - Open: an iPhone over USB is tested against a stand-in usbmuxd only (and the framing against
   Apple's daemon with no phone attached): the run on a phone, which also settles what the
   architecture doc lists as assumed there, is the owner's, as is an Android phone over USB and
