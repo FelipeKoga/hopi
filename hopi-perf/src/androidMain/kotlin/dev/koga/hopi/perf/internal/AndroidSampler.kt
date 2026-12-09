@@ -11,7 +11,6 @@ import dev.koga.hopi.core.perf.PerfLimits
 import dev.koga.hopi.core.perf.PerfPss
 import dev.koga.hopi.core.perf.PerfThread
 import dev.koga.hopi.core.perf.PerfTimer
-import dev.koga.hopi.core.perf.perfWallClockMs
 import java.io.File
 import java.io.FileDescriptor
 import java.util.concurrent.atomic.AtomicLong
@@ -52,7 +51,14 @@ internal class AndroidSampler(
 ) {
     @Volatile var cpu = false
 
+    @Volatile private var memoryRestarted = false
+
+    /** Turning it on from off makes the next sample read the slow figures fresh. */
     @Volatile var memory = false
+        set(value) {
+            if (value && !field) memoryRestarted = true
+            field = value
+        }
 
     @Volatile var intervalMs = PerfLimits.DEFAULT_SAMPLE_INTERVAL_MS
 
@@ -72,6 +78,17 @@ internal class AndroidSampler(
     private val cores = Runtime.getRuntime().availableProcessors()
     private var statm: FileDescriptor? = null
     private val statmBuffer = ByteArray(128)
+
+    private class SlowMemory(val residentBytes: Long?, val gcCount: Long?, val gcBlockingMs: Long?)
+
+    // RSS and the GC counters, read at most every SLOW_MEMORY_READ_PERIOD_MS (interpreter cost).
+    private val slowMemory = RefreshEvery(SLOW_MEMORY_READ_PERIOD_MS) {
+        SlowMemory(
+            residentBytes = residentBytes(),
+            gcCount = Debug.getRuntimeStat("art.gc.gc-count")?.toLongOrNull(),
+            gcBlockingMs = Debug.getRuntimeStat("art.gc.blocking-gc-time")?.toLongOrNull(),
+        )
+    }
     private val pageSize = try {
         Os.sysconf(OsConstants._SC_PAGESIZE)
     } catch (_: Exception) {
@@ -96,11 +113,12 @@ internal class AndroidSampler(
         var next = SystemClock.elapsedRealtime() + intervalMs
         while (running) {
             val now = SystemClock.elapsedRealtime()
+            val wallMs = System.currentTimeMillis() // once per wake: second boundary and sample timestamp
             if (now >= next) {
-                sample(now)
+                sample(now, wallMs)
                 next = now + intervalMs
             }
-            data.tick(perfWallClockMs() / 1000)
+            data.tick(wallMs / 1000)
             var leaseMs = lease.msUntilDue()
             if (leaseMs <= 0) {
                 lease.fire()
@@ -122,7 +140,7 @@ internal class AndroidSampler(
         selfCpu.account()
     }
 
-    private fun sample(nowMs: Long) {
+    private fun sample(nowMs: Long, wallMs: Long) {
         val cpuSample = if (cpu) {
             cpuRate.sample(Process.getElapsedCpuTime() * 1_000_000, selfCpu.nanos, nowMs, cores)
         } else {
@@ -131,20 +149,25 @@ internal class AndroidSampler(
         }
         val memorySample = if (memory) {
             val runtime = Runtime.getRuntime()
+            if (memoryRestarted) {
+                memoryRestarted = false
+                slowMemory.reset()
+            }
+            val slow = slowMemory.next(nowMs)
             MemorySample(
                 javaHeapBytes = runtime.totalMemory() - runtime.freeMemory(),
                 javaMaxBytes = runtime.maxMemory(),
                 nativeHeapBytes = Debug.getNativeHeapAllocatedSize(),
-                residentBytes = residentBytes(),
+                residentBytes = slow.residentBytes,
                 availableBytes = null,
-                gcCount = Debug.getRuntimeStat("art.gc.gc-count")?.toLongOrNull(),
-                gcBlockingMs = Debug.getRuntimeStat("art.gc.blocking-gc-time")?.toLongOrNull(),
+                gcCount = slow.gcCount,
+                gcBlockingMs = slow.gcBlockingMs,
                 perturbed = printerSet(),
             )
         } else {
             null
         }
-        if (cpuSample != null || memorySample != null) data.recordSample(perfWallClockMs(), cpuSample, memorySample)
+        if (cpuSample != null || memorySample != null) data.recordSample(wallMs, cpuSample, memorySample)
         if (watchingThreads) threads.scan()
     }
 
