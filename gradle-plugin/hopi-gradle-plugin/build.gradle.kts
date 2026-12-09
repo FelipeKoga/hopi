@@ -4,6 +4,8 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    // The API docs of the javadoc jar (gradle/maven-central.gradle.kts).
+    alias(libs.plugins.dokka)
     `java-gradle-plugin`
     `maven-publish`
 }
@@ -14,6 +16,17 @@ description = "The Gradle plugin io.github.felipekoga.hopi: Hopi's runtimes in t
 val hopiVersion: String = providers.fileContents(layout.projectDirectory.file("../../gradle.properties")).asText
     .map { text -> text.lineSequence().first { it.startsWith("hopi.version=") }.substringAfter('=').trim() }.get()
 version = hopiVersion
+
+// The pages' "Source" links, to this version's tag (docs/RELEASING.md); the root build does the same for the libraries.
+dokka {
+    dokkaSourceSets.configureEach {
+        sourceLink {
+            localDirectory.set(rootProject.projectDir.parentFile)
+            remoteUrl.set(uri("https://github.com/FelipeKoga/hopi/blob/v${project.version}"))
+            remoteLineSuffix.set("#L")
+        }
+    }
+}
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17

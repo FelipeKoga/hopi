@@ -50,6 +50,10 @@ floor-asm = { strictly = "9.2" }
 # Gradle 8.0's Kotlin standard library: the plugin and hopi-instrument reference nothing outside it.
 floor-kotlin-stdlib = "1.8.10"
 
+# Writes the API docs in the javadoc jars (build time only: it adds nothing to a POM or module file). 2.3.1
+# is the newest; it runs on the repository's Gradle (9.x), and the consumer floors do not touch it.
+dokka = "2.3.1"
+
 android-compileSdk = "37"
 # The compileSdk the five Android libraries' AARs require of an app (their aar-metadata's
 # minCompileSdk): every android.* reference in them exists in API 34, which AGP 8.1.1 supports.
@@ -99,6 +103,7 @@ floor-agp-plugin-api = { module = "com.android.tools.build:gradle-api", version.
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity" }
 
 [plugins]
+dokka = { id = "org.jetbrains.dokka", version.ref = "dokka" }
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
