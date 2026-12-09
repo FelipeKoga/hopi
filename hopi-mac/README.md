@@ -7,7 +7,8 @@ Reaches apps on Android emulators and devices (`adb forward`, with the app's pro
 simulators and JVM apps (`bridge.json` plus token). Three views, ⌘1 to ⌘3:
 
 - **Requests**: the live list, filtered by search and status, the selected one in the inspector.
-  Right-click a request to mock its response.
+  Right-click a request to mock its response. Select two (⌘-click or ⇧-click) to compare them:
+  method, URL, status, headers and bodies, with what differs marked.
 - **Rules**: mock, fail, delay or edit matching requests; hits, limits, enable and remove.
 - **Performance**: CPU, memory, frames per second and janky frames as live charts, and hangs,
   janky frames, stalls and memory signals with their stacks. Monitors started here stop when the

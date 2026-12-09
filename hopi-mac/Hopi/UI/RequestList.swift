@@ -106,14 +106,38 @@ struct RequestList: View {
             rows(session)
                 // Follow the newest request, unless one is open.
                 .onChange(of: viewer.visibleTransactions.last?.id) { _, last in
-                    guard let last, viewer.selectedTransaction == nil else { return }
+                    guard let last, viewer.selectedTransactions.isEmpty else { return }
                     proxy.scrollTo(last, anchor: .bottom)
                 }
         }
     }
 
+    /// The table's selection. Leaving a multiple selection for one row, by mouse or by arrow, the
+    /// table reports an empty selection although its own rows hold that one row (`Viewer.selection`).
+    private var selection: Binding<Set<Summary.ID>> {
+        Binding(get: { viewer.selectedTransactions },
+                set: { new in
+                    viewer.selectedTransactions = Viewer.selection(from: viewer.selectedTransactions, to: new,
+                                                                   rowsSelected: tableSelection())
+                })
+    }
+
+    /// The rows the table itself has selected.
+    private func tableSelection() -> Set<Summary.ID> {
+        guard let content = (NSApp.keyWindow ?? NSApp.mainWindow)?.contentView,
+              let table = Self.firstTable(in: content) else { return [] }
+        let rows = viewer.visibleTransactions
+        return Set(table.selectedRowIndexes.filter(rows.indices.contains).map { rows[$0].id })
+    }
+
+    private static func firstTable(in view: NSView) -> NSTableView? {
+        if let table = view as? NSTableView { return table }
+        for sub in view.subviews { if let found = firstTable(in: sub) { return found } }
+        return nil
+    }
+
     private func rows(_ session: Session) -> some View {
-        Table(viewer.visibleTransactions, selection: $viewer.selectedTransaction) {
+        Table(viewer.visibleTransactions, selection: selection) {
             TableColumn("Status") { StatusBadge(code: $0.code, state: $0.state) }
                 .width(58)
             TableColumn("Method") { summary in
@@ -152,7 +176,9 @@ struct RequestList: View {
             .width(min: 64, ideal: 76, max: 96)
         }
         .contextMenu(forSelectionType: Summary.ID.self) { ids in
-            if let id = ids.first, let summary = session.transactions.last(where: { $0.id == id }) {
+            if ids.count == 2 {
+                Button("Compare") { viewer.selectedTransactions = ids }
+            } else if ids.count == 1, let id = ids.first, let summary = session.transactions.last(where: { $0.id == id }) {
                 Button("Mock This Response…") {
                     viewer.draftMock = summary
                     viewer.mode = .rules

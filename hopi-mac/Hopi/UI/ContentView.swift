@@ -51,9 +51,7 @@ struct ContentView: View {
                     RequestList(viewer: viewer, session: session)
                         .inspector(isPresented: inspectorShown) {
                             Group {
-                                if let id = viewer.selectedTransaction {
-                                    DetailView(session: session, id: id).id(id)
-                                }
+                                inspectorContent(session)
                             }
                             .inspectorColumnWidth(min: 360, ideal: 440, max: 760)
                         }
@@ -81,9 +79,26 @@ struct ContentView: View {
         }
     }
 
+    /// One row: its detail. Two: the comparison, the older one as A. More: a hint.
+    @ViewBuilder
+    private func inspectorContent(_ session: Session) -> some View {
+        let ids = viewer.selectedTransactions.sorted()
+        switch ids.count {
+        case 0:
+            EmptyView()
+        case 1:
+            DetailView(session: session, id: ids[0]).id(ids[0])
+        case 2:
+            CompareView(session: session, a: ids[0], b: ids[1]).id(ids)
+        default:
+            ContentUnavailableView("Select One or Two", systemImage: "list.bullet.rectangle",
+                                   description: Text("Select one request to inspect, or two to compare."))
+        }
+    }
+
     /// The inspector follows the selection; closing it clears the selection.
     private var inspectorShown: Binding<Bool> {
-        Binding(get: { viewer.selectedTransaction != nil },
-                set: { if !$0 { viewer.selectedTransaction = nil } })
+        Binding(get: { !viewer.selectedTransactions.isEmpty },
+                set: { if !$0 { viewer.selectedTransactions = [] } })
     }
 }

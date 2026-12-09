@@ -49,6 +49,18 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: Hopi
         SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+  HopiTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: HopiTests
+    dependencies:
+      - target: Hopi
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.koga.hopi.mac.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
 schemes:
   Hopi:
     build:
@@ -56,4 +68,5 @@ schemes:
         Hopi: all
     test:
       targets:
+        - HopiTests
         - HopiUITests

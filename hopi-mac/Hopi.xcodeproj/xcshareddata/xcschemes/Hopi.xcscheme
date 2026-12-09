@@ -44,6 +44,17 @@
             parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
+               BlueprintIdentifier = "AF84C8E3B50C7E55B4E0A226"
+               BuildableName = "HopiTests.xctest"
+               BlueprintName = "HopiTests"
+               ReferencedContainer = "container:Hopi.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
                BlueprintIdentifier = "194D98E713DB16ECE1C953A4"
                BuildableName = "HopiUITests.xctest"
                BlueprintName = "HopiUITests"

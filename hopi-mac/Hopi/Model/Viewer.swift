@@ -56,7 +56,18 @@ final class Viewer {
         }
     }
     @ObservationIgnored private var scanSelecting = false
-    var selectedTransaction: Summary.ID?
+    /// The rows selected in the table: one opens its detail, two compare, more only a message.
+    var selectedTransactions: Set<Summary.ID> = []
+
+    /// What the table's new selection means. Leaving a multiple selection for one row (a click on a
+    /// selected row, ↑ or ↓ onto one) is reported as an empty selection while the table's own rows
+    /// hold that row: the row is what the user chose. An empty selection with no row held is a
+    /// click on blank space.
+    nonisolated static func selection(from old: Set<Summary.ID>, to new: Set<Summary.ID>,
+                                      rowsSelected: Set<Summary.ID>) -> Set<Summary.ID> {
+        if new.isEmpty, old.count > 1, !rowsSelected.isEmpty { return rowsSelected }
+        return new
+    }
     var search = ""
     /// Bumped by ⌘F; the list focuses its search field.
     var findRequests = 0
@@ -112,7 +123,7 @@ final class Viewer {
         session = nil
         perf?.stop()
         perf = nil
-        selectedTransaction = nil
+        selectedTransactions = []
         guard let target = targets.first(where: { $0.id == selectedTarget }) else { return }
         let session = Session(target: target)
         self.session = session
