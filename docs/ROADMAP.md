@@ -135,7 +135,12 @@ against 2526 to 2704 ms disconnected.
 - Done: diff two transactions (select two requests in the viewer).
 - Built: open a body in an external editor (the inspector's Body section, "Open in Editor": the
   captured body as is, in a private temporary file the viewer removes when it quits).
-- Later: larger bodies shown more comfortably.
+- Later: larger bodies shown more comfortably; a faster body diff (two fully different
+  20,000-line bodies take about 8 s, off the main thread); an option to open an HTML body as
+  text instead of a local page with its scripts.
+- Later, comparison wording: a body truncated on one side only shows "compared as captured" next
+  to "Only A has a response body.", which contradict each other; "not captured (too big)" inside
+  the one-side sentence nests parentheses.
 - Open: an iPhone over USB is tested against a stand-in usbmuxd only (and the framing against
   Apple's daemon with no phone attached): the run on a phone, which also settles what the
   architecture doc lists as assumed there, is the owner's, as is an Android phone over USB and
@@ -292,6 +297,18 @@ macOS on every push and pull request. `CHANGELOG.md` and `SECURITY.md` exist. Le
 - Real API docs in the javadoc jars (Dokka), which are empty placeholders.
 - The Gradle Plugin Portal, for apps that resolve plugins from it alone.
 - The CLI as a download (a CLI archive), and the macOS viewer's DMG signed and notarized.
+
+### Tests and tooling
+- `CompareSelectionUITests` (click and arrows out of a multiple selection) is written but has not
+  run green on the development Mac: XCUITest does not see the viewer window (`attach(to:)` waits
+  for `app-picker`); the behavior was checked by hand with `hopi-mac/scripts/viewer-ax`.
+- `RuleMatchVectorsTest.pathologicalPatternsStayLinear` (hopi-core) is a timing test that failed
+  once on a loaded machine (161.9 ms per match) and passed alone: make it robust to load.
+- Sample app: the giant-JSON run skips a size that cannot fit the heap by an estimate (10 MB of
+  heap per MiB of body); 15 to 19 MiB, which no button asks for, can still run out of memory on
+  the default heap when sent through the launch argument.
+- `viewer-ax`: the message for a missing Accessibility permission has not been seen running, and
+  `row` clicks 120 px into the row, which assumes the first column is wider than that.
 
 ### Replay (no priority)
 Backlog, no priority. Re-sending a recorded request (optionally edited) through the app's own
