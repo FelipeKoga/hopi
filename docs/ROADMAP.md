@@ -22,11 +22,13 @@ the plan's stage 5).
 ## Backlog
 
 ### Accessibility audit
-Explore. Inspect the Compose semantics tree of the current screen and flag problems: missing
-content descriptions on images and icon buttons, touch targets under 48 dp / 44 pt, insufficient
-text contrast, unlabeled inputs, focus order, text that does not scale with font size. On demand
-only (a button or an agent command), never continuous. Open question: one CMP semantics walker for
-both platforms vs the platform accessibility APIs (`AccessibilityNodeInfo`, UIAccessibility).
+Explored; design in `docs/design/accessibility-audit.md`. Decided: read the platform accessibility
+tree (`AccessibilityNodeInfo` on Android, UIAccessibility on iOS), not a Compose walker, so native
+Views and Compose screens are checked the same way (Compose pending a spike, see the design doc).
+v1 is Android only (API 34+, the floor for reading the tree from inside the app), on demand, from
+the bridge or the CLI: missing labels on actionable images, touch targets under 48 dp, unlabeled
+inputs, focus order. Contrast and font scaling are not in v1 (the tree has no colours or font
+scale).
 
 ### Performance monitors (built)
 Design: `docs/design/perf-monitors.md` (`hopi-perf`, the runtime behind `hopi-api`'s `HopiPerf`
@@ -50,9 +52,11 @@ cadence fix (7.8 to 7.9 each on the emulator on 2026-10-27, its hangs read withi
 bound; 4 each before it); design, "As built", stage 4). Open:
 - A physical Android phone and iPhone; every figure so far is from the emulator or the simulator.
 - iOS overhead (observer cost per run-loop iteration, display link, sampler): `bench.py --platform ios`.
-- The sampler's tick costs about 1.0 ms of CPU in a debug build (`schedstat`; budget 5 to 50 µs):
-  a debuggable app runs it in ART's interpreter and cannot be AOT-compiled. All four monitors idle
-  cost +0.10 % of a core (budget 0.1 %), at the line.
+- The sampler's tick costs about 0.5 ms of CPU in a debug build (`schedstat`; budget 5 to 50 µs;
+  on the emulator, all four monitors, 0.61 to 0.51 ms after the cheaper tick, 2026-12): a
+  debuggable app runs it in ART's interpreter and cannot be AOT-compiled. All four monitors idle
+  cost +0.10 % of a core (budget 0.1 %), at the line; that figure predates the cheaper tick and is
+  not yet re-measured.
 - iOS: the hang watchdog wakes once per main run-loop wake (+4.8/s on the simulator, whose main run
   loop wakes 6.6/s with nothing to do); fewer would take a timer armed on the main thread per unit.
 - A cheaper busy/idle signal than the Looper printer, if one exists in the public SDK.
@@ -301,8 +305,6 @@ macOS on every push and pull request. `CHANGELOG.md` and `SECURITY.md` exist. Le
 - `CompareSelectionUITests` (click and arrows out of a multiple selection) is written but has not
   run green on the development Mac: XCUITest does not see the viewer window (`attach(to:)` waits
   for `app-picker`); the behavior was checked by hand with `hopi-mac/scripts/viewer-ax`.
-- `RuleMatchVectorsTest.pathologicalPatternsStayLinear` (hopi-core) is a timing test that failed
-  once on a loaded machine (161.9 ms per match) and passed alone: make it robust to load.
 - Sample app: the giant-JSON run skips a size that cannot fit the heap by an estimate (10 MB of
   heap per MiB of body); 15 to 19 MiB, which no button asks for, can still run out of memory on
   the default heap when sent through the launch argument.
