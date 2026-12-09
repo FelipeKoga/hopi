@@ -9,6 +9,8 @@ plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
     alias(libs.plugins.android.kotlin.multiplatform.library) apply false
+    // Applied by gradle/publishing.gradle.kts to each published library: the API docs of its javadoc jar.
+    alias(libs.plugins.dokka) apply false
 }
 
 // Kotlin/Native stores each source file's absolute path in the klib (its IR's file entries), which
@@ -18,6 +20,20 @@ plugins {
 subprojects {
     tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinNativeCompile>().configureEach {
         compilerOptions.freeCompilerArgs.add("-Xklib-relative-path-base=${rootDir.absolutePath}")
+    }
+
+    // The pages' "Source" links, to this version's tag (docs/RELEASING.md). Here, not in
+    // gradle/publishing.gradle.kts, for the same reason: a script plugin does not see Dokka's types.
+    pluginManager.withPlugin("org.jetbrains.dokka") {
+        extensions.configure<org.jetbrains.dokka.gradle.DokkaExtension> {
+            dokkaSourceSets.configureEach {
+                sourceLink {
+                    localDirectory.set(rootProject.projectDir)
+                    remoteUrl.set(uri("https://github.com/FelipeKoga/hopi/blob/v${providers.gradleProperty("hopi.version").get()}"))
+                    remoteLineSuffix.set("#L")
+                }
+            }
+        }
     }
 }
 
@@ -167,7 +183,7 @@ abstract class PublicationCheck : DefaultTask() {
 
     /**
      * What Maven Central refuses in each directory of [published] (`<artifact>/<version>/`): a missing
-     * or incomplete POM, a missing `-sources.jar` or `-javadoc.jar` (unless the POM's packaging is
+     * or incomplete POM, a missing `-sources.jar` or `-javadoc.jar`, or a javadoc jar without the API docs' `index.html` (unless the POM's packaging is
      * `pom`), a file without its `.md5` or `.sha1`, and in the release build a file without its `.asc`
      * (checksums need none) or a snapshot [version].
      */
@@ -189,6 +205,10 @@ abstract class PublicationCheck : DefaultTask() {
             if (groupId != GROUP) problems += "$where/${pom.name} has the groupId $groupId, not $GROUP"
             if ((text(model, "packaging") ?: "jar") != "pom") {
                 listOf("sources", "javadoc").map { "$artifact-$version-$it.jar" }.filter { it !in names }.forEach { problems += "$where has no $it" }
+                // The javadoc jar holds the Dokka pages (gradle/maven-central.gradle.kts), not a placeholder.
+                files.map { it.second }.firstOrNull { it.name == "$artifact-$version-javadoc.jar" }?.let { jar ->
+                    if (java.util.zip.ZipFile(jar).use { it.getEntry("index.html") == null }) problems += "$where/${jar.name} has no index.html: no API docs"
+                }
             }
             for (file in names.filterNot { file -> file.endsWith(".asc") || CHECKSUMS.any { file.endsWith(".$it") } }) {
                 listOf("md5", "sha1").filter { "$file.$it" !in names }.forEach { problems += "$where/$file has no .$it checksum" }

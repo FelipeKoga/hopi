@@ -4,6 +4,8 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    // The API docs of the javadoc jar (gradle/maven-central.gradle.kts).
+    alias(libs.plugins.dokka)
     `java-gradle-plugin`
     `maven-publish`
 }

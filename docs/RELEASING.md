@@ -72,7 +72,7 @@ scripts/central-release.sh --dry-run   # builds and lists the bundle; no network
 - Without a key, the release build stops at once; without `-Phopi.release=true`, nothing is signed
   and `:checkPublication` checks the rest of Maven Central's rules (every POM's name, description,
   URL, license, developer and SCM; a sources and a javadoc jar beside every artifact, the javadoc
-  jars empty; `.md5` and `.sha1` checksums). With it, every file must also have its `.asc`.
+  jars holding the Dokka API pages (an `index.html`); `.md5` and `.sha1` checksums). With it, every file must also have its `.asc`.
 - The bundle is this version's directories of `build/publication-check` (the six libraries, each
   KMP module's root and per-target publications) and `gradle-plugin/build/functional-repo`
   (`hopi-gradle-plugin`, its marker `io.github.felipekoga.hopi.gradle.plugin` and

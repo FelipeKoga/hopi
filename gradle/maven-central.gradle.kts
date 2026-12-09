@@ -3,7 +3,8 @@
 // libraries) and by the included plugin build's two projects:
 //
 // - a POM with the project's name, description and URL, its license, developer and SCM;
-// - a -javadoc.jar beside every publication with an artifact: empty, one Jar task per publication
+// - a -javadoc.jar beside every publication with an artifact: the Dokka HTML of the module's public
+//   API when the module applies Dokka (the root build's libraries), else empty; one Jar task per publication
 //   (the signing plugin signs each publication's files apart, and one jar shared by several
 //   publications would get several signing tasks writing the same .asc). The -sources.jar comes
 //   from the Kotlin Multiplatform plugin, or `java { withSourcesJar() }` in the plugin build. The
@@ -19,15 +20,21 @@
 val centralDescription = description ?: throw GradleException("$path: set `description` before applying gradle/maven-central.gradle.kts")
 val repositoryUrl = "https://github.com/FelipeKoga/hopi"
 
+// The module's API docs, when it applies Dokka: its HTML for the public API, built once and put in every
+// publication's jar. Dokka only reads the sources; nothing of it reaches a POM or a module file.
+val hasDokka = pluginManager.hasPlugin("org.jetbrains.dokka")
+val dokkaHtml = if (hasDokka) tasks.named("dokkaGeneratePublicationHtml") else null
+
 configure<PublishingExtension> {
     publications.withType<MavenPublication>().configureEach {
         val publication = name
         if (!publication.endsWith("PluginMarkerMaven")) {
             artifact(
-                tasks.register<Jar>("${publication}EmptyJavadocJar") {
-                    description = "Assembles the empty javadoc jar Maven Central requires of the $publication publication."
+                tasks.register<Jar>("${publication}JavadocJar") {
+                    description = "Assembles the javadoc jar Maven Central requires of the $publication publication."
                     archiveClassifier.set("javadoc")
                     destinationDirectory.set(layout.buildDirectory.dir("javadoc-jars/$publication"))
+                    if (hasDokka) from(dokkaHtml)
                 },
             )
         }

@@ -290,11 +290,10 @@ kotlinx-serialization 1.10 are built by 2.3). Left:
 Done (Release R1, 2026-11-04): Hopi is Apache-2.0 (`LICENSE`). Every artifact and the Gradle plugin go to Maven Central, from the first tagged
 release on, under `io.github.felipekoga.hopi`, now the group and the plugin id (the Kotlin packages
 stay `dev.koga.hopi`): each POM carries the project's information, every publication a sources and
-an empty javadoc jar, and the release build signs every file; `:checkPublication` checks Maven
+a javadoc jar of Dokka's API pages (2026-12), and the release build signs every file; `:checkPublication` checks Maven
 Central's rules, and `scripts/central-release.sh` uploads a tag's bundle through the Central
 Portal, for the owner to press Publish (`docs/RELEASING.md`). GitHub Actions runs the full check on
 macOS on every push and pull request. `CHANGELOG.md` and `SECURITY.md` exist. Left:
-- Real API docs in the javadoc jars (Dokka), which are empty placeholders.
 - The Gradle Plugin Portal, for apps that resolve plugins from it alone.
 - The CLI as a download (a CLI archive), and the macOS viewer's DMG signed and notarized.
 

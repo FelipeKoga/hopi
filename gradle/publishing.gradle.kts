@@ -10,6 +10,8 @@
 //   ./gradlew checkPublication             (the same publications into build/publication-check)
 
 apply(plugin = "maven-publish")
+// The API docs that gradle/maven-central.gradle.kts puts in each javadoc jar.
+apply(plugin = "org.jetbrains.dokka")
 
 group = "io.github.felipekoga.hopi"
 // One version for every artifact and the Gradle plugin, which adds the runtime at it.

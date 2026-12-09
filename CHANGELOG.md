@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 - An agent skill (`skills/hopi`), installable with `npx skills add FelipeKoga/hopi`.
 - The CLI as a release download: `hopi-cli.tar.gz`, always available at `releases/latest/download/hopi-cli.tar.gz`.
+- API docs in the `-javadoc.jar` of every artifact and of the Gradle plugin: Dokka's pages for the public API, with links to the sources at the release's tag. They were empty placeholders.
 
 ### Changed
 - **BREAKING:** the `hopi` CLI bounds its output by default. `get` cuts each body to 8 KB (`--max-body N`, `0` for whole), `list` shows 20 rows, `tail` and `perf tail` start from now (`--since 0` replays), and `perf snapshot` keeps the newest 20 events and 5 hangs.
