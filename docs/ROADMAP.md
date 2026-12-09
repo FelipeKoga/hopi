@@ -24,8 +24,8 @@ the plan's stage 5).
 ### Accessibility audit
 Explored; design in `docs/design/accessibility-audit.md`. Decided: read the platform accessibility
 tree (`AccessibilityNodeInfo` on Android, UIAccessibility on iOS), not a Compose walker, so native
-Views and Compose screens are checked the same way. v1 is Android only, on demand, from the bridge
-or the CLI: missing labels on actionable images, touch targets under 48 dp, unlabeled inputs, focus
+Views and Compose screens are checked the same way. v1 is Android only (API 34+, the floor for
+reading the tree from inside the app), on demand, from the bridge or the CLI: missing labels on actionable images, touch targets under 48 dp, unlabeled inputs, focus
 order. Contrast and font scaling are not in v1 (the tree has no colours or font scale).
 
 ### Performance monitors (built)
@@ -50,10 +50,11 @@ cadence fix (7.8 to 7.9 each on the emulator on 2026-10-27, its hangs read withi
 bound; 4 each before it); design, "As built", stage 4). Open:
 - A physical Android phone and iPhone; every figure so far is from the emulator or the simulator.
 - iOS overhead (observer cost per run-loop iteration, display link, sampler): `bench.py --platform ios`.
-- The sampler's tick costs about 0.5 ms of CPU in a debug build (`schedstat`; 0.61 to 0.51 ms
-  after the cheaper tick, 2026-12; budget 5 to 50 µs): a debuggable app runs it in ART's
-  interpreter and cannot be AOT-compiled. All four monitors idle cost +0.10 % of a core (budget
-  0.1 %), at the line.
+- The sampler's tick costs about 0.5 ms of CPU in a debug build (`schedstat`; budget 5 to 50 µs;
+  on the emulator, all four monitors, 0.61 to 0.51 ms after the cheaper tick, 2026-12): a
+  debuggable app runs it in ART's interpreter and cannot be AOT-compiled. All four monitors idle
+  cost +0.10 % of a core (budget 0.1 %), at the line; that figure predates the cheaper tick and is
+  not yet re-measured.
 - iOS: the hang watchdog wakes once per main run-loop wake (+4.8/s on the simulator, whose main run
   loop wakes 6.6/s with nothing to do); fewer would take a timer armed on the main thread per unit.
 - A cheaper busy/idle signal than the Looper printer, if one exists in the public SDK.
