@@ -45,10 +45,10 @@ Checks, run on each node of the focused Activity's window (see "How it runs"):
 
 | Check | Source on `AccessibilityNodeInfo` | Flag when |
 |---|---|---|
-| Missing label on an actionable image or icon | `isClickable`, `className`, `text`, `contentDescription`, `isVisibleToUser`, `importantForAccessibility` | `className` is an image (`ImageView`, `ImageButton`) or the node has no text, and the node and its non-focusable descendants have no `text` and no `contentDescription`; skip nodes not visible or marked not important |
+| Missing label on an actionable image or icon | `isClickable`, `className`, `text`, `contentDescription`, `isVisibleToUser`, `importantForAccessibility` | clickable (or has `ACTION_CLICK`), and the node and its non-focusable descendants have no `text` and no `contentDescription`; skip nodes not visible or marked not important. `className` (`ImageView`, `ImageButton`) only names the finding "image" rather than "control" |
 | Touch target too small | `isClickable`, `boundsInScreen` (px) and display density | clickable and under 48 dp on either side. A `TouchDelegate` can enlarge the target without changing its bounds, so a hit is a warning that says so |
 | Unlabeled input | `isEditable`, `hintText`, `contentDescription`, `getLabeledBy()` | editable, with empty `hintText`, empty `contentDescription`, and no labelled-by node. `getLabeledBy()` is API 34+ like the rest |
-| Focus order | `isFocusable`, `boundsInScreen`, child index | two sibling focusable nodes where the child order disagrees with their on-screen order: the later child's top is more than 8 dp above the earlier one's, or the same row and the later child starts before the earlier one. Reported as a warning |
+| Focus order | `isFocusable`, `boundsInScreen`, child index | two sibling focusable nodes where the child order disagrees with their on-screen order. A row is two nodes whose tops are within 8 dp. In a left-to-right layout, the later child's top more than 8 dp above the earlier one's is out of order, and within a row the later child whose left edge is before the earlier one's is out of order; in right-to-left, use the right edge. Reported as a warning |
 
 Each finding carries: the check name, the node's class, its bounds, its text or content
 description (truncated), and its path from the root, so an agent can locate it.

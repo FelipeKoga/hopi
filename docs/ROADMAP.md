@@ -24,9 +24,11 @@ the plan's stage 5).
 ### Accessibility audit
 Explored; design in `docs/design/accessibility-audit.md`. Decided: read the platform accessibility
 tree (`AccessibilityNodeInfo` on Android, UIAccessibility on iOS), not a Compose walker, so native
-Views and Compose screens are checked the same way. v1 is Android only (API 34+, the floor for
-reading the tree from inside the app), on demand, from the bridge or the CLI: missing labels on actionable images, touch targets under 48 dp, unlabeled inputs, focus
-order. Contrast and font scaling are not in v1 (the tree has no colours or font scale).
+Views and Compose screens are checked the same way (Compose pending a spike, see the design doc).
+v1 is Android only (API 34+, the floor for reading the tree from inside the app), on demand, from
+the bridge or the CLI: missing labels on actionable images, touch targets under 48 dp, unlabeled
+inputs, focus order. Contrast and font scaling are not in v1 (the tree has no colours or font
+scale).
 
 ### Performance monitors (built)
 Design: `docs/design/perf-monitors.md` (`hopi-perf`, the runtime behind `hopi-api`'s `HopiPerf`
