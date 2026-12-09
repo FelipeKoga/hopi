@@ -4,6 +4,13 @@ import SwiftUI
 struct HopiApp: App {
     @State private var viewer = Viewer()
 
+    init() {
+        // Bodies opened in an editor live until the viewer quits; a crash's leftovers go at launch.
+        BodyFile.removeAll()
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
+                                               object: nil, queue: .main) { _ in BodyFile.removeAll() }
+    }
+
     var body: some Scene {
         WindowGroup("Hopi") {
             ContentView(viewer: viewer)
