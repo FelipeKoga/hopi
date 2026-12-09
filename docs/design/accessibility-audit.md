@@ -3,7 +3,7 @@
 Status: explored, not built. Roadmap item "Accessibility audit". This doc records the decision on
 the open question in the roadmap, the Android mechanism it depends on, and the first version's
 scope. Nothing here is in the runtime yet. Android API facts are read from the SDK 34 source and
-the Compose UI 1.12.1 artifact; none of it is run on a device yet (see "Spikes").
+the Compose UI 1.12.1 artifact; only spikes 1 and 2 ran, on the API 35 emulator (see "Spikes").
 
 ## Decision
 
@@ -58,9 +58,10 @@ description (truncated), and its path from the root, so an agent can locate it.
   `ROADMAP.md`: the surfaces are the bridge/CLI, the macOS viewer and the log line).
 - **Main thread, in slices.** Reading a node is a main-thread call, so the walk runs on the main
   thread. Each message reads nodes for at most 4 ms and posts the next slice for a later frame, so
-  the UI keeps its frames. The walk ends when the tree is done or when a limit is hit: 2,000 nodes
-  or 5 s of wall time. Then the report says `truncated`, and a walk that stops early is never
-  presented as a full audit. (The earlier single 8 ms budget per walk was wrong; spike 2 below.)
+  the UI keeps its frames. A slice can overshoot by at most one node read, since a single read
+  cannot be split. The walk ends when the tree is done or when a limit is hit: 2,000 nodes or 10 s
+  of wall time. Then the report says `truncated`, and a walk that stops early is never presented
+  as a full audit. (The earlier single 8 ms budget per walk was wrong; spike 2 below.)
 - **Windows.** v1 walks the focused Activity's decor view only. Dialogs and popups are separate
   windows and their list is hidden API, so they are not covered in v1 (see "Open for the owner").
 
@@ -70,7 +71,7 @@ agent / CLI                 app process (debug, API 34+)
 a11y.audit  ──bridge──▶  hopi-a11y runtime
                            │ post to main thread
                            ▼
-                         walk focused decor view, 4 ms slices (2,000 nodes, 5 s)
+                         walk focused decor view, 4 ms slices (2,000 nodes, 10 s)
                            │ findings or "truncated"
 ◀──────────── JSON ────────┘
 ```
@@ -91,8 +92,12 @@ nothing alone.
 - Off: zero (no listener, no hook, no module code reached).
 - On demand: one tree walk per request. Measured (spike 2, API 35 emulator, a 22-node screen, eight
   walks): 12.8 to 19.8 ms each, so about 0.6 to 0.9 ms of main-thread time per node; the first walk
-  after launch took 106 ms. At that rate a 2,000-node walk is about 1.2 to 1.8 s of main-thread
-  time, spread over frames in 4 ms slices. Per-device figures are not measured yet.
+  after launch took 106 ms. These figures are extrapolated from one 22-node screen, and they include
+  fixed per-walk costs, so the true per-node cost may be lower. At that rate a 2,000-node walk is
+  about 1.2 to 1.8 s of main-thread time. Spread over frames at one 4 ms slice per 60 Hz frame,
+  that is about 290 to 450 slices, or 4.8 to 7.5 s of wall time. On a 30 Hz device the same walk
+  takes about twice as long, so the 10 s limit can stop it before 2,000 nodes. Per-device figures
+  are not measured yet.
 
 ## Not in v1
 
@@ -145,4 +150,6 @@ that read the tree from the sample's `MainActivity` and was never merged. API 34
   on a Compose screen.
 - Emulator run (API 34 and 35): `hopi a11y` against the sample, output checked by hand.
 - Large screen: per-node cost on a long list (the sample's giant-list screen), to confirm the 4 ms
-  slice and the 2,000-node cap. Not run yet.
+  slice, the 2,000-node cap and the 10 s wall limit. At 60 Hz, 2,000 nodes should take 4.8 to 7.5 s
+  of wall time; record whether the walk reaches 2,000 nodes or stops on `truncated` first. Not run
+  yet.
