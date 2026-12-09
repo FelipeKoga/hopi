@@ -118,16 +118,34 @@ final class CompareTests: XCTestCase {
 
 /// What the table's selection change means for the viewer.
 final class SelectionTests: XCTestCase {
-    func testPlainClickOnARowOfAMultipleSelectionKeepsOnlyThatRow() {
-        XCTAssertEqual(Viewer.selection(from: [1, 2], to: [], clicked: 2), [2])
-        XCTAssertEqual(Viewer.selection(from: [1, 2, 3], to: [], clicked: 1), [1])
+    func testLeavingAMultipleSelectionForOneRowKeepsOnlyThatRow() {
+        // A click on a row of the selection, or an arrow onto one: the table says [], holds the row.
+        XCTAssertEqual(Viewer.selection(from: [1, 2], to: [], rowsSelected: [2]), [2])
+        XCTAssertEqual(Viewer.selection(from: [3, 4], to: [], rowsSelected: [2]), [2])
+        XCTAssertEqual(Viewer.selection(from: [1, 2, 3], to: [], rowsSelected: [1]), [1])
+    }
+
+    func testArrowsInAndOutOfTheSelection() {
+        // Up/down onto a row of the selection or outside it: the table holds one row.
+        XCTAssertEqual(Viewer.selection(from: [2, 3], to: [], rowsSelected: [2]), [2])
+        XCTAssertEqual(Viewer.selection(from: [2, 3], to: [], rowsSelected: [4]), [4])
+        XCTAssertEqual(Viewer.selection(from: [2, 3], to: [], rowsSelected: [1]), [1])
+        // Shift-arrow extends: not empty, passes through.
+        XCTAssertEqual(Viewer.selection(from: [2], to: [2, 3], rowsSelected: [2, 3]), [2, 3])
+    }
+
+    func testCommandClickAndSelectAllPassThrough() {
+        XCTAssertEqual(Viewer.selection(from: [1, 2, 3], to: [1, 3], rowsSelected: [1, 3]), [1, 3])
+        XCTAssertEqual(Viewer.selection(from: [1, 2], to: [1], rowsSelected: [1]), [1])
+        XCTAssertEqual(Viewer.selection(from: [1], to: [], rowsSelected: []), [])
+        XCTAssertEqual(Viewer.selection(from: [1], to: [1, 2, 3], rowsSelected: [1, 2, 3]), [1, 2, 3])
     }
 
     func testOtherChangesPassThrough() {
-        // Blank space, a row outside the selection, a single row, or a change that is not empty.
-        XCTAssertEqual(Viewer.selection(from: [1, 2], to: [], clicked: nil), [])
-        XCTAssertEqual(Viewer.selection(from: [1, 2], to: [], clicked: 3), [])
-        XCTAssertEqual(Viewer.selection(from: [1], to: [], clicked: 1), [])
-        XCTAssertEqual(Viewer.selection(from: [1, 2], to: [2], clicked: 2), [2])
+        // Blank space (the table holds nothing), a single row, or a change that is not empty.
+        XCTAssertEqual(Viewer.selection(from: [1, 2], to: [], rowsSelected: []), [])
+        XCTAssertEqual(Viewer.selection(from: [1], to: [], rowsSelected: []), [])
+        XCTAssertEqual(Viewer.selection(from: [1], to: [], rowsSelected: [1]), [])
+        XCTAssertEqual(Viewer.selection(from: [1, 2], to: [2], rowsSelected: [2]), [2])
     }
 }

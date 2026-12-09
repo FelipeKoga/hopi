@@ -112,22 +112,22 @@ struct RequestList: View {
         }
     }
 
-    /// The table's selection. The table reports a plain click on a row of a multiple selection as an
-    /// empty selection: that click means the row alone (see `Viewer.selection`).
+    /// The table's selection. Leaving a multiple selection for one row, by mouse or by arrow, the
+    /// table reports an empty selection although its own rows hold that one row (`Viewer.selection`).
     private var selection: Binding<Set<Summary.ID>> {
         Binding(get: { viewer.selectedTransactions },
                 set: { new in
                     viewer.selectedTransactions = Viewer.selection(from: viewer.selectedTransactions, to: new,
-                                                                   clicked: clickedRow())
+                                                                   rowsSelected: tableSelection())
                 })
     }
 
-    /// The row under the mouse event being handled, if it is a click on the table.
-    private func clickedRow() -> Summary.ID? {
-        guard let event = NSApp.currentEvent, event.type == .leftMouseDown || event.type == .leftMouseUp,
-              let content = event.window?.contentView, let table = Self.firstTable(in: content) else { return nil }
-        let row = table.row(at: table.convert(event.locationInWindow, from: nil))
-        return viewer.visibleTransactions.indices.contains(row) ? viewer.visibleTransactions[row].id : nil
+    /// The rows the table itself has selected.
+    private func tableSelection() -> Set<Summary.ID> {
+        guard let content = (NSApp.keyWindow ?? NSApp.mainWindow)?.contentView,
+              let table = Self.firstTable(in: content) else { return [] }
+        let rows = viewer.visibleTransactions
+        return Set(table.selectedRowIndexes.filter(rows.indices.contains).map { rows[$0].id })
     }
 
     private static func firstTable(in view: NSView) -> NSTableView? {

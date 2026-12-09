@@ -59,12 +59,13 @@ final class Viewer {
     /// The rows selected in the table: one opens its detail, two compare, more only a message.
     var selectedTransactions: Set<Summary.ID> = []
 
-    /// What the table's new selection means. A plain click on a row of a multiple selection comes
-    /// from the table as an empty selection, not as that row: the row under the click, when it was
-    /// selected, is what the click chose.
+    /// What the table's new selection means. Leaving a multiple selection for one row (a click on a
+    /// selected row, ↑ or ↓ onto one) is reported as an empty selection while the table's own rows
+    /// hold that row: the row is what the user chose. An empty selection with no row held is a
+    /// click on blank space.
     nonisolated static func selection(from old: Set<Summary.ID>, to new: Set<Summary.ID>,
-                          clicked: Summary.ID?) -> Set<Summary.ID> {
-        if new.isEmpty, old.count > 1, let clicked, old.contains(clicked) { return [clicked] }
+                                      rowsSelected: Set<Summary.ID>) -> Set<Summary.ID> {
+        if new.isEmpty, old.count > 1, !rowsSelected.isEmpty { return rowsSelected }
         return new
     }
     var search = ""
