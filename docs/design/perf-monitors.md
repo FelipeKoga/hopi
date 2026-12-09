@@ -1275,13 +1275,14 @@ the GC counters read every 5 s), `hopi-perf-samp` schedstat over 60 s on the API
 runs each, per tick. The emulator drifted upward during the session, so "after" is compared with
 the baseline taken next to it:
 
-| Monitors | before | after |
+| Monitors | before (re-run next to after) | after |
 | --- | --- | --- |
-| CPU only | 0.40 ms (23.8 ms per 60 ticks) | 0.44 ms (26.6 ms): no gain, within noise |
+| CPU only | 0.40 ms (23.8 ms per 60 ticks) | 0.44 ms (26.6 ms): +0.04 ms, at the edge of run-to-run spread |
 | memory only | 0.58 ms (34.5 ms) | 0.49 ms (29.5 ms), about 15 % less |
 | all four | 0.61 ms (36.9 ms) | 0.51 ms (30.7 ms), about 17 % less |
 
-Run-to-run spread is about 3 ms per 60 ticks. The tick is still well above the budget.
+Run-to-run spread is about 3 ms per 60 ticks. The tick is still well above the budget. The 0.8 to 1.2 ms
+above is an earlier build's figure, not the baseline of this comparison.
 
 **Device verification, iOS simulator: 20 of 21 checks pass** (`ios-verify-iphone17-ios27.0.json`;
 the click burn is a button there, not driven, and iOS overhead was not benched).
