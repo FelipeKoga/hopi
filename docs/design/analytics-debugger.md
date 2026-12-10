@@ -3,10 +3,52 @@
 Status: design only (2026-12-10), nothing built. The roadmap item "Analytics debugger".
 Decisions marked **Owner** wait for the owner; each carries a recommendation.
 
-## Decision and v1 scope
+## What it is
 
-Build it. An app's analytics wrapper calls Hopi next to its vendor SDK; Hopi checks the event
-against that provider's limits and shows what is wrong, in debug builds only.
+A live, readable list of the analytics events of the current session, so a developer sees what the
+app sent without DebugView or a provider's console. It shows; it does not judge. There is no
+validation: no provider limits, no rules, no violations.
+
+- **Session** means one run of the app process. A restart starts an empty list.
+- Debug builds only, off by default, observe only: Hopi sends nothing and changes nothing.
+- Surfaces: realtime log line, bridge and CLI, macOS viewer. No in-app screen.
+
+## Capture: two routes
+
+| | (a) `HopiAnalytics.track()` | (b) decoding captured requests |
+| --- | --- | --- |
+| App code | one line in the analytics wrapper | none |
+| Providers | any | Amplitude, Mixpanel, GA4 Measurement Protocol |
+| Firebase Analytics | yes | no |
+| When it shows | at once | when the SDK uploads: Amplitude's default is every 30 s or 30 events [2], Mixpanel's every 60 s [3][4] |
+| Events the SDK logs itself | no | yes, those in the upload |
+| Proves it left the app | no | yes, with the HTTP result |
+| Extras | yes | no |
+
+**Recommendation: both, (a) first.** (a) is the only route that is live and the only one for
+Firebase. (b) adds what the wrapper cannot see (events the SDK creates, calls that skip the
+wrapper) for the providers whose uploads can be read. (b) is not a live view: events arrive in
+batches.
+
+**Owner:** which providers does your app use? With Firebase only, (b) adds nothing and should not
+be built.
+
+Every event carries `source`: `track` or `network`. With both routes on, one event appears twice.
+Hopi does not merge them (there is no reliable shared key); the viewer and the CLI filter by source.
+
+### (a) The wrapper
+
+```kotlin
+public object HopiAnalytics {                       // hopi-api, package dev.koga.hopi.analytics
+    public val isActive: Boolean                    // a runtime is registered
+    public fun track(
+        provider: String,
+        name: String,
+        params: Map<String, Any?> = emptyMap(),
+        extras: Map<String, Any?> = emptyMap(),
+    )
+}
+```
 
 ```kotlin
 fun logEvent(name: String, params: Map<String, Any?>) {
@@ -15,178 +57,81 @@ fun logEvent(name: String, params: Map<String, Any?>) {
 }
 ```
 
-In v1:
+- Returns at once, never throws. `provider` is a free label.
+- Swift: `HopiAnalytics.shared.track(provider:name:params:extras:)`, all four arguments.
+- Without a runtime it does nothing. Calls made before Hopi starts are lost, and one notice line
+  says so when the runtime registers. Hopi keeps no queue.
 
-- `HopiAnalytics.track(provider, name, params)` in `hopi-api`.
-- The runtime in a module of its own, `hopi-analytics`, off by default, debug builds only.
-- Declarative rule sets: built-in presets, plus rules the app defines in code.
-- All three surfaces the roadmap asks of every tool: realtime log line, bridge and CLI, macOS
-  viewer. No in-app screen.
+### (b) Decoding what network capture records
 
-Not in v1: see "Out of scope".
+`hopi-analytics` listens to the HTTP store. A finished request to a known analytics host is decoded
+into events, each linked to its request. It needs `hopi-network` capture on, and no app code.
 
-### Goals
+| Sender | How it sends | Decoded |
+| --- | --- | --- |
+| Amplitude Android (Kotlin SDK) | `HttpURLConnection`, JSON, gzip by default [2] | yes |
+| Amplitude Swift | default `URLSession`, JSON, gzip by default [5] | yes |
+| Mixpanel Android | `HttpURLConnection`, form field `data` holding base64 JSON, gzip off by default [3][6] | yes |
+| Mixpanel Swift | `URLSession.shared`, JSON, gzip by default [4][7] | yes |
+| GA4 Measurement Protocol (the app's own calls) | JSON [8] | yes |
+| Firebase Analytics, Android | protobuf. The app's SDK usually hands events to Google Play services, which uploads from its own process; the SDK also has an in-app upload path over `HttpURLConnection` [9] | **no** |
+| Firebase Analytics, iOS | protobuf. Its network library uploads from a file on a background session when background networking is on [10][11], and Hopi records only metadata for those | **no** |
 
-- Say before production that an event breaks a documented provider limit.
-- Never report an unchecked event as a passing one.
-- Observe only: no swizzling, no vendor SDK internals, nothing sent anywhere.
-- Zero cost in release; a stated, measured cost when on.
+- **gzip is not a blocker.** The capture holds the compressed bytes and the runtime inflates them
+  (`java.util.zip` on Android and the JVM, zlib on iOS).
+- **protobuf is.** No schema is published for the Firebase upload, so v1 does not guess one.
+- A body cut at the capture cap (`maxBodyBytes`, 256 KiB), another encoding (br, zstd) or an
+  unknown shape produces one "could not decode" entry with the reason and the request. Never
+  silence.
+- Known hosts are built in. An app behind its own proxy adds the host in the configuration.
 
-## Modules and wiring
+All rows come from reading the SDKs on 2026-12-10, not from running them. Formats change with SDK
+releases; a test fixture per format catches a decoder that no longer matches its fixture, not an
+SDK that moved on.
 
-| Piece | Where |
-| --- | --- |
-| `HopiAnalytics`, rule builder, runtime interface, `HopiRuntimes.analytics` slot | `hopi-api`, package `dev.koga.hopi.analytics` |
-| Validation, rule presets, ring buffer, log lines, bridge commands' data | new `hopi-analytics` (Android, iosArm64, iosSimulatorArm64, JVM), on `hopi-core` |
-| Android: tool entry added when the variant declares `debugImplementation` of `hopi-analytics` | `gradle-plugin`, DSL `hopi { analytics { } }` |
-| iOS and JVM Debug builds: brought in by `hopi-start`, off until the start's configuration turns it on | `hopi-start` |
-| `hopi events` | `hopi-cli`, client in `hopi-connect` |
-| "Events" section | `hopi-mac` |
+**Where decoding runs: in the app.** Decoding in the CLI and the viewer would cost the app nothing,
+but needs two decoders (Kotlin and Swift), gives no log line, and moves redaction of the decoded
+body to the host.
 
-It follows `HopiPerf`: `hopi-api` alone does nothing, and the runtime registers into a write-once
-slot at start. `HopiTool.start` runs on the app's thread at startup, so it only registers; the
-presets are built on the first event.
+## Extras
 
-Release checks to extend in the same change that adds the module:
+Extra context a developer wants to read next to an event (screen, feature flag, A/B variant, where
+in the code). Hopi shows them; they are never part of what the vendor SDK sends.
 
-- `HopiReleaseGuard`'s runtime list (Android) and the iOS release guard.
-- `:sample:androidApp:verifyReleaseHasNoRuntime`.
-- `:sample:shared:verifyIosReleaseExcludesCapture`: allow `hopi-api`'s new `dev.koga.hopi.analytics`
-  package, reject the runtime's.
+**Recommendation: per call only, the `extras` argument of `track`.**
 
-`hopi-api`'s ABI dumps change (`./gradlew updateLegacyAbi`).
-
-## Capture API
+- An extra belongs to exactly that event. There is no stored state to go stale, and no question of
+  which value was in force.
+- Session-wide values need no Hopi API: the wrapper is one function, so it adds them there.
 
 ```kotlin
-public object HopiAnalytics {                       // hopi-api
-    public val isActive: Boolean                    // a runtime is registered
-    public fun track(provider: String, name: String, params: Map<String, Any?> = emptyMap())
-    public fun rules(provider: String, block: HopiAnalyticsRules.() -> Unit)
-}
+HopiAnalytics.track("firebase", name, params, extras = commonExtras() + ("screen" to screen))
 ```
 
-- `track` returns at once and never throws.
-- `provider` is a free string. `"firebase"`, `"ga4"`, `"amplitude"` and `"mixpanel"` have presets.
-  A provider with neither preset nor rules is still recorded, marked `"checked": false`.
-- Swift: `HopiAnalytics.shared.track(provider:name:params:)`.
-- Without a runtime, `track` and `rules` do nothing. As with `HopiRules`, calls made before the
-  start are lost; one notice line says so when the runtime registers. Hopi keeps no queue.
+The cost: events decoded from the network have no extras. A session-level map would not fix that
+cleanly, since an upload arrives up to a minute after the events in it, so Hopi would have to keep
+a history and match by time. Add `setExtra(key, value)` later if that is missed.
 
-## Rule model
+## What an event holds
 
-A rule set is plain data. Every field is optional, and an unset field checks nothing.
-
-| Field | Violation id |
-| --- | --- |
-| `maxNameLength` | `name_length` |
-| `namePattern` (regex) or the preset's built-in character check | `name_pattern` |
-| `reservedNames`, `reservedPrefixes` | `name_reserved` |
-| `maxParams` | `param_count` |
-| `maxParamNameLength`, `paramNamePattern` | `param_name_length`, `param_name_pattern` |
-| `reservedParamPrefixes` | `param_name_reserved` |
-| `maxStringLength` (with per-parameter overrides) | `param_value_length` |
-| `allowedTypes` (string, integer, decimal, boolean, list, map) | `param_type` |
-| `maxDepth`, `maxNestedSize` (keys of a map, elements of a list) | `param_depth`, `param_size` |
-| `event(name) { requireParams(...) }` | `param_missing` |
-
-User rules are Kotlin code in `commonMain`, so one definition serves Android, iOS and the JVM:
-
-```kotlin
-HopiAnalytics.rules("firebase") {                   // on top of the preset
-    event("purchase") { requireParams("transaction_id", "value", "currency") }
-}
-HopiAnalytics.rules("backend") {                    // a provider of the app's own
-    maxNameLength = 64
-    maxParams = 50
-}
-```
-
-- On a preset's provider, only the fields the block sets change; the rest stay.
-- Rules apply to events tracked after the call.
-- An invalid regex writes one notice line and that field checks nothing.
-- **Recommendation:** code only in v1, no rules file. A file needs its own format, a way into the
-  app on three platforms, and a parser; code needs none of that.
-
-## Provider limits
-
-Checked on 2026-12-10 against the pages in "Sources". Limits change: each preset records its
-sources and that date in its KDoc.
-
-### Firebase and GA4 (`firebase`, `ga4`)
-
-| v1 ships | Value | Source |
+| Field | `track` | `network` |
 | --- | --- | --- |
-| Event name length | 40 | [1], [2] |
-| Event name characters | starts with a letter; letters, digits, `_` | [2], [3] |
-| Reserved name prefixes | `firebase_`, `google_`, `ga_` | [2], [4] |
-| Reserved event names | the list on the Firebase `Event` page, copied as is | [4] |
-| Params per event | 25 | [1], [2], [5] |
-| Param name length and characters | 40; as event names | [1], [2] |
-| Reserved param prefixes | `firebase_`, `google_`, `ga_` | [2] |
-| String value length | 100; `page_title` 300, `page_referrer` 420, `page_location` 1,000 | [1] |
-| Value types | string, integer (`long`), decimal (`double`); a list only under `items` | [2], [4] |
+| `seq`, `time`, `provider`, `name`, `source` | yes | yes |
+| `params` | as passed | the event's properties |
+| `extras` | as passed | absent |
+| `payload` | absent | the whole event object as sent |
+| `requestId` | absent | the HTTP record it came from |
 
-**Recommendation:** one rule set under both ids. The app SDK and GA4 share these numbers [1][2].
-"Letters" means any Unicode letter, since GA4 allows non-English names [3]; the roadmap's example
-regex `^[a-zA-Z]...` would flag valid names, so the preset does not use it.
+Events are listed in the order Hopi received them. A decoded event also shows its own timestamp
+when the payload has one.
 
-Not shipped, with the reason:
+## Output
 
-- 500 distinct event names per app user [1]: it spans the user's whole history, which Hopi has not
-  got.
-- Reserved parameter names such as `currency` and `user_id` [3]: the page reserves them for custom
-  dimensions, and `currency` is a normal parameter of a purchase. Flagging them would be wrong.
-- The web-stream reserved events (`click`, `scroll`, ...) [3]: not an app's list.
-- User properties (25 per property, name 24, value 36) and User-ID (256) [1][2]: `track` does not
-  carry them.
-- Item parameters (27 custom per item [1]): `items` is accepted, its content is not checked.
-- Analytics 360 raises some limits (string values 500 [5]); an app can set `maxStringLength = 500`.
+### Viewer
 
-### Amplitude (`amplitude`)
-
-| v1 ships | Value | Source |
-| --- | --- | --- |
-| String values and event name | 1,024 characters | [6] |
-| Object depth | 40 | [6] |
-| Reserved event names | `[Amplitude] Start Session`, `End Session`, `Revenue`, `Revenue (Verified)`, `Revenue (Unverified)`, `Merged User` (each with the `[Amplitude] ` prefix) | [6] |
-
-Not shipped: rate and batch limits (30 events per second per user, 2,000 events and 1 MB per
-request) [6] belong to the upload, which Hopi never sees.
-
-### Mixpanel (`mixpanel`)
-
-| v1 ships | Value | Source |
-| --- | --- | --- |
-| Properties per event | fewer than 255 | [7] |
-| Keys per nested object, elements per list | fewer than 255 | [7] |
-| Nesting depth | 3 | [7] |
-| String values | 255, longer ones are truncated | [7] |
-
-Not shipped: 1 MB per event, batch limits and `$insert_id` rules [7] (the SDK sets and sends
-those).
-
-**Recommendation (Owner):** ship all three rule sets. Each is a short table. The alternative is
-Firebase only, with the others as examples of user rules.
-
-## Output on the three surfaces
-
-A violation carries no parameter value:
-`{"rule":"param_value_length","param":"coupon","limit":100,"actual":130}`.
-
-### Log line
-
-```json
-{"hopi":1,"analytics":"event","seq":7,"provider":"firebase","name":"checkout_started","params":3,"checked":true,"violations":[{"rule":"param_value_length","param":"coupon","limit":100,"actual":130}]}
-```
-
-- One line per event, `"violations":[]` when it passed. No `"id"`, so agents that read HTTP lines
-  skip it, as they skip perf lines.
-- Android tag `HopiAnalytics`, iOS category `analytics` of `dev.koga.hopi`, JVM stderr. The same
-  byte budgets (3,999 and 1,000). Violations that do not fit are counted in `"moreViolations"`.
-- `summaryLog = false` removes the lines.
-- **Recommendation (Owner):** no parameter values on the line, only the count. Analytics params
-  often hold personal data and device logs are easier to read than the bridge.
+An "Events" section, live: rows with time, provider, name and source, newest following like the
+request list. Selecting one shows params and extras side by side, the payload as sent, and for a
+decoded event a jump to its request with the HTTP status. Filters: provider, source, text.
 
 ### Bridge and CLI
 
@@ -195,146 +140,158 @@ A violation carries no parameter value:
 `protocol` stays 1.
 
 ```text
-hopi events       --app <id> [--violations] [--provider P] [--since SEQ] [--limit N] [--json]
-hopi events tail  --app <id> [--violations] [--provider P] [--json]
+hopi events       --app <id> [--provider P] [--name N] [--source track|network] [--since SEQ] [--limit N] [--json]
+hopi events tail  --app <id> [same filters] [--json]
 hopi events get   SEQ --app <id> [--json]
 hopi events clear --app <id>
 ```
 
-- `hopi events --violations --json` prints one JSON object per violating event, with its
-  (redacted) params.
-- So that an empty result cannot read as a pass by mistake, stderr states how many events were
-  seen, how many were unchecked, and how many were dropped or evicted.
-- Exit 4 when the app has no analytics runtime. **Recommendation:** otherwise exit 0 whether or not
-  violations exist, as the other list commands do.
+`--json` is NDJSON, one event per line with values and extras, the whole held session by default.
+stderr says how many older events were dropped or evicted, so a partial list does not read as
+complete. Exit 4 when the app has no analytics runtime.
 
-### macOS viewer
+### Log line
 
-An "Events" section: rows with time, provider, name and a violation count. A violating row is
-highlighted; the inspector highlights the parameter that broke the rule and states limit and
-actual. Filters: violations only, provider, text. An unchecked event is labelled "no rules".
+```json
+{"hopi":1,"analytics":"event","seq":7,"source":"track","provider":"firebase","name":"checkout_started","params":["currency","value"],"extras":["screen"]}
+```
+
+- **Parameter values are off on log lines by default.** The line carries the provider, the name and
+  the parameter and extra keys. Analytics values often hold personal data, and device logs are
+  easier to read than the bridge. `logValues = true` adds them, redacted, within the line budget
+  (3,999 bytes Android and JVM, 1,000 iOS), marked `"cut":true` when cut.
+- No `"id"`, so agents that read HTTP lines skip it. Android tag `HopiAnalytics`, iOS category
+  `analytics` of `dev.koga.hopi`, JVM stderr. `summaryLog = false` removes the lines.
+
+## Privacy
+
+- Values under a key matching `Redactor.DEFAULT_BODY_FIELDS` (ignoring case, `_` and `-`), or a
+  list in the analytics configuration, are redacted at any depth, in params, extras and decoded
+  payloads, before they are stored. So "as sent" means as sent apart from those keys.
+- Decoded bodies need this step of their own: the capture cannot redact inside compressed or
+  base64 bytes.
+- `unsafeDisableRedaction()` applies here too.
+- Redaction is by key. A secret under an innocent key, or inside an event name, is not caught.
+- Memory only, nothing written to disk, nothing sent off the device but over the bridge.
+
+## Modules and wiring
+
+| Piece | Where |
+| --- | --- |
+| `HopiAnalytics`, runtime interface, `HopiRuntimes.analytics` slot | `hopi-api`, package `dev.koga.hopi.analytics` |
+| Ring buffer, redaction, decoders, log lines | new `hopi-analytics` (Android, iosArm64, iosSimulatorArm64, JVM), on `hopi-core` |
+| Android: tool entry when the variant declares `debugImplementation` of `hopi-analytics` | `gradle-plugin`, DSL `hopi { analytics { } }` |
+| iOS and JVM Debug builds: brought in by `hopi-start`, off until configured | `hopi-start` |
+| `hopi events` | `hopi-cli`, client in `hopi-connect` |
+| "Events" section | `hopi-mac` |
+
+It follows `HopiPerf`: `hopi-api` alone does nothing, and the runtime registers into a write-once
+slot at start. `hopi-analytics` does not depend on `hopi-network`; it only reads core's store.
+
+The change that adds the module extends the release checks: `HopiReleaseGuard`'s runtime list and
+the iOS guard, `:sample:androidApp:verifyReleaseHasNoRuntime`, and
+`:sample:shared:verifyIosReleaseExcludesCapture` (allow `hopi-api`'s new package, reject the
+runtime's). `hopi-api`'s ABI dumps change (`./gradlew updateLegacyAbi`).
 
 ## Cost
 
 ### Off
 
-- Release: no runtime is linked. `track` is one volatile read and a return: no allocation, thread,
-  timer or listener in Hopi.
-- Debug without the module: the same (plus remembering once that a call was lost).
-- The caller still builds its map. A wrapper that builds one only for Hopi can skip that with
+- Release: no runtime is linked. `track` is one volatile read and a return.
+- Debug without the module: the same (plus remembering once that a call was lost). Nothing listens
+  to the HTTP store.
+- The caller still builds its maps. A wrapper that builds one only for Hopi can skip that with
   `isActive`.
 
 ### On
 
 ```text
-caller thread                      Hopi's analytics thread
-track() -> bounded copy -> queue -> validate -> redact -> ring buffer -> log line, bridge
+track()            -> bounded copy -> queue -+
+                                             +-> Hopi's thread: decode, redact, ring buffer, log, bridge
+HTTP record done   -> host check ------------+
 ```
 
-- The caller only copies, with bounds: 256 params, 4,096 characters per string, 512 nested values,
-  64 KiB of text per event, depth 4 (41 for a rule set that allows more). Real sizes are recorded,
-  so a cut value still reports its true length. The copy is needed because the app may change its
-  map after the call.
-- An event the bounds left partly unread is marked `"partial":true`, so it does not read as a full
-  pass.
-- Hopi never calls `toString()` on a value. Another type keeps its type name only.
-- Queue: bounded; when full the new event is dropped and counted.
-- Ring buffer: 500 events and 1 MiB, oldest evicted first, like the HTTP store. Memory only,
-  nothing on disk.
-- No events: the thread stays parked, 0 wakes, no timer.
+- Caller's thread: `track` only copies, with bounds (256 entries per map, 4,096 characters per
+  string, 512 nested values, depth 8, 64 KiB of text per event). A cut event is marked
+  `"partial":true`. The copy is needed because the app may change its map afterwards. Hopi never
+  calls `toString()` on a value; another type keeps its type name.
+- Network route: nothing added on the app's threads. Each finished request costs one host
+  comparison; only analytics hosts are decoded, from bytes already captured.
+- Queue bounded; when full the new item is dropped and counted.
+- Ring buffer: 1,000 events and 2 MiB, oldest evicted first.
+- Idle: the thread stays parked, 0 wakes, no timer.
 
 ### Budget to measure on the sample app before shipping
 
 | Measure | Target |
 | --- | --- |
-| `track` on the caller's thread, 10 short params | median ≤ 5 µs added |
+| `track`, 10 short params | median ≤ 5 µs added on the caller |
 | `track`, 25 params of 100 characters | median ≤ 20 µs added |
-| Validate, redact, store and log on Hopi's thread | median ≤ 200 µs per event |
+| Redact, store and log one event | median ≤ 200 µs on Hopi's thread |
+| Decode a gzip batch of 30 events | median ≤ 20 ms on Hopi's thread |
 | Idle for 60 s with the tool on | 0 wakes |
 | Release | no runtime classes (the release checks) |
 
 Method: a bench in the sample, 10,000 events, on against off, 8 rounds, medians, on the API 35
-emulator and the iOS simulator; results go in an "As built" section. Device numbers stay open until
-the owner runs them.
-
-## Privacy
-
-- Parameter keys that match `Redactor.DEFAULT_BODY_FIELDS` (ignoring case, `_` and `-`), or a list
-  in the analytics configuration, have their values redacted, at any depth, before the ring buffer.
-  So the log, the bridge, the CLI and the viewer never get them.
-- Validation runs before redaction, so lengths and types stay right.
-- `unsafeDisableRedaction()` applies here too.
-- Redaction is by key. A secret under an innocent key, or inside the event name, is not caught.
-
-## Tracking plan file
-
-**Recommendation (Owner): no in v1.**
-
-- The file lives in the repository, on the developer's machine; the check Hopi runs lives in the
-  app. Bridging them means a file format, a loader and a rule for which side wins.
-- Teams keep plans in different shapes (spreadsheet, JSON Schema, code). Picking one now is a guess.
-- The two checks that matter most are already covered: provider limits, and `requireParams` for
-  chosen events.
-- `hopi events --json` gives an agent or a script everything needed to compare against any plan.
-
-If wanted later, make it a host-side check (`hopi events --plan <file>`): no app cost and no new
-code in the app.
-
-## SDK adapters
-
-**Recommendation: none in v1.**
-
-- The wrapper call is one line and works with every SDK.
-- An adapter ties a Hopi release to a vendor SDK's version, and would have to respect Hopi's
-  consumer floor (Kotlin 2.2).
-- Hopi does not intercept SDKs, so an adapter could only be another wrapper.
-
-The first candidate, if asked for, is GitLive's `firebase-kotlin-sdk`. Its API and versions were
-not checked for this design.
+emulator and the iOS simulator; results go in an "As built" section.
 
 ## Out of scope for v1
 
-- User properties and user ID (**Owner**; recommendation: later, with their own call, once events
-  have been used).
-- Tracking plan file, rules file, SDK adapters (above).
-- Stateful checks: distinct-name quotas, "same name, same parameters", rates, duplicates.
-- Checking what the vendor SDK really sends, stores or drops.
-- Capturing automatic SDK events (sessions, screen views the SDK logs itself).
-- Persistence across restarts, replay, export, an in-app screen, rules edited from CLI or viewer.
-- Failing a build or a test on a violation by itself.
+- Any validation of events.
+- Decoding Firebase or any protobuf upload.
+- User ID and user properties through the wrapper: useful to a debug view, so a later item with
+  its own call. Decoded payloads already show them when the upload carries them.
+- Mixpanel profile and group updates; SDK adapters; session-level extras.
+- Persistence across restarts, export, replay, an in-app screen.
+
+## Open for the owner
+
+1. **Providers in use?** Decides whether route (b) is built. Recommendation: both routes if
+   Amplitude or Mixpanel is used, else the wrapper only.
+2. **"Without leaving the app":** this design reads that as without the provider's console, with
+   the macOS viewer as the screen. An on-device view would reverse Hopi's removal of in-app UI.
+   Recommendation: keep the viewer.
+3. **Values on log lines:** off by default as above. Say if agents should read values from logs.
 
 ## Unverified risks
 
-- **Documented is not enforced.** The limits come from the pages below; none was tested against a
-  live SDK or service.
-- **API against SDK.** Amplitude's numbers are from its HTTP V2 API and Mixpanel's from its import
-  API. Their mobile SDKs may differ.
-- **Counting characters.** The pages do not say whether a limit counts code points or UTF-16
-  units, and GA4 mentions encoded URL length for the web [1]. v1 counts code points.
-- **Boolean params.** Firebase lists string, long and double [2], so a Boolean is flagged. What
-  each platform's SDK does with one was not tested.
+- **Decoders.** Everything about route (b) comes from source and class files; no upload was
+  captured. First step of building it: capture one real upload per SDK and platform.
+- **Firebase.** That uploads normally leave from Google Play services' process is read from the
+  SDK's binding to its service, not observed. The iOS library is closed; the background session is
+  what its networking dependency does, not something seen on a device.
+- **Mixpanel Android's endpoint and form.** Server settings or a proxy can change them.
 - **Swift values.** How `Bool`, `Int` and `Double` in a `[String: Any]` arrive in Kotlin (through
-  `NSNumber`) was not tested. It decides whether `param_type` is reliable on iOS; test it first.
-- **The wrapper can drift.** Hopi sees what the wrapper passes. If the wrapper changes params
-  after `track`, or some call skips the wrapper, Hopi does not know.
-- **Budgets** are targets. Nothing is measured yet.
+  `NSNumber`) was not tested; a Boolean may display as 1.
+- **The wrapper can drift.** It shows what the wrapper passes, not what the SDK stores or sends.
+- **Budgets** are targets. Nothing is measured.
+
+Not evaluated: reading Firebase's own debug log (`FA` tags in logcat, `-FIRDebugEnabled` on iOS)
+from the host as a third route. It could show Firebase's automatic events; its format is not a
+stable interface.
 
 ## Implementation order
 
-1. `hopi-api` surface, the runtime with the Firebase rules, log line, tests (JVM host).
+1. `hopi-api` surface, the runtime (ring buffer, redaction, log line), tests on the JVM host.
 2. Wiring: Gradle plugin, `hopi-start`, release checks.
 3. Bridge and CLI.
 4. macOS viewer.
-5. The other presets, the sample screen and bench, device runs, "As built".
+5. Sample screen and bench, device runs, "As built".
+6. Route (b), if the owner's providers call for it: real captures first, then one decoder per
+   format with those captures as fixtures.
 
 ## Sources
 
-All read on 2026-12-10.
+Read on 2026-12-10, at each repository's default branch.
 
-1. [GA4: Event collection limits](https://support.google.com/analytics/answer/9267744?hl=en)
-2. [Firebase Android reference: `FirebaseAnalytics`](https://firebase.google.com/docs/reference/android/com/google/firebase/analytics/FirebaseAnalytics)
-3. [GA4: Event naming rules](https://support.google.com/analytics/answer/13316687?hl=en)
-4. [Firebase Android reference: `FirebaseAnalytics.Event`](https://firebase.google.com/docs/reference/android/com/google/firebase/analytics/FirebaseAnalytics.Event)
-5. [GA4 Measurement Protocol: sending events](https://developers.google.com/analytics/devguides/collection/protocol/ga4/sending-events)
-6. [Amplitude HTTP V2 API](https://amplitude.com/docs/apis/analytics/http-v2)
-7. [Mixpanel: Import events](https://docs.mixpanel.com/reference/import-events)
+1. [Hopi: Android capture](android-capture.md) and [URLSession capture](urlsession-capture.md)
+2. Amplitude-Kotlin: [`HttpClient.kt`](https://github.com/amplitude/Amplitude-Kotlin/blob/HEAD/analytics-core/src/main/java/com/amplitude/core/utilities/http/HttpClient.kt), [`Configuration.kt`](https://github.com/amplitude/Amplitude-Kotlin/blob/HEAD/analytics-core/src/main/java/com/amplitude/core/Configuration.kt)
+3. mixpanel-android: [`MPConfig.java`](https://github.com/mixpanel/mixpanel-android/blob/HEAD/analytics/src/main/java/com/mixpanel/android/mpmetrics/MPConfig.java)
+4. mixpanel-swift: [`MixpanelOptions.swift`](https://github.com/mixpanel/mixpanel-swift/blob/HEAD/Sources/MixpanelOptions.swift)
+5. Amplitude-Swift: [`HttpClient.swift`](https://github.com/amplitude/Amplitude-Swift/blob/HEAD/Sources/Amplitude/Utilities/HttpClient.swift), [`Constants.swift`](https://github.com/amplitude/Amplitude-Swift/blob/HEAD/Sources/Amplitude/Constants.swift)
+6. mixpanel-android: [`HttpService.java`](https://github.com/mixpanel/mixpanel-android/blob/HEAD/analytics/src/main/java/com/mixpanel/android/util/HttpService.java), [`AnalyticsMessages.java`](https://github.com/mixpanel/mixpanel-android/blob/HEAD/analytics/src/main/java/com/mixpanel/android/mpmetrics/AnalyticsMessages.java)
+7. mixpanel-swift: [`FlushRequest.swift`](https://github.com/mixpanel/mixpanel-swift/blob/HEAD/Sources/FlushRequest.swift), [`Network.swift`](https://github.com/mixpanel/mixpanel-swift/blob/HEAD/Sources/Network.swift)
+8. [GA4 Measurement Protocol: sending events](https://developers.google.com/analytics/devguides/collection/protocol/ga4/sending-events)
+9. Classes of `com.google.android.gms:play-services-measurement-impl` 24.0.0 ([Google Maven](https://maven.google.com/web/index.html#com.google.android.gms:play-services-measurement-impl))
+10. GoogleUtilities: [`GULNetworkURLSession.m`](https://github.com/google/GoogleUtilities/blob/HEAD/GoogleUtilities/Network/GULNetworkURLSession.m)
+11. GoogleAppMeasurement: [`Package.swift`](https://github.com/google/GoogleAppMeasurement/blob/HEAD/Package.swift), which depends on that library

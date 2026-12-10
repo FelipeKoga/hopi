@@ -79,24 +79,15 @@ The original sketch, kept for the record:
 - **FPS overlay.** Derived from the frame-timing source above, never a separate timer.
 
 ### Analytics debugger
-Explore. An inspector for the analytics events the app emits, with validation against
-per-provider constraints, so bad events are caught in debug instead of silently dropped in prod.
-- **Capture.** A tiny `hopi-analytics` API the app's own analytics wrapper calls
-  (`HopiAnalytics.track(provider, name, params)`), plus optional adapters for common KMP
-  analytics SDKs. No swizzling, no interception of vendor SDK internals. The API in `hopi-api`,
-  the runtime a module of its own.
-- **Constraints.** Declarative rule sets, built in for common providers and user-definable:
-  max event name length, allowed name pattern (e.g. `^[a-zA-Z][a-zA-Z0-9_]*$`), reserved names and
-  prefixes, max params per event, max param key / string value length, allowed value types,
-  required params per event, max user properties. Example: Firebase limits event names to 40 chars,
-  params to 25 per event, and string values to 100 chars.
-- **Output.** Each event is shown with violations highlighted in the macOS viewer, emitted as an
-  NDJSON log line (`"violations":[…]`), and available through the bridge/CLI
-  (`hopi events --violations --json`) so an AI agent can audit tracking in a test run.
-- **Cost.** Validation runs off the caller's thread, only for events Hopi receives; bounded ring
-  buffer like the HTTP store.
-- Open question: whether to also cross-check against a tracking plan file (event schema) checked
-  into the repo.
+Explore. A live, readable list of the analytics events of the current app session, so a developer
+sees what was sent without a provider's console. It shows events; it does not validate them (the
+owner's decision, 2026-12-10). Design in `docs/design/analytics-debugger.md`.
+- **Capture.** `HopiAnalytics.track(provider, name, params, extras)` called by the app's own
+  analytics wrapper (API in `hopi-api`, runtime `hopi-analytics`), and, for providers whose uploads
+  can be read, decoding what network capture records. No swizzling, no interception of vendor SDK
+  internals.
+- **Output.** The macOS viewer, an NDJSON log line (parameter values off by default) and
+  `hopi events --json`.
 
 ### State tracker (UiState, actions, events)
 Explore. A Redux-DevTools-style timeline for MVI/MVVM screens: every action (user intent) a
