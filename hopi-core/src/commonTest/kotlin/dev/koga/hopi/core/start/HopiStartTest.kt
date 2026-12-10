@@ -62,7 +62,7 @@ class HopiStartTest {
         val order = ArrayList<String>()
         val first = FakeTool("first", note = "one", order = order)
         val second = FakeTool("second", order = order)
-        val config = StartConfig(maxEntries = 7, maxTotalBytes = 1024, summaryLog = false)
+        val config = StartConfig(persistRules = false, maxEntries = 7, maxTotalBytes = 1024, summaryLog = false)
         val started = assertNotNull(start(config, first, second, platform = "the platform"))
         assertEquals(listOf("first", "second"), order)
         assertEquals(listOf("first", "second"), started.map { it.name })
@@ -78,26 +78,26 @@ class HopiStartTest {
 
     @Test
     fun anEmptyToolListStillStarts() {
-        assertEquals(emptyList(), start(StartConfig(summaryLog = false)))
+        assertEquals(emptyList(), start(StartConfig(persistRules = false, summaryLog = false)))
         assertNotNull(HopiStart.config)
     }
 
     @Test
     fun disabledStartsNothingWritesNothingAndLeavesTheFirstCall() {
         val tool = FakeTool("tool")
-        assertNull(start(StartConfig(enabled = false), tool))
+        assertNull(start(StartConfig(persistRules = false, enabled = false), tool))
         assertEquals(0, tool.contexts.size)
         assertEquals(emptyList(), lines)
         assertNull(HopiStart.config)
-        assertNotNull(start(StartConfig(summaryLog = false), tool))
+        assertNotNull(start(StartConfig(persistRules = false, summaryLog = false), tool))
         assertEquals(1, tool.contexts.size)
     }
 
     @Test
     fun invalidCapsWriteOneNoticeWhateverSummaryLogSaysAndLeaveTheFirstCall() {
         val tool = FakeTool("tool")
-        assertNull(start(StartConfig(maxEntries = 0, summaryLog = false), tool))
-        assertNull(start(StartConfig(maxBodyBytes = -1, summaryLog = true), tool))
+        assertNull(start(StartConfig(persistRules = false, maxEntries = 0, summaryLog = false), tool))
+        assertNull(start(StartConfig(persistRules = false, maxBodyBytes = -1, summaryLog = true), tool))
         assertEquals(
             listOf(
                 notice("not started, invalid configuration: maxEntries must be positive"),
@@ -107,7 +107,7 @@ class HopiStartTest {
         )
         assertEquals(0, tool.contexts.size)
         assertNull(HopiStart.config)
-        val valid = StartConfig(summaryLog = false)
+        val valid = StartConfig(persistRules = false, summaryLog = false)
         assertNotNull(start(valid, tool))
         assertEquals(1, tool.contexts.size)
         assertSame(valid, HopiStart.config)
@@ -116,16 +116,16 @@ class HopiStartTest {
     @Test
     fun theFirstValidCallWinsAndALaterDifferentOneWritesOneNotice() {
         val tool = FakeTool("tool")
-        val first = StartConfig()
+        val first = StartConfig(persistRules = false)
         assertNotNull(start(first, tool))
         // The same configuration again: nothing, silently.
-        assertNull(start(StartConfig(), tool))
+        assertNull(start(StartConfig(persistRules = false), tool))
         assertEquals(emptyList(), lines)
         // Another one: one notice, nothing started, the first one kept.
-        assertNull(start(StartConfig(maxEntries = 7), tool))
+        assertNull(start(StartConfig(persistRules = false, maxEntries = 7), tool))
         assertEquals(listOf(notice("already started; this call's configuration is ignored")), lines)
         // The notice follows the later call's summaryLog.
-        assertNull(start(StartConfig(maxEntries = 9, summaryLog = false), tool))
+        assertNull(start(StartConfig(persistRules = false, maxEntries = 9, summaryLog = false), tool))
         assertEquals(1, lines.size)
         assertEquals(1, tool.contexts.size)
         assertSame(first, HopiStart.config)
@@ -134,7 +134,7 @@ class HopiStartTest {
     @Test
     fun aThrowingToolWritesOneNoticeAndTheNextOneStillStarts() {
         val next = FakeTool("next")
-        val started = assertNotNull(start(StartConfig(summaryLog = false), ThrowingTool(), next))
+        val started = assertNotNull(start(StartConfig(persistRules = false, summaryLog = false), ThrowingTool(), next))
         assertEquals(listOf("next"), started.map { it.name })
         assertEquals(1, next.contexts.size)
         assertEquals(listOf(notice("broken not started: IllegalStateException: boom")), lines)
@@ -142,11 +142,11 @@ class HopiStartTest {
 
     @Test
     fun theRulesRuntimeRegistersEvenWithInvalidCapsButNotWhenDisabled() {
-        assertNull(start(StartConfig(enabled = false)))
+        assertNull(start(StartConfig(persistRules = false, enabled = false)))
         assertNull(HopiRuntimes.rules, "a disabled start registers nothing")
-        assertNull(start(StartConfig(maxEntries = 0, summaryLog = false)))
+        assertNull(start(StartConfig(persistRules = false, maxEntries = 0, summaryLog = false)))
         assertSame(ApiRules, HopiRuntimes.rules, "invalid caps still register, so HopiRules works")
-        assertNotNull(start(StartConfig(summaryLog = false)))
+        assertNotNull(start(StartConfig(persistRules = false, summaryLog = false)))
         assertSame(ApiRules, HopiRuntimes.rules)
         assertEquals(listOf(notice("not started, invalid configuration: maxEntries must be positive")), lines)
     }
@@ -155,14 +155,14 @@ class HopiStartTest {
     fun theRegistrationWritesOneNoticeWithTheDroppedRuleWhateverSummaryLogSays() {
         assertEquals(-1, HopiRules.mock("GET */a?token=secret"))
         // A disabled start neither registers nor writes: the count waits for the start.
-        assertNull(start(StartConfig(enabled = false)))
+        assertNull(start(StartConfig(persistRules = false, enabled = false)))
         assertEquals(emptyList(), lines)
-        assertNotNull(start(StartConfig(summaryLog = false)))
+        assertNotNull(start(StartConfig(persistRules = false, summaryLog = false)))
         val expected = notice("HopiRules: 1 rule added before Hopi started was dropped (its call returned -1)")
         assertEquals(listOf(expected), lines, "the count, never the match")
         // Later calls register nothing, so they never write it again.
-        assertNull(start(StartConfig(summaryLog = false)))
-        assertNull(start(StartConfig(maxEntries = 7)))
+        assertNull(start(StartConfig(persistRules = false, summaryLog = false)))
+        assertNull(start(StartConfig(persistRules = false, maxEntries = 7)))
         assertEquals(listOf(expected, notice("already started; this call's configuration is ignored")), lines)
     }
 
@@ -172,7 +172,7 @@ class HopiStartTest {
         HopiRules.edit("*/b") { request { path = "/c" } }
         // Not counted: only the four adds are.
         HopiRules.clear()
-        assertNull(start(StartConfig(maxEntries = 0, summaryLog = false)))
+        assertNull(start(StartConfig(persistRules = false, maxEntries = 0, summaryLog = false)))
         assertEquals(
             listOf(
                 notice("HopiRules: 2 rules added before Hopi started were dropped (each call returned -1)"),
@@ -185,7 +185,7 @@ class HopiStartTest {
 
     @Test
     fun theFirstCallPresetsTheDefaultStoresCaps() {
-        assertNotNull(start(StartConfig(maxEntries = 7, maxTotalBytes = 1024, summaryLog = false)))
+        assertNotNull(start(StartConfig(persistRules = false, maxEntries = 7, maxTotalBytes = 1024, summaryLog = false)))
         // The start's preset came first: a later one changes nothing.
         assertFalse(HopiStore.presetDefault(1, 1))
     }

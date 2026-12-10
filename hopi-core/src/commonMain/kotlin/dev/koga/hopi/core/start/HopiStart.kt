@@ -6,6 +6,8 @@ import dev.koga.hopi.core.concurrent.startBackgroundThread
 import dev.koga.hopi.core.log.emitPlatformLogLine
 import dev.koga.hopi.core.log.noticeLine
 import dev.koga.hopi.core.rules.ApiRules
+import dev.koga.hopi.core.rules.RulePersistence
+import dev.koga.hopi.core.rules.platformRuleStorage
 import dev.koga.hopi.core.store.DefaultStoreCaps
 import dev.koga.hopi.core.store.HopiStore
 import kotlin.concurrent.atomics.AtomicReference
@@ -33,6 +35,11 @@ public data class StartConfig(
     val summaryLog: Boolean = true,
     /** Starts the device-local agent bridge at start, before any request. */
     val agentBridge: Boolean = true,
+    /**
+     * Keeps the rules, bodies included, across restarts ([RulePersistence]). False neither reads,
+     * writes nor deletes a rules file: for test runs, which must not meet each other's rules.
+     */
+    val persistRules: Boolean = true,
 )
 
 /** A tool [HopiStart.start] started: its name, the note it returned, and its start's duration on the caller's thread. */
@@ -66,7 +73,8 @@ public object HopiStart {
      * without using up the first call (iOS's rule: a Swift caller cannot catch). A later call starts
      * nothing, and writes one notice line (with its `summaryLog`) when its configuration differs
      * from the first one. The first valid call presets the default store's caps without creating
-     * the store, starts the installation on a background thread with `agentBridge`, then starts each
+     * the store, restores the rules the last run saved ([RulePersistence], unless
+     * [StartConfig.persistRules] is false), starts the installation on a background thread with `agentBridge`, then starts each
      * tool in list order on this thread, timed. A tool that throws writes one notice line and the
      * next one still starts: nothing throws to the caller. [platform] reaches every tool: the
      * Android `Application`, null on the JVM and iOS.
@@ -79,7 +87,12 @@ public object HopiStart {
      * is null: no function value on Android's main thread, whose class and Kotlin's
      * function-reference classes would load there.
      */
-    internal fun start(config: StartConfig, tools: List<HopiTool>, platform: Any?, emit: ((String) -> Unit)?): List<ToolStart>? {
+    internal fun start(
+        config: StartConfig,
+        tools: List<HopiTool>,
+        platform: Any?,
+        emit: ((String) -> Unit)?,
+    ): List<ToolStart>? {
         if (!config.enabled) return null
         // The rules runtime first: before the caps check, so HopiRules works whatever they are (as
         // hopi-rules did, with no start at all), and whatever a tool's `rules` says (that switch
@@ -99,6 +112,8 @@ public object HopiStart {
         // HopiStore.presetDefault's holder, not the store's companion: the store's class stays
         // unloaded on Android's main thread.
         DefaultStoreCaps.preset(config.maxEntries, config.maxTotalBytes)
+        // The saved rules back before any tool starts, so the first request meets them.
+        if (config.persistRules) restoreRules(platform, emit)
         if (config.agentBridge) installNow(config, emit)
         val context = HopiToolContext(config, platform)
         // A plain loop and the JDK's list on Android's main thread: Kotlin's collection extensions
@@ -140,6 +155,14 @@ public object HopiStart {
         } catch (e: Throwable) {
             // A thread the platform refuses must not reach the app; the first request installs instead.
             write(emit, noticeLine("agent bridge not started: ${describe(e)}"))
+        }
+    }
+
+    private fun restoreRules(platform: Any?, emit: ((String) -> Unit)?) {
+        try {
+            RulePersistence.attach(platformRuleStorage(platform), emit)
+        } catch (e: Throwable) {
+            write(emit, noticeLine("HopiRules: rules are not saved: ${describe(e)}"))
         }
     }
 

@@ -1,9 +1,14 @@
 package dev.koga.hopi.android
 
+import android.app.Application
 import android.content.pm.ApplicationInfo
 import dev.koga.hopi.android.internal.GeneratedConfig
 import dev.koga.hopi.android.internal.HopiInitProvider
+import dev.koga.hopi.core.rules.RuleEngine
+import dev.koga.hopi.core.rules.RulePersistence
 import dev.koga.hopi.core.start.HopiStart
+import java.io.File
+import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -55,6 +60,7 @@ class GeneratedConfigTest {
         assertEquals(1024L, config.maxBodyBytes)
         assertEquals(true, config.summaryLog)
         assertEquals(false, config.agentBridge)
+        assertEquals(true, config.persistRules)
         assertEquals(false, config.redactionDisabled)
         assertEquals(listOf("X-Api-Key"), config.redactedHeaders)
         assertEquals(listOf("token"), config.redactedQueryParameters)
@@ -104,6 +110,25 @@ class GeneratedConfigTest {
         }
     }
 
+    /** The app's private no-backup directory, all rule persistence asks of an `Application`. */
+    private class FakeApplication(private val dir: File) : Application() {
+        override fun getNoBackupFilesDir(): File = dir
+    }
+
+    @Test
+    fun theProviderStartSavesRulesInTheAppsPrivateStorage() {
+        RuleEngine.resetForTests()
+        val dir = Files.createTempDirectory("hopi-provider").toFile()
+        try {
+            assertNotNull(HopiInitProvider.start(javaClass.classLoader, FakeApplication(dir), lines::add))
+            assertTrue(RulePersistence.available, "the provider's start must attach the rule storage")
+            assertTrue(RulePersistence.enabled)
+        } finally {
+            RuleEngine.resetForTests()
+            dir.deleteRecursively()
+        }
+    }
+
     @Test
     fun withoutTheGeneratedClassNothingStarts() {
         val empty = object : ClassLoader(null) {}
@@ -146,6 +171,7 @@ class GeneratedConfigTest {
                 visitLdcInsn(256L * 1024)
                 visitInsn(Opcodes.ICONST_1) // summaryLog
                 visitInsn(Opcodes.ICONST_0) // agentBridge
+                visitInsn(Opcodes.ICONST_1) // persistRules
                 visitInsn(Opcodes.ICONST_0) // redactionDisabled
                 for (type in listOf("java/lang/String", "java/lang/String", "dev/koga/hopi/core/start/HopiTool")) {
                     visitInsn(Opcodes.ICONST_0)
@@ -153,7 +179,7 @@ class GeneratedConfigTest {
                 }
                 visitMethodInsn(
                     Opcodes.INVOKESPECIAL, base, "<init>",
-                    "(IJJZZZ[Ljava/lang/String;[Ljava/lang/String;[Ldev/koga/hopi/core/start/HopiTool;)V", false,
+                    "(IJJZZZZ[Ljava/lang/String;[Ljava/lang/String;[Ldev/koga/hopi/core/start/HopiTool;)V", false,
                 )
                 visitInsn(Opcodes.RETURN)
                 visitMaxs(0, 0)

@@ -140,6 +140,16 @@ final class Session {
         try Self.check(line)
     }
 
+    /// `rules.persist`: whether the app saves its rules across restarts, after setting it to
+    /// [enabled] when given.
+    func rulesPersist(_ enabled: Bool? = nil) async throws -> Bool {
+        var command: [String: Any] = ["cmd": "rules.persist"]
+        if let enabled { command["enabled"] = enabled }
+        guard let line = await request(command) else { throw Self.gone }
+        try Self.check(line)
+        return try JSONDecoder().decode(PersistReply.self, from: line).enabled
+    }
+
     /// The body object for a rule: inline text when it fits a command line, an uploaded blob otherwise.
     func ruleBody(_ bytes: Data) async throws -> [String: Any] {
         if bytes.count <= 1500, let text = String(data: bytes, encoding: .utf8) { return ["text": text] }

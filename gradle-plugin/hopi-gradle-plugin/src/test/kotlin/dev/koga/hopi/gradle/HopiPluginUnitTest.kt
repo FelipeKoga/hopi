@@ -40,6 +40,7 @@ class HopiPluginUnitTest {
             task.maxBodyBytes.set(512L)
             task.summaryLog.set(true)
             task.agentBridge.set(true)
+            task.persistRules.set(true)
             task.redactedHeaders.set(listOf("X-Api-Key", "Quote\"d"))
             task.redactedQueryParameters.set(listOf("token"))
             task.redactionDisabled.set(false)
@@ -61,6 +62,7 @@ class HopiPluginUnitTest {
         assertTrue("512L, // maxBodyBytes" in source, source)
         assertTrue("true, // summaryLog" in source, source)
         assertTrue("true, // agentBridge" in source, source)
+        assertTrue("true, // persistRules" in source, source)
         assertTrue("false, // redactionDisabled" in source, source)
         assertTrue("""new String[] { "X-Api-Key", "Quote\"d" }, // redactHeaders""" in source, source)
         assertTrue("""new String[] { "token" }, // redactQueryParameters""" in source, source)
@@ -179,6 +181,7 @@ class HopiPluginUnitTest {
             task.maxBodyBytes.set(1024L)
             task.summaryLog.set(false)
             task.agentBridge.set(true)
+            task.persistRules.set(false)
             task.rules.set(false)
             task.redactedHeaders.set(listOf("X-Api-Key", "Quote\"d\\\$x"))
             task.redactedQueryParameters.set(listOf("token"))
@@ -196,7 +199,7 @@ class HopiPluginUnitTest {
         assertTrue("public object Hopi {" in source, source)
         assertTrue("    public fun start() {\n        dev.koga.hopi.start.Hopi.start {\n" in source, source)
         for (line in listOf(
-            "maxEntries = 42", "maxTotalBytes = 4096L", "maxBodyBytes = 1024L", "summaryLog = false", "agentBridge = true",
+            "maxEntries = 42", "maxTotalBytes = 4096L", "maxBodyBytes = 1024L", "summaryLog = false", "agentBridge = true", "persistRules = false",
             "rules = false", "perf = true", "perfRemoteControl = false", "unsafeDisableRedaction()",
             """redactHeaders("X-Api-Key", "Quote\"d\\\${'$'}x")""", """redactQueryParameters("token")""",
         )) {

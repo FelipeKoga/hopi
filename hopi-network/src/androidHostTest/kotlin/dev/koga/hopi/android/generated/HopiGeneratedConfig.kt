@@ -10,7 +10,7 @@ import dev.koga.hopi.core.start.HopiToolContext
  * not on this test classpath.
  */
 class HopiGeneratedConfig : HopiConfigValues(
-    42, 4096L, 1024L, true, false, false, arrayOf("X-Api-Key"), arrayOf("token"),
+    42, 4096L, 1024L, true, false, true, false, arrayOf("X-Api-Key"), arrayOf("token"),
     FakeTool("network", "okhttp instrumented"), FakeTool("perf", null),
 )
 

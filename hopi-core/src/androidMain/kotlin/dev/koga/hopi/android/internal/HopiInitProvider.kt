@@ -130,6 +130,7 @@ public abstract class HopiConfigValues(
     maxBodyBytes: Long,
     summaryLog: Boolean,
     agentBridge: Boolean,
+    persistRules: Boolean,
     redactionDisabled: Boolean,
     redactHeaders: Array<String>,
     redactQueryParameters: Array<String>,
@@ -146,6 +147,7 @@ public abstract class HopiConfigValues(
         redactionDisabled = redactionDisabled,
         summaryLog = summaryLog,
         agentBridge = agentBridge,
+        persistRules = persistRules,
     )
 
     /** The tools to start, in the plugin's order. */

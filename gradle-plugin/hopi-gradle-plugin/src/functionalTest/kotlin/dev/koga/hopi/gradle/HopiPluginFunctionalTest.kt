@@ -494,7 +494,7 @@ class HopiPluginFunctionalTest {
         assertEquals("true", debugReport["iosMain generated"], "Hopi's directory is an iosMain source directory")
         val debugSetup = setup.readText()
         assertTrue("        dev.koga.hopi.start.Hopi.start {\n" in debugSetup, debugSetup)
-        for (line in listOf("agentBridge = true", "maxBodyBytes = 1024L", "redactHeaders(\"X-Api-Key\")", "network = true", "perf = true", "rules = true")) {
+        for (line in listOf("agentBridge = true", "persistRules = false", "maxBodyBytes = 1024L", "redactHeaders(\"X-Api-Key\")", "network = true", "perf = true", "rules = true")) {
             assertTrue("            $line\n" in debugSetup, "$line in $debugSetup")
         }
 
@@ -973,6 +973,7 @@ class HopiPluginFunctionalTest {
 
             hopi {
                 agentBridge.set(true)
+                persistRules.set(false)
                 maxBodyBytes.set(1024L)
                 redactHeaders("X-Api-Key")
             }
@@ -1041,7 +1042,7 @@ class HopiPluginFunctionalTest {
         val CONFIG_VALUES = """
             package dev.koga.hopi.android.internal;
             public abstract class HopiConfigValues {
-                protected HopiConfigValues(int maxEntries, long maxTotalBytes, long maxBodyBytes, boolean summaryLog, boolean agentBridge,
+                protected HopiConfigValues(int maxEntries, long maxTotalBytes, long maxBodyBytes, boolean summaryLog, boolean agentBridge, boolean persistRules,
                         boolean redactionDisabled, String[] redactHeaders, String[] redactQueryParameters, dev.koga.hopi.core.start.HopiTool... tools) {}
             }
         """.trimIndent()

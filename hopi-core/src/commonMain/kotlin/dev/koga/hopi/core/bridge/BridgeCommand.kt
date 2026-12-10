@@ -60,6 +60,11 @@ public sealed interface BridgeCommand {
         override val isWrite: Boolean get() = true
     }
 
+    /** Whether rules are saved across restarts: [enabled] turns it on or off, null only asks. */
+    public data class RulesPersist(public val enabled: Boolean?) : BridgeCommand {
+        override val isWrite: Boolean get() = true
+    }
+
     /** One slice of a blob: [data] is base64 of at most [MAX_BLOB_CHUNK_CHARS] chars, [offset] the bytes received so far. */
     public data class BlobPut(public val blob: Long, public val offset: Long, public val data: String) : BridgeCommand {
         override val isWrite: Boolean get() = true
@@ -156,6 +161,7 @@ public sealed interface BridgeCommand {
                 "rules.update" -> RulesUpdate(requiredId(fields) ?: return idError(fields), fields)
                 "rules.remove" -> RulesRemove(requiredId(fields) ?: return idError(fields))
                 "rules.clear" -> RulesClear
+                "rules.persist" -> RulesPersist(if ("enabled" in fields) fields["enabled"] as? Boolean ?: return invalid("enabled") else null)
                 "blob.put" -> {
                     val blob = (fields["blob"] as? Long)?.takeIf { it > 0 } ?: return invalid("blob")
                     val offset = (fields["offset"] as? Long)?.takeIf { it >= 0 } ?: return invalid("offset")

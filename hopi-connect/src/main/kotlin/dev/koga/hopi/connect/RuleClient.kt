@@ -70,6 +70,19 @@ public class RuleClient(private val client: BridgeClient) {
     public fun clear(): Long = request(BridgeClient.request("rules.clear").endObject().toString(), "ok").json.long("removed") ?: 0
 
     /**
+     * `rules.persist`: turns saving rules across the app's restarts on or off, or with [enabled]
+     * null only asks. Returns the `rules.persist` reply, whose `enabled` is the state now.
+     */
+    public fun persist(enabled: Boolean? = null): Reply {
+        if (client.hello.json.bool("rulesPersistence") != true) {
+            throw CliException(ExitCode.UNSUPPORTED, "this app does not save rules (persistRules is off, an older Hopi, or not started with Hopi.start or the plugin)")
+        }
+        val w = BridgeClient.request("rules.persist")
+        enabled?.let { w.field("enabled", it) }
+        return request(w.endObject().toString(), "rules.persist")
+    }
+
+    /**
      * A body object for a rule: inline (`text` when [bytes] are UTF-8, else `base64`)
      * while the bodies inlined for the next line stay within [MAX_INLINE_BODY_CHARS] together,
      * leaving room for the rest of the line (a rule can carry a request and a response body), else
@@ -162,6 +175,8 @@ public class RemoteRule(
     public val action: String,
     /** Every source that cannot apply all or part of the rule, as the app's engine listed them. */
     public val unsupported: List<RemoteUnsupported>,
+    /** Read back from the app's last run, and not changed since. */
+    public val restored: Boolean = false,
 ) {
     /**
      * True when every source the match names excludes the rule ([RemoteUnsupported.applies] false):
@@ -193,6 +208,7 @@ public class RemoteRule(
                     // Without `applies`, a stated difference: never an exclusion the app did not report.
                     RemoteUnsupported(entry.str("source") ?: "?", entry.str("reason").orEmpty(), applies = entry.bool("applies") != false)
                 },
+                restored = json.bool("restored") == true,
             )
         }
 

@@ -26,6 +26,7 @@ public abstract class GenerateHopiSetup : DefaultTask() {
     @get:Input public abstract val maxBodyBytes: Property<Long>
     @get:Input public abstract val summaryLog: Property<Boolean>
     @get:Input public abstract val agentBridge: Property<Boolean>
+    @get:Input public abstract val persistRules: Property<Boolean>
 
     /** `network { rules }`: `HopiStartConfig.rules`. */
     @get:Input public abstract val rules: Property<Boolean>
@@ -84,6 +85,7 @@ public abstract class GenerateHopiSetup : DefaultTask() {
         appendLine("            maxBodyBytes = ${maxBodyBytes.get()}L")
         appendLine("            summaryLog = ${summaryLog.get()}")
         appendLine("            agentBridge = ${agentBridge.get()}")
+        appendLine("            persistRules = ${persistRules.get()}")
         appendLine("            rules = ${rules.get()}")
         appendLine("            network = ${network.get()}")
         appendLine("            perf = ${perf.get()}")

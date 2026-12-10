@@ -345,7 +345,8 @@ public final class dev/koga/hopi/connect/RemotePerfThread$Companion {
 
 public final class dev/koga/hopi/connect/RemoteRule {
 	public static final field Companion Ldev/koga/hopi/connect/RemoteRule$Companion;
-	public fun <init> (JLjava/lang/String;ZILjava/lang/Long;JZLjava/lang/String;Ljava/util/Set;Ljava/lang/String;Ljava/util/List;)V
+	public fun <init> (JLjava/lang/String;ZILjava/lang/Long;JZLjava/lang/String;Ljava/util/Set;Ljava/lang/String;Ljava/util/List;Z)V
+	public synthetic fun <init> (JLjava/lang/String;ZILjava/lang/Long;JZLjava/lang/String;Ljava/util/Set;Ljava/lang/String;Ljava/util/List;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAction ()Ljava/lang/String;
 	public final fun getEnabled ()Z
 	public final fun getExhausted ()Z
@@ -355,6 +356,7 @@ public final class dev/koga/hopi/connect/RemoteRule {
 	public final fun getLabel ()Ljava/lang/String;
 	public final fun getMatch ()Ljava/lang/String;
 	public final fun getPriority ()I
+	public final fun getRestored ()Z
 	public final fun getSources ()Ljava/util/Set;
 	public final fun getTimes ()Ljava/lang/Long;
 	public final fun getUnsupported ()Ljava/util/List;
@@ -388,6 +390,8 @@ public final class dev/koga/hopi/connect/RuleClient {
 	public final fun body ([B)Ljava/lang/String;
 	public final fun clear ()J
 	public final fun list ()Ljava/util/List;
+	public final fun persist (Ljava/lang/Boolean;)Ldev/koga/hopi/connect/Reply;
+	public static synthetic fun persist$default (Ldev/koga/hopi/connect/RuleClient;Ljava/lang/Boolean;ILjava/lang/Object;)Ldev/koga/hopi/connect/Reply;
 	public final fun remove (J)V
 	public final fun update (JLjava/lang/Boolean;Ljava/lang/Integer;Ljava/lang/Integer;ZZ)Ldev/koga/hopi/connect/Reply;
 	public static synthetic fun update$default (Ldev/koga/hopi/connect/RuleClient;JLjava/lang/Boolean;Ljava/lang/Integer;Ljava/lang/Integer;ZZILjava/lang/Object;)Ldev/koga/hopi/connect/Reply;

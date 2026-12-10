@@ -41,7 +41,8 @@ import platform.Foundation.setValue
  * Process-wide test state. The first test that needs capture runs [BeforeStart]'s scenarios and
  * creates the "before start()" sessions and tasks, then starts capture, whatever the test order:
  * through core's start sequence with the network tool, the path `hopi-start`'s `Hopi.start` takes
- * (these tests cannot name `hopi-start`, which depends on this module).
+ * (these tests cannot name `hopi-start`, which depends on this module). Saved rules are left
+ * out, as JVM tests leave them out with an empty `hopi.rulesDir`.
  */
 @OptIn(ExperimentalForeignApi::class)
 internal object Capture {
@@ -64,7 +65,7 @@ internal object Capture {
         // The start sequence catches a tool that throws (its notice goes to the platform log) and
         // returns a null note for one that did not start capture: fail here, loudly, rather than
         // later with missing records.
-        val starts = checkNotNull(HopiStart.start(StartConfig(summaryLog = false), listOf(NetworkTool(rules = true)))) {
+        val starts = checkNotNull(HopiStart.start(StartConfig(summaryLog = false, persistRules = false), listOf(NetworkTool(rules = true)))) {
             "the start sequence started nothing"
         }
         check(starts.singleOrNull()?.note == "urlsession bytes") {

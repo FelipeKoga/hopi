@@ -32,6 +32,7 @@ public abstract class GenerateHopiConfig : DefaultTask() {
     @get:Input public abstract val maxBodyBytes: Property<Long>
     @get:Input public abstract val summaryLog: Property<Boolean>
     @get:Input public abstract val agentBridge: Property<Boolean>
+    @get:Input public abstract val persistRules: Property<Boolean>
     @get:Input public abstract val rules: Property<Boolean>
     @get:Input public abstract val redactedHeaders: ListProperty<String>
     @get:Input public abstract val redactedQueryParameters: ListProperty<String>
@@ -72,6 +73,7 @@ public abstract class GenerateHopiConfig : DefaultTask() {
         appendLine("            ${maxBodyBytes.get()}L, // maxBodyBytes")
         appendLine("            ${summaryLog.get()}, // summaryLog")
         appendLine("            ${agentBridge.get()}, // agentBridge")
+        appendLine("            ${persistRules.get()}, // persistRules")
         appendLine("            ${redactionDisabled.get()}, // redactionDisabled")
         appendLine("            new String[] ${javaStrings(redactedHeaders.get())}, // redactHeaders")
         // The tool list (the constructor's varargs): a new tool is one more element, never a parameter.

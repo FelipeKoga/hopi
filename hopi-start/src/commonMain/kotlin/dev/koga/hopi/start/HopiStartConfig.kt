@@ -37,6 +37,13 @@ public class HopiStartConfig internal constructor() {
     public var agentBridge: Boolean = true
 
     /**
+     * Keeps the rules, their bodies included, in the app's private storage and brings them back at
+     * the next start; on by default, in debug builds only. Bodies can hold tokens and personal
+     * data. Set it to false in your own test runs: nothing is then read, written or deleted.
+     */
+    public var persistRules: Boolean = true
+
+    /**
      * Applies Hopi rules (mock, delay, fail, request edit) to URLSession requests on iOS, and to the
      * Ktor plugin's requests on the JVM (mock, delay, fail, edit; a client's own `rules` must be true
      * too). On iOS, with no rule set, a session created after [Hopi.start] pays one
@@ -104,4 +111,5 @@ internal fun HopiStartConfig.toStartConfig(): StartConfig = StartConfig(
     redactionDisabled = redactionDisabled,
     summaryLog = summaryLog,
     agentBridge = agentBridge,
+    persistRules = persistRules,
 )

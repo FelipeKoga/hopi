@@ -14,11 +14,14 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
+import dev.koga.hopi.core.start.HopiStart
+import dev.koga.hopi.core.start.StartConfig
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -77,6 +80,36 @@ class RuleCliTest {
         assertTrue("--disabled" in args.switches)
         assertTrue(args.json)
         assertEquals(listOf(3L, 4L, 9L), parse("rules", "rm", "3", "4", "9", "--app", "a.b").ids)
+    }
+
+    @Test
+    fun rulesPersistShowsAndChangesWhetherRulesAreSaved() {
+        val directory = root.resolve("saved-rules")
+        val before = System.getProperty("hopi.rulesDir")
+        System.setProperty("hopi.rulesDir", directory.toString())
+        try {
+            HopiStart.resetForTests()
+            HopiStart.start(StartConfig(agentBridge = false), emptyList())
+            assertTrue("bodies are saved" in cli("rules", "persist").stdout)
+            assertTrue("not saved" in cli("rules", "persist", "--off").stdout)
+            assertTrue(Files.exists(directory.resolve("rules-off")))
+            assertTrue("\"enabled\":true" in cli("rules", "persist", "--on", "--json").stdout)
+            assertFalse(Files.exists(directory.resolve("rules-off")))
+            assertTrue("not both" in cli("rules", "persist", "--on", "--off").stderr)
+            val mocked = cli("mock", "add", "--match", "*/x", "--status", "200", "--body", "hi")
+            assertEquals(0, mocked.exitCode, mocked.stderr)
+            assertFalse("saved" in mocked.stderr, mocked.stderr)
+        } finally {
+            HopiStart.resetForTests()
+            if (before == null) System.clearProperty("hopi.rulesDir") else System.setProperty("hopi.rulesDir", before)
+        }
+    }
+
+    @Test
+    fun rulesPersistSaysWhenTheAppCannotSave() {
+        val run = cli("rules", "persist")
+        assertEquals(4, run.exitCode)
+        assertTrue("does not save rules" in run.stderr, run.stderr)
     }
 
     @Test

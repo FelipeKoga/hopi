@@ -6,8 +6,10 @@ import dev.koga.hopi.api.HopiRuntimes
  * Rules for this process's HTTP traffic (docs/design/rules.md): a rule matches a request and
  * mocks, fails, delays or edits it, on every source Hopi records, each as far as it can without
  * weakening the app's security. For tests and debug menus; the CLI and the macOS viewer reach the
- * same rules over the bridge. Rules live in memory for this process only, are never persisted, and
- * apply from the moment a call returns. `match` is the shorthand `[METHODS ]URL-PATTERN`
+ * same rules over the bridge. Rules apply from the moment a call returns. A debug build saves them,
+ * bodies included, in the app's private storage and restores them at the next start
+ * (docs/design/rules.md, "Persistence"); a body can hold tokens or personal data, and the start's
+ * `persistRules` option turns saving off. `match` is the shorthand `[METHODS ]URL-PATTERN`
  * (docs/design/rules.md, "Shorthand"): methods such as `GET` or `GET|POST`, then
  * `[scheme://]host[:port]path[?query]`, where `*` in a host matches any run of characters, `*` in a
  * path one segment and `**` any number of them.

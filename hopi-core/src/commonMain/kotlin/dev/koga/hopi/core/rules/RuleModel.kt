@@ -230,6 +230,8 @@ public class RuleInfo(
     public val hits: Long,
     public val exhausted: Boolean,
     public val unsupported: List<Unsupported>,
+    /** Read back from the last run's saved rules, and not changed since. */
+    public val restored: Boolean = false,
 )
 
 /** Why the engine refused a call; the bridge sends [code] as the wire error code. */

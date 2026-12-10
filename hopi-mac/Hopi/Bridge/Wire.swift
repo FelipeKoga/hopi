@@ -13,6 +13,8 @@ nonisolated struct Hello: Decodable, Sendable {
     let platform: String
     let count: Int?
     let rules: Bool?
+    /// Whether `rules.persist` works here: the app saves its rules across restarts.
+    let rulesPersistence: Bool?
     let perf: Bool?
     /// Whether the viewer may start and stop monitors.
     let perfControl: Bool?
@@ -79,6 +81,11 @@ nonisolated struct WireError: Decodable, Sendable, Error {
     let message: String
 }
 
+/// The reply to `rules.persist`.
+nonisolated struct PersistReply: Decodable, Sendable {
+    let enabled: Bool
+}
+
 nonisolated struct ClearReply: Decodable, Sendable {
     let through: Int64?
 }
@@ -140,6 +147,8 @@ nonisolated struct Rule: Decodable, Sendable, Identifiable, Hashable {
     let fail: String?
     let edit: Edit?
     let unsupported: [Unsupported]
+    /// Read back from the app's last run, and not changed since.
+    let restored: Bool?
 
     /// `mock 500 (61 B)`, `fail timeout`, `edit response`, `delay 2000 ms before response`.
     var action: String {

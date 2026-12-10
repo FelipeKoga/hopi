@@ -81,42 +81,52 @@ private class JsonTreeParser(private val src: String, private val maxDepth: Int)
         }
     }
 
+    /** The runs between escapes are copied whole: a saved rule's body is one string of over a megabyte. */
     private fun string(): String? {
         if (!consume('"')) return null
-        val sb = StringBuilder()
+        var escaped: StringBuilder? = null
+        var run = pos
         while (pos < src.length) {
             val c = src[pos++]
             when {
-                c == '"' -> return sb.toString()
+                c == '"' -> return escaped?.appendRange(src, run, pos - 1)?.toString() ?: src.substring(run, pos - 1)
                 c == '\\' -> {
-                    if (pos >= src.length) return null
-                    when (src[pos++]) {
-                        '"' -> sb.append('"')
-                        '\\' -> sb.append('\\')
-                        '/' -> sb.append('/')
-                        'b' -> sb.append('\b')
-                        'f' -> sb.append('\u000C')
-                        'n' -> sb.append('\n')
-                        'r' -> sb.append('\r')
-                        't' -> sb.append('\t')
-                        'u' -> {
-                            if (pos + 4 > src.length) return null
-                            var code = 0
-                            for (i in 0 until 4) {
-                                val digit = src[pos + i].digitToIntOrNull(16) ?: return null
-                                code = (code shl 4) or digit
-                            }
-                            pos += 4
-                            sb.append(code.toChar())
-                        }
-                        else -> return null
-                    }
+                    val out = escaped ?: StringBuilder().also { escaped = it }
+                    out.appendRange(src, run, pos - 1)
+                    if (!escape(out)) return null
+                    run = pos
                 }
                 c < ' ' -> return null
-                else -> sb.append(c)
             }
         }
         return null
+    }
+
+    /** The escape after a backslash, appended to [out]; false when malformed. */
+    private fun escape(out: StringBuilder): Boolean {
+        if (pos >= src.length) return false
+        when (src[pos++]) {
+            '"' -> out.append('"')
+            '\\' -> out.append('\\')
+            '/' -> out.append('/')
+            'b' -> out.append('\b')
+            'f' -> out.append('\u000C')
+            'n' -> out.append('\n')
+            'r' -> out.append('\r')
+            't' -> out.append('\t')
+            'u' -> {
+                if (pos + 4 > src.length) return false
+                var code = 0
+                for (i in 0 until 4) {
+                    val digit = src[pos + i].digitToIntOrNull(16) ?: return false
+                    code = (code shl 4) or digit
+                }
+                pos += 4
+                out.append(code.toChar())
+            }
+            else -> return false
+        }
+        return true
     }
 
     private fun integer(): Long? {
