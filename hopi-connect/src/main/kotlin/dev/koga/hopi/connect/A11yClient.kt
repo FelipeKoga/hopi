@@ -4,7 +4,7 @@ import dev.koga.hopi.api.HopiInternalApi
 
 /**
  * The accessibility commands over one [BridgeClient] (docs/design/accessibility-audit.md,
- * "Bridge"). It needs a client whose [BridgeClient.handshake] ran with no pipelined request and
+ * "Surfaces"). It needs a client whose [BridgeClient.handshake] ran with no pipelined request and
  * verified `hello`, and checks `hello.a11y` first: no `a11y.*` line is sent to an app that did not
  * say it has the audit.
  */
@@ -27,12 +27,10 @@ public class A11yClient(private val client: BridgeClient) {
         if (reply.type != expected) throw notReachable("the bridge sent ${reply.type?.let(::visible)} instead of $expected")
         return reply
     }
-
-    private companion object {
-        /** The app walks for at most 10 s and answers `LIMIT` after 15 s; wait past both. */
-        const val REPLY_TIMEOUT_MS = 20_000
-    }
 }
+
+/** The app walks for at most 10 s and answers `LIMIT` after 15 s; wait past both. */
+private const val REPLY_TIMEOUT_MS = 20_000
 
 private const val A11Y_UNSUPPORTED: String =
     "the app has no accessibility audit: add hopi-a11y to its debug build (Android only)"

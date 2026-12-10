@@ -84,8 +84,10 @@ internal class AndroidA11y(private val summaryLog: Boolean) : A11yController, Ap
             if (cancelled) return
             // Never crash the app being debugged over its own screen.
             try {
+                // Taken first: finding the screen and reading its root count in the first slice.
+                val sliceStart = System.nanoTime()
                 val walker = walker ?: begin() ?: return done.countDown()
-                if (!walker.slice()) {
+                if (!walker.slice(sliceStart)) {
                     main.postDelayed(this, SLICE_PAUSE_MS)
                     return
                 }

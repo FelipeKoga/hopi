@@ -958,7 +958,9 @@ hopi a11y tree --app <id>       # the platform accessibility tree
 The macOS viewer shows the tree (⌘4), not the findings yet.
 
 Keep in mind:
-- A large screen is cut at 10 s or 2,000 nodes and says `truncated`. Treat that as a partial audit.
+- A large screen is cut at 10 s or 2,000 nodes and says `truncated`; expect that from roughly
+  1,000 nodes. Treat it as a partial audit: `focusOrder` is not judged where the walk was cut.
+- A reply with `unread` is partial too: the screen changed while it was read. Run it again.
 - Dialogs and popups are not read.
 - Compose reports small clickables as 48 dp, so it rarely shows a `touchTarget` finding.
 - On Compose screens, turn TalkBack on before trusting a `focusOrder` warning.

@@ -82,18 +82,20 @@ internal class Walker<H : Any>(
     private val hints = ArrayList<Hint<H>>()
     private val pendingRoot: H = root
 
-    /** Runs one slice; true when the walk is over. */
-    fun slice(): Boolean {
+    /**
+     * Runs one slice; true when the walk is over. [sliceStart] is earlier than now when the caller
+     * already spent main thread time for this slice, such as on reading the root.
+     */
+    fun slice(sliceStart: Long = clock()): Boolean {
         if (done) return true
-        val sliceStart = clock()
         slices++
         if (nodes.isEmpty()) add(pendingRoot, parent = -1, childIndex = 0)
         while (!done) {
             step()
             if (clock() - sliceStart >= sliceNanos) break
         }
-        val spent = clock() - sliceStart
         if (done) resolveHints()
+        val spent = clock() - sliceStart
         busyNanos += spent
         if (spent > longestSliceNanos) longestSliceNanos = spent
         return done

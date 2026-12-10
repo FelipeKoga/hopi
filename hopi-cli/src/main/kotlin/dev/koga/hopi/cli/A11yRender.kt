@@ -14,7 +14,7 @@ internal object A11yRender {
         val findings = objects(reply["findings"])
         val lines = ArrayList<String>()
         lines += "${screen(reply)}: ${count(findings.size, "finding")} in ${walk(reply)}"
-        truncation(reply)?.let { lines += it }
+        lines += partial(reply)
         if (reply.bool("screenReader") == false && findings.any { it.str("check") == "focusOrder" }) {
             lines += "note: no screen reader is on, and Compose sets its reading order only while one is:" +
                 " check Compose focus order warnings with TalkBack on"
@@ -35,7 +35,7 @@ internal object A11yRender {
     fun tree(reply: JsonObject): List<String> {
         val lines = ArrayList<String>()
         lines += "${screen(reply)}: ${walk(reply)}"
-        truncation(reply)?.let { lines += it }
+        lines += partial(reply)
         for (node in objects(reply["tree"])) {
             val depth = (node.long("depth") ?: 0).coerceIn(0, MAX_INDENT)
             val flags = (node["flags"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
@@ -59,7 +59,15 @@ internal object A11yRender {
             (main?.let { ", ${visible(it)} ms on the main thread" } ?: "") + ")"
     }
 
-    /** A walk that stopped early is never shown as a whole screen. */
+    /** A walk that stopped early or lost nodes is never shown as a whole screen: one line for each. */
+    private fun partial(reply: JsonObject): List<String> = listOfNotNull(truncation(reply), unread(reply))
+
+    /** Nodes can go away mid-walk with no limit reached, so this does not depend on `truncated`. */
+    private fun unread(reply: JsonObject): String? {
+        val count = reply.long("unread")?.takeIf { it > 0 } ?: return null
+        return "unread: at least $count more not read because the screen changed, so this is not the whole screen"
+    }
+
     private fun truncation(reply: JsonObject): String? {
         if (reply.bool("truncated") != true) return null
         val limit = when (reply.str("truncatedBy")) {
@@ -67,8 +75,7 @@ internal object A11yRender {
             "time" -> "the time limit"
             else -> "a limit"
         }
-        val unread = reply.long("unread")?.let { "; at least $it more not read" }.orEmpty()
-        return "truncated: the walk stopped at $limit$unread, so this is not the whole screen"
+        return "truncated: the walk stopped at $limit, so this is not the whole screen"
     }
 
     private fun checkName(wire: String?): String = when (wire) {

@@ -344,7 +344,6 @@ public class BridgeSession(
         return JsonWriter().beginObject().field("type", "rules.persist").field("enabled", RulePersistence.enabled).endObject().toString()
     }
 
-    /** The perf commands but `perf.tail`, after `hello`. Reader thread only. */
     /** Blocks this connection's reader while the walk runs (at most about 15 s). */
     private suspend fun serveA11y(command: BridgeCommand.A11y) {
         val controller = A11yHook.controller ?: return reply(error(BridgeError.UNSUPPORTED, NO_A11Y))
@@ -362,6 +361,7 @@ public class BridgeSession(
         )
     }
 
+    /** The perf commands but `perf.tail`, after `hello`. Reader thread only. */
     private suspend fun servePerf(command: BridgeCommand.Perf) {
         val controller = PerfHook.controller ?: return reply(error(BridgeError.UNSUPPORTED, NO_PERF))
         when (command) {

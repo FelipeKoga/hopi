@@ -63,8 +63,20 @@ nonisolated struct A11yTree: Decodable, Sendable {
     let screen: String
     let nodes: Int
     let truncated: Bool
+    /// Absent when every node was read.
+    let unread: Int?
     let ms: Int64
     let tree: [A11yNode]
+
+    /// Why this is not the whole screen; empty when it is.
+    var warnings: [String] {
+        var warnings: [String] = []
+        if truncated { warnings.append("The walk stopped at a limit, so this is not the whole screen.") }
+        if let unread, unread > 0 {
+            warnings.append("At least \(unread) more not read because the screen changed, so this is not the whole screen.")
+        }
+        return warnings
+    }
 
     /// The ids that have children.
     var parents: Set<Int> { Set(tree.map(\.parent)) }

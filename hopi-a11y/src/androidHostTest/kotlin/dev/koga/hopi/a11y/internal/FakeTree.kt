@@ -40,6 +40,10 @@ internal class FakeSource(private val readNanos: Long = 0) : NodeSource<Fake> {
     var now = 0L
     var reads = 0
     var labelReads = 0
+    var hintReads = 0
+
+    /** Every call that costs a node read. */
+    val allReads: Int get() = reads + labelReads + hintReads
 
     override fun data(handle: Fake): NodeData = handle.data
 
@@ -62,7 +66,10 @@ internal class FakeSource(private val readNanos: Long = 0) : NodeSource<Fake> {
     override fun traversalAfter(handle: Fake): Fake? = hint(handle.after)
 
     /** As on the platform, an unset hint reads nothing. */
-    private fun hint(target: Fake?): Fake? = target?.also { now += readNanos }
+    private fun hint(target: Fake?): Fake? = target?.also {
+        hintReads++
+        now += readNanos
+    }
 }
 
 internal fun walk(root: Fake): List<A11yNode> {

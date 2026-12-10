@@ -29,6 +29,15 @@ class ReportTest {
     }
 
     @Test
+    fun theReplySaysWhetherAScreenReaderWasOn() {
+        for (on in listOf(true, false)) {
+            val walk = Walk(walk(screen), null, 0, 1, 0, 0, 0, 1f, false, "com.example.Main", screenReader = on)
+            assertContains(Report.audit(walk, emptyList()), "\"screenReader\":$on")
+            assertContains(Report.tree(walk), "\"screenReader\":$on")
+        }
+    }
+
+    @Test
     fun aPasswordsTextIsNeverWritten() {
         val walk = walked(screen)
         val findings = Checks.run(walk.nodes, 1f, false)

@@ -1,5 +1,4 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -14,17 +13,6 @@ apply(from = rootProject.file("gradle/publishing.gradle.kts"))
 // checks and the tool the Gradle plugin lists when an app declares it with debugImplementation.
 kotlin {
     explicitApi()
-
-    // The dump stays empty: everything public is in the internal package, for the generated configuration.
-    @OptIn(ExperimentalAbiValidation::class)
-    abiValidation {
-        enabled.set(true)
-        filters {
-            excluded {
-                byNames.add("dev.koga.hopi.a11y.internal.**")
-            }
-        }
-    }
 
     compilerOptions {
         optIn.add("dev.koga.hopi.api.HopiInternalApi")
@@ -56,6 +44,10 @@ kotlin {
     }
 }
 
-// Neither KGP's ABI check nor the Android host tests are part of `check` by themselves. CI and the
-// full local check run `check`, so this is what runs them.
-tasks.named("check") { dependsOn("checkLegacyAbi", "testAndroidHostTest") }
+// There is no ABI guard on this module: KGP's ABI validation writes no dump for an Android-only
+// multiplatform library, so it would check nothing. Keep every declaration in the internal package;
+// a public one is not caught by any task.
+
+// The Android host tests are not part of `check` by themselves. CI and the full local check run
+// `check`, so this is what runs them.
+tasks.named("check") { dependsOn("testAndroidHostTest") }

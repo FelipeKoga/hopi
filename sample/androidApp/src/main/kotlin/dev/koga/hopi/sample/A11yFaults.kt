@@ -46,7 +46,7 @@ private const val LARGE_ROWS = 2_500
 
 /**
  * `--es a11y native|compose|large` replaces the sample's screen with one for `hopi a11y`
- * (docs/design/accessibility-audit.md, "Verification"): `native` and `compose` hold one fault per
+ * (docs/design/accessibility-audit.md, "Cost"): `native` and `compose` hold one fault per
  * check next to controls that must not be flagged, `large` holds more nodes than a walk reads.
  */
 internal fun ComponentActivity.showA11yFaults(screen: String) {

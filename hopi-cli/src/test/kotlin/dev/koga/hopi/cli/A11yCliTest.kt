@@ -68,7 +68,8 @@ class A11yCliTest {
         assertEquals(
             listOf(
                 "MainActivity: 1 finding in 12 nodes (30 ms, 7.5 ms on the main thread)",
-                "truncated: the walk stopped at the node limit; at least 3 more not read, so this is not the whole screen",
+                "truncated: the walk stopped at the node limit, so this is not the whole screen",
+                "unread: at least 3 more not read because the screen changed, so this is not the whole screen",
                 "error    missing label    ImageButton  [0,0,126,126]",
                 "    This image can be tapped and has no label description=\"\\u001b[31m\"",
                 "    at FrameLayout/ImageButton[0]",
@@ -85,6 +86,18 @@ class A11yCliTest {
         A11yHook.reset()
         register(A11yReply.Line(reply.replace("\"screenReader\":false", "\"screenReader\":true")))
         assertTrue(cli("a11y").lines.none { "TalkBack" in it })
+    }
+
+    @Test
+    fun unreadNodesAreShownWhenNoLimitWasReached() {
+        val note = "unread: at least 2 more not read because the screen changed, so this is not the whole screen"
+        val audit = """{"type":"a11y","status":"ok","screen":"S","nodes":2,"truncated":false,"unread":2,"findings":[]}"""
+        val tree = """{"type":"a11yTree","status":"ok","screen":"S","nodes":0,"truncated":false,"unread":2,"tree":[]}"""
+        register(A11yReply.Line(audit), A11yReply.Line(tree))
+        for (run in listOf(cli("a11y"), cli("a11y", "tree"))) {
+            assertTrue(note in run.lines, run.toString())
+            assertTrue(run.lines.none { it.startsWith("truncated") }, run.toString())
+        }
     }
 
     @Test

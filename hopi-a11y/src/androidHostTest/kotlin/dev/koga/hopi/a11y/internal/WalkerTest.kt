@@ -47,6 +47,55 @@ class WalkerTest {
     }
 
     @Test
+    fun withReadingOrderHintsSetASliceStillMakesOneSlowRead() {
+        val root = flat(4)
+        val all = listOf(root) + root.children.filterNotNull()
+        for (node in all) {
+            node.before = root
+            node.after = root
+        }
+        val source = FakeSource(readNanos = 9_000_000)
+        val walker = Walker(source, root, clock = { source.now })
+        do {
+            val reads = source.allReads
+            val over = walker.slice()
+            assertTrue(source.allReads - reads <= 1, "${source.allReads - reads} reads in a slice")
+        } while (!over)
+        assertEquals(10, source.hintReads)
+        assertEquals(14, source.allReads)
+    }
+
+    @Test
+    fun timeSpentBeforeTheFirstSliceCountsInIt() {
+        val source = FakeSource(readNanos = 1_500_000)
+        val walker = Walker(source, flat(10), clock = { source.now })
+        source.now = 3_000_000
+        walker.slice(sliceStart = 0)
+        assertEquals(1, source.reads)
+        assertEquals(4_500_000, walker.longestSliceNanos)
+        assertEquals(4_500_000, walker.busyNanos)
+    }
+
+    @Test
+    fun anInputWhoseSubtreeWasNotFullyReadIsNotUnlabeled() {
+        val input = node(editable = true, children = listOf<Fake?>(null))
+        val walker = run(Walker(FakeSource(), node(children = listOf(input)), clock = { 0 }))
+        // No other node labels it, but a child that went away might have held the label.
+        assertEquals(false, walker.nodes[1].labeledBy)
+        assertFalse(walker.nodes[1].complete)
+        assertEquals(emptyList(), Checks.run(walker.nodes, 1f, false).filter { it.check == Check.UnlabeledInput })
+    }
+
+    @Test
+    fun focusOrderIsNotJudgedUnderANodeThatWasNotReadToItsEnd() {
+        val row = listOf(node(left = 200, clickable = true, text = "b"), node(left = 0, clickable = true, text = "a"), node(left = 400))
+        fun findings(maxNodes: Int) = Checks.run(run(Walker(FakeSource(), node(children = row), maxNodes = maxNodes, clock = { 0 })).nodes, 1f, false)
+            .filter { it.check == Check.FocusOrder }
+        assertEquals(1, findings(maxNodes = 4).size)
+        assertEquals(0, findings(maxNodes = 3).size)
+    }
+
+    @Test
     fun theNodeCapEndsTheWalkAsTruncated() {
         val source = FakeSource()
         val walker = run(Walker(source, flat(2_500), clock = { 0 }))

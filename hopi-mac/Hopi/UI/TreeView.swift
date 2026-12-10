@@ -42,14 +42,16 @@ struct TreeView: View {
     }
 
     private func content(_ tree: A11yTree) -> some View {
-        VStack(spacing: 0) {
+        // Once per tree, not once per row: `parents` walks every node.
+        let parents = tree.parents
+        return VStack(spacing: 0) {
             header(tree)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
             Divider()
             List(session.rows) { node in
                 TreeRow(node: node, folded: session.collapsed.contains(node.id),
-                        hasChildren: tree.parents.contains(node.id)) { session.toggle(node.id) }
+                        hasChildren: parents.contains(node.id)) { session.toggle(node.id) }
             }
             .listStyle(.plain)
             .environment(\.defaultMinListRowHeight, 22)
@@ -66,9 +68,8 @@ struct TreeView: View {
                 Text("\(tree.nodes) nodes, \(tree.ms) ms").foregroundStyle(.secondary)
                     .accessibilityIdentifier("a11y-tree-count")
             }
-            if tree.truncated {
-                Label("The walk stopped at a limit, so this is not the whole screen.",
-                      systemImage: "exclamationmark.triangle")
+            ForEach(tree.warnings, id: \.self) { warning in
+                Label(warning, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
             }
         }

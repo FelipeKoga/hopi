@@ -37,7 +37,8 @@ internal object Checks {
                 }
                 if (data.clickable) touchTarget(nodes, i, density, minTarget)?.let(findings::add)
             }
-            focusOrder(nodes, children[i], rtl, tolerance, findings)
+            // A node not read to its end may lack the siblings and hints that set the reading order.
+            if (node.complete) focusOrder(nodes, children[i], rtl, tolerance, findings)
         }
         return findings
     }

@@ -47,6 +47,10 @@ one sibling to another; a cycle keeps child order. Android's `ViewGroup` already
 children over sorted by screen position, so on native screens a fault comes from those two
 properties.
 
+`focusOrder` is not judged among the children of a node that was not read to its end (cut by a
+limit, or a child went away): an unread sibling or hint could change the reading order. On a
+truncated screen this can hide real warnings, such as between the rows of a long list.
+
 Each finding carries: `check`, `severity`, `message`, `class`, `bounds` (screen px), `text`,
 `description` and `hint` when set (cut to 100 characters; a password's text is never written), and
 `path` (class names and child positions from the root).
@@ -70,7 +74,9 @@ Each finding carries: `check`, `severity`, `message`, `class`, `bounds` (screen 
   16 ms later. A slice overshoots by at most one node read, which cannot be split. The walk ends
   when the tree is done, at 2,000 nodes, or at 10 s of wall time. Then the reply has
   `truncated: true` and `truncatedBy` (`nodes` or `time`), and cut nodes are flagged `incomplete`:
-  a check never reports a missing label for a node whose children were not read.
+  a check never reports a missing label for a node whose children were not read. Children the
+  platform no longer had are counted in `unread`, which can be set without `truncated`; the CLI and
+  the viewer warn about each on its own.
 - **One walk at a time**, on the focused Activity's decor view. With no resumed Activity (app in
   the background) the command answers `NOT_FOUND`.
 
@@ -116,11 +122,14 @@ An emulator on a Mac is not a phone: compare on a device before relying on these
 |---|---|---|---|---|
 | Native faults (6 runs) | 12 | 2 to 27 ms | 2.4 to 7.4 ms | 4.3 ms |
 | Compose faults (6 runs) | 13 | 3 to 82 ms | 3.2 to 27.1 ms | 11.2 ms (first run), then 4.1 ms |
-| 2,500-row list | 698 to 1,151; one later run 1,616 | 10.0 s (cut by time) | 2.0 to 2.1 s | 9.4 to 30.5 ms |
+| 2,500-row list | 698 to 1,616 | 10.0 s (cut by time) | 2.0 to 2.1 s | 9.4 to 30.5 ms |
 
-The first walk after launch is the slow one. On the long list a node cost about 1.8 to 3 ms of
-main-thread time, above the 0.6 to 0.9 ms the exploration estimated from one small screen, so the
-**10 s limit is reached long before the 2,000-node cap**. The cap is covered by unit tests only. A
+The first walk after launch is the slow one. The times in the table do not include reading the
+root, which `mainMs` and `maxSliceMs` now count. On the long list a node cost about 1.3 to 3 ms of
+main-thread time (the low end is from two later CLI runs: 1,559 nodes at 1.3 ms and 1,067 at
+2.1 ms), above the 0.6 to 0.9 ms the exploration estimated from one small screen, so the
+**10 s limit is reached long before the 2,000-node cap**: expect truncation from roughly 1,000
+nodes on large screens. The cap is covered by unit tests only. A
 single read can stretch a slice to about 30 ms, so a large screen can drop a frame while audited.
 Node counts for the same list varied widely between runs; the cause is not established (the
 main-thread time of the 1,616-node run, read from the viewer, was not recorded).

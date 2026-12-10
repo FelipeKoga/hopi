@@ -20,6 +20,16 @@ final class TreeTests: XCTestCase {
         XCTAssertEqual(tree.tree[3].boundsText, "[0,10,10,20]")
     }
 
+    func testUnreadNodesWarnWithoutTruncation() throws {
+        XCTAssertEqual(try JSONDecoder().decode(A11yTree.self, from: line).warnings, [])
+        let partial = Data("""
+        {"type":"a11yTree","status":"ok","screen":"S","nodes":0,"truncated":false,"unread":2,"ms":3,"tree":[]}
+        """.utf8)
+        let tree = try JSONDecoder().decode(A11yTree.self, from: partial)
+        XCTAssertEqual(tree.warnings,
+                       ["At least 2 more not read because the screen changed, so this is not the whole screen."])
+    }
+
     func testAFoldedNodeHidesItsSubtreeOnly() throws {
         let nodes = try JSONDecoder().decode(A11yTree.self, from: line).tree
         XCTAssertEqual(TreeSession.rows(nodes, collapsed: []).map(\.id), [0, 1, 2, 3])

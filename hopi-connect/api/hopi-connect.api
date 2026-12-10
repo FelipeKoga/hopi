@@ -1,5 +1,4 @@
 public final class dev/koga/hopi/connect/A11yClient {
-	public static final field REPLY_TIMEOUT_MS I
 	public fun <init> (Ldev/koga/hopi/connect/BridgeClient;)V
 	public final fun audit ()Ldev/koga/hopi/connect/Reply;
 	public final fun tree ()Ldev/koga/hopi/connect/Reply;
