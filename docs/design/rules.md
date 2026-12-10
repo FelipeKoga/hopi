@@ -1036,7 +1036,8 @@ default**.
 - **Secrets.** Values are saved as typed, unredacted, or the rule would not work again: a header
   value such as an `Authorization` token, or a query value, is in that file in plain text.
 - **When.** After a change of the rule set, on a short-lived thread, replaced atomically; never
-  per request. No rules: no file. A start with no file only looks for it.
+  per request. No rules: no file. A start with no file only looks for it. The file is not
+  fsynced, so a power loss can leave a partial one, which the next start deletes as bad.
 - **Restore.** `Hopi.start` or the Android provider restores before any tool starts, adding each
   rule through the engine's own checks, and writes one notice line with the counts (never a
   match). A restored rule's line says `"restored":true` until it is updated or removed; the CLI and

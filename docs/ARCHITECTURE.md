@@ -865,6 +865,19 @@ same holds for `HopiPerf`, which only perf's tool registers (step 7). In order:
    Ktor plugin's included, the bridge) creates it with these caps, which win over that
    installation's own. A rule's `from(id)` does not: it reads the store only when one exists
    (`HopiStore.defaultOrNull`), and before that no record exists for it to find.
+
+   Then, still on the calling thread and before step 6, the start restores the saved rules
+   (docs/design/rules.md, "Persistence"; not in a `startWithoutSavedRules` call). On Android this
+   is main-thread I/O: every start asks for `noBackupFilesDir` and makes two `exists()` checks
+   (`rules-off`, then `rules.json`), and with a file it also reads it and adds each rule through
+   `RuleEngine`. Unlike step 2 it does not forward to a small class: `RulePersistence` is
+   initialized at every start, and a saved file loads the engine, the JSON parser and the match
+   compiler. Measured on the emulator (API 35, debug sample, 20 cold starts per case after 5
+   warm-up starts; a temporary timer around the restore, placed ahead of step 2 in the provider,
+   so it is also charged for classes a later step would load): with no saved file a median
+   1.9 ms and 51 classes; with 5 saved rules a median 55 ms (33 to 83 ms) and 423 classes. The
+   provider's whole start was a median 29 to 32 ms with no file and 68 ms with the 5 rules. Both
+   restore figures are far above step 2's 0.39 ms; only a debug build pays them.
 6. With `agentBridge`, one background thread, `hopi-start`, makes the installation at once
    (`CaptureInstallation`: the store with the preset caps, the redaction, the summary sink with
    `summaryLog`, and the bridge), so the CLI and the macOS viewer connect before the first
