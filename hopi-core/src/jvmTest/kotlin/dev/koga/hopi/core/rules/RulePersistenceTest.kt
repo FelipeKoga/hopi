@@ -23,6 +23,7 @@ class RulePersistenceTest {
         val files = ConcurrentHashMap<String, ByteArray>()
         val calls = CopyOnWriteArrayList<String>()
         var readFails = false
+        var writeFails = false
 
         override fun exists(name: String): Boolean = files.containsKey(name)
 
@@ -34,6 +35,7 @@ class RulePersistenceTest {
 
         override fun write(name: String, bytes: ByteArray) {
             calls += "write $name"
+            if (writeFails && name == RulePersistence.RULES_FILE) throw IOException("disk full")
             files[name] = bytes
         }
 
@@ -127,6 +129,9 @@ class RulePersistenceTest {
         assertTrue("Bearer typed-by-hand" in storage.rules())
 
         restart()
+        awaitWrites()
+        // The restore only reads: the file already says what the engine holds.
+        assertEquals(listOf("read ${RulePersistence.RULES_FILE}"), storage.calls.toList())
 
         val after = RuleEngine.list()
         assertEquals(before.map { RuleJson.specLine(it.spec) }, after.map { RuleJson.specLine(it.spec) })
@@ -214,6 +219,24 @@ class RulePersistenceTest {
         awaitWrites()
         assertTrue("while-off" in storage.rules())
         assertFalse("old" in storage.rules())
+    }
+
+    @Test
+    fun turningSavingOnThatFailsToWriteLeavesItOff() {
+        attach()
+        assertTrue(RulePersistence.setEnabled(false))
+        add(fail("GET */x"))
+        storage.writeFails = true
+        assertFalse(RulePersistence.setEnabled(true))
+        assertFalse(RulePersistence.enabled)
+        assertTrue(storage.exists(RulePersistence.OFF_FILE), "the next start must still be off")
+        assertEquals(1, notices.size)
+
+        storage.writeFails = false
+        assertTrue(RulePersistence.setEnabled(true))
+        assertTrue(RulePersistence.enabled)
+        assertFalse(storage.exists(RulePersistence.OFF_FILE))
+        assertTrue("\"count\":1" in storage.rules(), storage.rules())
     }
 
     @Test

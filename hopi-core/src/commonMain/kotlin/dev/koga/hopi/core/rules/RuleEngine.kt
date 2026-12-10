@@ -237,7 +237,8 @@ public object RuleEngine {
             published.store(current.state)
         } while (book.load() !== current)
         _revision.value = current.revision
-        // Called by name, not as a listener: a start with nothing saved never loads this object.
+        // Called by name, not as a listener: there is nothing to register. A start with no saved
+        // file attaches RulePersistence without loading this object; a restore loads it.
         RulePersistence.changed()
         for (listener in listeners.load()) listener(current.state)
     }

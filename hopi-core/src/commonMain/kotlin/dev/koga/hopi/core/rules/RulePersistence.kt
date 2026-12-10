@@ -86,9 +86,18 @@ public object RulePersistence {
         val done = locked {
             try {
                 if (enabled) {
-                    storage.delete(OFF_FILE)
+                    // On while saving, so a change made meanwhile is written after this; off again
+                    // unless both steps work. The marker goes last: it is never missing while the
+                    // file is stale.
+                    val before = on
                     on = true
-                    save(storage)
+                    try {
+                        save(storage)
+                        storage.delete(OFF_FILE)
+                    } catch (e: Throwable) {
+                        on = before
+                        throw e
+                    }
                 } else {
                     storage.write(OFF_FILE, ByteArray(0))
                     on = false
