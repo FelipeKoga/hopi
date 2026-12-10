@@ -1510,11 +1510,11 @@ response edit carries `Cache-Control: no-store` in place of any the rule or the 
 (`ResponseEdits.noStore`), unconditionally, since a platform rule cannot see such a cache: so an
 app cannot exercise its own HTTP cache through a rule-set `Cache-Control` on OkHttp,
 `HttpURLConnection` or URLSession. The Ktor recorder, which sees its client, does the same only
-when the client has `HttpCache`. Rules, bodies and blobs live in memory
-only: nothing is written to a file, preferences, `NSUserDefaults`, the proof file or `bridge.json`,
-and no rule comes from a file, an intent, a deep link, a launch argument or an environment
-variable; the only ways in are the authenticated bridge and `HopiRules`.
-Restarting the app clears every rule.
+when the client has `HttpCache`. Bodies and blobs live in memory only. The
+rules without them are saved to `rules.json` in the app's private storage after each change and
+restored at start (`RulePersistence`; docs/design/rules.md, "Persistence"), unless turned off; no
+rule comes from any other file, an intent, a deep link, a launch argument or an environment
+variable, and the only ways in are the authenticated bridge and `HopiRules`.
 
 **Observable differences while a rule applies**, stated rather than hidden: `task.originalRequest`
 is the edited request; `configuration.protocolClasses` lists Hopi's class; a delayed URLSession
@@ -1956,11 +1956,14 @@ pipelined with it); `UNSUPPORTED` when `hello` said `"rules":false`:
 {"cmd":"rules.update","id":3,"enabled":false,"priority":5,"times":10,"resetHits":true}  // → {"type":"rule",...}; "times":null clears it
 {"cmd":"rules.remove","id":3}             // → {"type":"ok"} | NOT_FOUND
 {"cmd":"rules.clear"}                     // → {"type":"ok","removed":N}
+{"cmd":"rules.persist","enabled":false}   // → {"type":"rules.persist","enabled":false}; without "enabled" it only asks
 {"cmd":"blob.put","blob":1,"offset":0,"data":"<base64, ≤3072 chars>"}  // → {"type":"ok","blob":1,"size":N}
 {"cmd":"tail","since":0,"rules":true}     // as `tail`, plus {"type":"rules","rev":N} whenever the rule set changes
 ```
 
-`hello` gains `"rules":true|false` (absent on an older app, which a host reads as false). Rule
+`hello` gains `"rules":true|false` (absent on an older app, which a host reads as false), and
+`"rulesPersistence":true` where `rules.persist` works; a rule line carries `"restored":true` or
+`"saved":false` when either holds. Rule
 commands parse with a bounded tree parser (depth 6, the same 4096-char line); every other command
 stays flat, so a nested value in one is still `BAD_REQUEST` "malformed JSON object". Replies echo
 bodies as `{"bytes":N}` only and header values through the store's redactor. Blobs (at most 2 of

@@ -16,7 +16,7 @@ native macOS viewer and a CLI built for AI agents.
 
 - **Captures every request**: OkHttp and `HttpURLConnection` on Android, URLSession on iOS (SDKs
   included), Ktor on the JVM. No per-client code.
-- **Rules**: mock, fail, delay or edit requests and responses, in memory, for the session.
+- **Rules**: mock, fail, delay or edit requests and responses; kept across restarts (bodies aside).
 - **Performance**: frames, hangs (with main-thread stacks), CPU and memory, off until started.
 - **Safe by default**: credentials redacted everywhere, nothing leaves the device, no runtime in
   release builds, zero cost while idle.

@@ -692,9 +692,30 @@ macOS 26). From a terminal, `hopi viewer --app <id>` opens it on that app (with 
 A rule matches a request (methods, scheme, host glob, port, path glob, query and header
 predicates, sources) and does one thing to it. The first enabled rule that matches wins (higher
 `priority` first, then the newest), and only the layer that records the request applies it, so a
-rule is never applied twice. Rules live in the app's memory: nothing is written anywhere, nothing
-is imported from a file, an intent or a launch argument, and restarting the app clears them all.
-`hopi clear` leaves them in place; `hopi rules clear` removes them.
+rule is never applied twice. Nothing is imported from a file, an intent or a launch argument.
+`hopi clear` leaves rules in place; `hopi rules clear` removes them.
+
+### Rules across restarts
+
+A debug build **keeps its rules when the app restarts**. This is on by default. At start the app
+logs one line, such as `HopiRules: 2 rules restored from the last run`, and `rules ls` and the
+viewer mark each of those `restored` until you change or remove it.
+
+- **Bodies are not saved.** A rule with a body (mock, request edit or response edit) stays in
+  memory only and is gone after a restart. It is marked `not saved`.
+- **Values are saved as you typed them.** If a rule sets an `Authorization` header or matches a
+  token, that value is in the file in plain text. The file is in the app's private storage (no
+  backup, no external storage) and exists only in debug builds.
+- **Turn it off** with `hopi rules persist --off --app <id>`, or untick **Keep After Restart** in
+  the viewer's Rules tab; `--on` turns it back on and `hopi rules persist` shows the state. Off
+  stops writing and **does not delete** a file already saved: that file stays, unread, and turning
+  saving on again writes the current rules over it. To remove saved rules, run `hopi rules clear`
+  while saving is on.
+- **Hit counts start over** after a restart, and used-up `--times` rules are not kept.
+- **JVM:** the file is `~/.hopi/rules/<app>/rules.json`; `-Dhopi.rulesDir=<dir>` moves it and
+  `-Dhopi.rulesDir=` (empty) saves nothing, which test runs usually want.
+- Saving needs `Hopi.start` or the Android Gradle plugin; with the Ktor plugin alone nothing is
+  saved.
 
 From the CLI (over the bridge, like every other command):
 
@@ -709,6 +730,7 @@ hopi edit add --app <id> --match '*/v1/**' --host staging.example.com --allow-ot
 hopi rules ls --app <id>                                                               # ID ON PRI HITS MATCH ACTION
 hopi rules disable 3 --app <id>                                                        # enable, reset (hits), rm, clear
 hopi rules set 3 --app <id> --times none --priority 5                                  # change the limit or priority
+hopi rules persist --off --app <id>                                                    # --on again; no flag shows it
 ```
 
 `--match` is `[METHODS ]URL-PATTERN`: `GET`, `GET|POST` or `*`, then

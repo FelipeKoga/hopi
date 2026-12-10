@@ -39,8 +39,9 @@ Goals:
   stores nothing until a debug build registers core's rules runtime. Release builds hold no rule
   engine or runtime, and the release checks prove it; `HopiRules`' builders still run the block
   and copy what they are given (see "In-process API").
-- **Offline, in memory, session only.** Rules and their bodies live in the app process and die
-  with it. Nothing is written to disk, nothing is sent anywhere, no new transport is opened.
+- **Offline.** Nothing is sent anywhere and no new transport is opened. Rules are kept across
+  restarts in the app's private storage, on by default; bodies and blobs stay in memory only (see
+  "Persistence").
 - **Never weaken the app's security.** No action bypasses certificate pinning, custom TLS, a
   `HostnameVerifier`, an `SSLSocketFactory`, a proxy, or a URLSession authentication-challenge
   delegate. Where an action cannot be given on a source without that, it is unsupported on that
@@ -57,7 +58,7 @@ Non-goals (v1):
 - Matching on the request body, and matching on the response (a rule matches the request only).
 - Mid-body faults ("reset after 1 KB"), bandwidth throttling, and stacking several rules on one
   request.
-- Rules that survive an app restart, rule files checked into a repository, a separate mock server.
+- Saved bodies, rule files checked into a repository or imported, a separate mock server.
 - WebSocket frames, gRPC streams, and every request no source records today (Cronet, WebView,
   native stacks, background URLSession sessions; see each source).
 
@@ -777,6 +778,7 @@ rule). The new fields in records are additive, as above; older decoders ignore u
 {"cmd":"rules.update","id":3,"enabled":false,"priority":5,"times":10,"resetHits":true}  // → {"type":"rule",...}
 {"cmd":"rules.remove","id":3}             // → {"type":"ok"} | NOT_FOUND
 {"cmd":"rules.clear"}                     // → {"type":"ok","removed":N}
+{"cmd":"rules.persist","enabled":false}   // → {"type":"rules.persist","enabled":false}; without "enabled" it only asks
 {"cmd":"blob.put","blob":1,"offset":0,"data":"<base64, at most 3072 chars>"}  // → {"type":"ok","blob":1,"size":N}
 {"cmd":"tail","since":0,"rules":true}     // as today, plus {"type":"rules","rev":N} when the set changes
 ```
@@ -1016,12 +1018,41 @@ The knock-ons as built on 2026-10-25, before stage 7 (history):
   runtime-split plan's stage 5 deleted it) change only by the `rules` property where their real
   twin gains it.
 
-**Persistence: none.** No rule, body or blob is written to a file, preferences, `NSUserDefaults`,
-the proof file or `bridge.json`. There is no import from a file, an intent, a broadcast, a deep link,
-a launch argument or an environment variable: the only ways in are the authenticated bridge and the
-in-process API (and the in-app screen, until it was removed). Restarting the app clears every rule;
-the CLI then lists none. `hopi clear` (the store) leaves
-rules in place; `hopi rules clear` removes them.
+### Persistence
+
+Added 2026-12 (it was "none" before). A debug build keeps its rules across restarts, **on by
+default**.
+
+- **Where.** One file, `rules.json`, in the app's private storage: Android
+  `noBackupFilesDir/hopi/`, iOS `Application Support/hopi/` (excluded from backups), JVM
+  `~/.hopi/rules/<app>/` (owner-only; `<app>` is `hopi.appId`, else a hash of the main class and
+  working directory; `-Dhopi.rulesDir=<dir>` moves it and an empty value turns saving off). Never
+  external storage, preferences or the network. Debug builds only: release builds hold no core.
+- **What.** Rules without bodies: match, label, enabled, priority, times, delay, mock status and
+  headers, fail, edits. A rule that carries a body (mock, request edit or response edit) is not
+  saved at all, since half a rule would do something else; its line says `"saved":false` and the
+  next start's notice counts it. Exhausted rules and hit counts are not saved, so a `times` rule
+  starts over.
+- **Secrets.** Values are saved as typed, unredacted, or the rule would not work again: a header
+  value such as an `Authorization` token, or a query value, is in that file in plain text.
+- **When.** After a change of the rule set, on a short-lived thread, replaced atomically; never
+  per request. No rules: no file. A start with no file only looks for it.
+- **Restore.** `Hopi.start` or the Android provider restores before any tool starts, adding each
+  rule through the engine's own checks, and writes one notice line with the counts (never a
+  match). A restored rule's line says `"restored":true` until it is updated or removed; the CLI and
+  viewer show it. A rule added later that equals a restored one replaces it, so an app that adds
+  its rules at every start does not pile them up.
+- **Off.** `rules.persist` (`hopi rules persist --off`, the viewer's "Keep After Restart") writes a
+  marker file, `rules-off`. Nothing more is written, and a `rules.json` already there is **left on
+  disk, unread**. Turning it on writes the current rules over it. To delete the file, clear the
+  rules while saving is on.
+- **Bad file.** One that does not parse (or is of another version) is deleted with one notice
+  line; one that cannot be read is left, with a notice. Neither reaches the app as an exception.
+- A process that never ran the start sequence (the Ktor plugin alone) saves nothing.
+
+There is still no import from a file Hopi did not write, an intent, a broadcast, a deep link, a
+launch argument or an environment variable: the only ways in are the authenticated bridge and the
+in-process API. `hopi clear` (the store) leaves rules in place; `hopi rules clear` removes them.
 
 ## Security summary
 
