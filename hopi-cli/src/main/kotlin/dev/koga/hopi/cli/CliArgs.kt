@@ -46,6 +46,8 @@ internal enum class Command(val wireName: String, val ids: Ids, val flags: Set<S
     PerfSnapshot("perf snapshot", Ids.NONE, TARGET_FLAGS + setOf("--json", "--threads", "--pss", "--since", "--events")),
     PerfTail("perf tail", Ids.NONE, TARGET_FLAGS + setOf("--json", "--since", "--samples", "--fps", "--threads", "--start", "--max", "--duration")),
     Hangs("hangs", Ids.NONE, TARGET_FLAGS + setOf("--json", "--since", "--limit", "--stack-frames")),
+    A11yAudit("a11y", Ids.NONE, TARGET_FLAGS + "--json"),
+    A11yTree("a11y tree", Ids.NONE, TARGET_FLAGS + "--json"),
     ;
 
     val takesId: Boolean get() = ids != Ids.NONE
@@ -54,7 +56,7 @@ internal enum class Command(val wireName: String, val ids: Ids, val flags: Set<S
     val isRuleCommand: Boolean get() = ordinal in MockAdd.ordinal..RulesSet.ordinal
 
     /** A perf command (docs/design/perf-monitors.md, "CLI"): sent only after `hello` was verified, like the rules. */
-    val isPerfCommand: Boolean get() = ordinal >= PerfStart.ordinal
+    val isPerfCommand: Boolean get() = ordinal in PerfStart.ordinal..Hangs.ordinal
 
     val isAdd: Boolean get() = this == MockAdd || this == FailAdd || this == DelayAdd || this == EditAdd
 }
@@ -129,7 +131,8 @@ private val DEVICE_ID = TargetIds.DEVICE
 internal fun parseInvocation(argv: kotlin.collections.List<String>): Invocation {
     // Only in a flag's place: `--label -h` is a label, not a request for help.
     if (argv.isEmpty() || argv[0] in HELP || argv[0] == "help" && argv.size == 1) return Invocation.Help
-    val twoWords = argv[0] in NOUNS
+    // `a11y` is a command on its own and the noun of `a11y tree`.
+    val twoWords = argv[0] in NOUNS || argv[0] == "a11y" && argv.getOrNull(1) == "tree"
     if (twoWords && argv.getOrNull(1) in HELP) return Invocation.Help
     val name = if (twoWords) argv[0] + " " + (argv.getOrNull(1) ?: throw usageError("${argv[0]} needs a subcommand")) else argv[0]
     val command = Command.entries.firstOrNull { it.wireName == name }
@@ -271,6 +274,11 @@ internal val USAGE_TEXT: String = """
     |  hangs         [--since SEQ] [--limit N] [--stack-frames N]   the newest hangs (5), each with its
     |                main-thread stacks cut to 20 frames (0: all)
     |
+    |Accessibility (the app needs hopi-a11y in its debug build; Android 14, API 34, or newer):
+    |  a11y          check the screen in front: missing labels, touch targets under 48 dp,
+    |                unlabeled inputs, focus order
+    |  a11y tree     that screen's accessibility tree, as a screen reader gets it
+    |
     |Options:
     |  --app <id>              applicationId (Android) or bundle id (iOS); when left out, the only
     |                          app hopi apps finds (with --platform and --device narrowing the search)
@@ -291,6 +299,6 @@ internal val USAGE_TEXT: String = """
     |  -h, --help              this help
     |
     |Exit codes: 0 ok, 1 usage, 2 not reachable (no device, app not running or suspended, bridge
-    |off), 3 not found, 4 unsupported (rules off or absent, no perf monitors in the app, or a monitor
-    |the platform lacks), 5 rejected by the app, 6 timeout (wait).
+    |off), 3 not found, 4 unsupported (rules off or absent, no perf monitors in the app, a monitor
+    |the platform lacks, no accessibility audit, or Android older than 14), 5 rejected by the app, 6 timeout (wait).
 """.trimMargin()
