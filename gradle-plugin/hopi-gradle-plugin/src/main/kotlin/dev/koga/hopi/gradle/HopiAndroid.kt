@@ -5,6 +5,7 @@ import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.instrumentation.InstrumentationScope
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.api.variant.ApplicationVariant
+import dev.koga.hopi.gradle.HopiModules.A11Y
 import dev.koga.hopi.gradle.HopiModules.API
 import dev.koga.hopi.gradle.HopiModules.CORE
 import dev.koga.hopi.gradle.HopiModules.GROUP
@@ -23,19 +24,19 @@ import org.gradle.language.base.plugins.LifecycleBasePlugin
  *
  * - the app chooses the tools by naming their runtimes, debug only, as LeakCanary's users do:
  *   `debugImplementation("io.github.felipekoga.hopi:hopi-network:<v>")` and, for the monitors,
- *   `hopi-perf`. The plugin adds no runtime: each brings core (`api`), which the generated
+ *   `hopi-perf`, and for the accessibility audit `hopi-a11y`. The plugin adds no runtime: each brings core (`api`), which the generated
  *   configuration compiles against. A build type that names none gets nothing from the plugin;
  * - each debuggable variant whose runtime configuration declares a runtime gets the `hopi { }`
  *   block generated into it as the start configuration, its tool list naming the network tool
- *   when `hopi-network` is declared and perf's when
- *   `hopi-perf` is; declared means in this module's dependencies (a runtime only another module
+ *   when `hopi-network` is declared, perf's when
+ *   `hopi-perf` is and the audit's when `hopi-a11y` is; declared means in this module's dependencies (a runtime only another module
  *   brings starts no tool and instruments nothing);
  * - with the network tool, each debuggable variant has OkHttp's `RealCall` and every
  *   `java.net.URL` connection call site of the app and all of its dependencies rewritten (AGP
  *   instrumentation, scope ALL); other variants are not instrumented at all;
  * - each variant that is not debuggable gets the release guard, `hopiReleaseGuard<Variant>`
  *   ([HopiReleaseGuard]): before the variant's build it fails when the runtime classpath holds
- *   `hopi-core`, `hopi-network`, `hopi-perf` or `hopi-start` (`implementation` where
+ *   `hopi-core`, `hopi-network`, `hopi-perf`, `hopi-a11y` or `hopi-start` (`implementation` where
  *   `debugImplementation` was meant);
  * - each debuggable build type holds every Hopi module it resolves (`hopi-api`, `hopi-ktor`, core
  *   and the runtimes) at this plugin's version: core's rules runtime and hopi-perf's runtime
@@ -96,15 +97,16 @@ internal object HopiAndroid {
             if (!real) return@onVariants
             val network = declares(project, variant, NETWORK)
             val perf = declares(project, variant, PERF)
-            if (!network && !perf) {
+            val a11y = declares(project, variant, A11Y)
+            if (!network && !perf && !a11y) {
                 project.logger.warn(
                     "io.github.felipekoga.hopi: ${project.path} variant ${variant.name} declares no Hopi runtime, so Hopi does nothing " +
-                        "there: add debugImplementation(\"$GROUP:$NETWORK:$HOPI_VERSION\") (and $PERF for the monitors)",
+                        "there: add debugImplementation(\"$GROUP:$NETWORK:$HOPI_VERSION\") (and $PERF for the monitors, $A11Y for the accessibility audit)",
                 )
                 return@onVariants
             }
             if (network) instrument(extension.network, variant)
-            generateConfig(project, extension, variant, network, perf)
+            generateConfig(project, extension, variant, network, perf, a11y)
         }
     }
 
@@ -124,7 +126,7 @@ internal object HopiAndroid {
      * The generated start configuration, every debuggable variant: its tool list names the network
      * tool when `hopi-network` is declared and perf's when `hopi-perf` is.
      */
-    private fun generateConfig(project: Project, extension: HopiExtension, variant: ApplicationVariant, networkPresent: Boolean, perfPresent: Boolean) {
+    private fun generateConfig(project: Project, extension: HopiExtension, variant: ApplicationVariant, networkPresent: Boolean, perfPresent: Boolean, a11yPresent: Boolean) {
         val network = extension.network
         val name = variant.name.replaceFirstChar(Char::uppercaseChar)
         val generate = project.tasks.register("generate${name}HopiConfig", GenerateHopiConfig::class.java) { task ->
@@ -146,6 +148,7 @@ internal object HopiAndroid {
             task.redactedQueryParameters.set(extension.redactedQueryParameters)
             task.redactionDisabled.set(extension.redactionDisabled)
             task.perfPresent.set(perfPresent)
+            task.a11yPresent.set(a11yPresent)
             task.perfAutoStart.set(extension.perf.autoStart.map(HopiPerfExtension::bits))
             task.perfHangThresholdMs.set(
                 extension.perf.hangThresholdMs.map { ms ->
@@ -216,7 +219,7 @@ internal object HopiAndroid {
      */
     private fun alignVersions(project: Project, buildType: String) {
         val configuration = "${buildType}Implementation"
-        for (module in listOf(API, KTOR, CORE, NETWORK, PERF)) {
+        for (module in listOf(API, KTOR, CORE, NETWORK, PERF, A11Y)) {
             if (HopiModules.isProject(project, module)) continue
             project.dependencies.constraints.add(configuration, "$GROUP:$module") { constraint ->
                 constraint.version { it.strictly(HOPI_VERSION) }

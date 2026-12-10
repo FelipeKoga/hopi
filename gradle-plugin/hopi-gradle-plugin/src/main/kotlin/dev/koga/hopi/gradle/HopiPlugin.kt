@@ -68,6 +68,7 @@ internal object HopiModules {
     const val KTOR = "hopi-ktor"
     const val NETWORK = "hopi-network"
     const val PERF = "hopi-perf"
+    const val A11Y = "hopi-a11y"
     const val START = "hopi-start"
 
     /** This repository's project when it exists (Gradle substitutes only included builds' projects), else the coordinates. */

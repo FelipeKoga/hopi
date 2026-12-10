@@ -20,8 +20,66 @@ nonisolated struct Hello: Decodable, Sendable {
     let perfControl: Bool?
     /// Whether `capture.set` works here: bodies kept whole while this viewer is attached.
     let fullBodies: Bool?
+    /// Whether `a11y.audit` and `a11y.tree` work here (`hopi-a11y`, Android).
+    let a11y: Bool?
     /// Android only: what the app wrote to its private storage.
     let proof: String?
+}
+
+/// One node of `a11y.tree`: [parent] is -1 for the root, [bounds] left, top, right, bottom in screen pixels.
+nonisolated struct A11yNode: Decodable, Sendable, Identifiable, Hashable {
+    let id: Int
+    let parent: Int
+    let depth: Int
+    let className: String
+    let bounds: [Int]
+    let text: String?
+    let description: String?
+    let hint: String?
+    let flags: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case id, parent, depth, bounds, text, description, hint, flags
+        case className = "class"
+    }
+
+    var simpleName: String { className.split(separator: ".").last.map(String.init) ?? className }
+
+    /// Its text, content description and hint, each when it has one.
+    var label: String? {
+        let parts = [
+            text.map { "\"\($0)\"" },
+            description.map { "description \"\($0)\"" },
+            hint.map { "hint \"\($0)\"" },
+        ].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
+    var boundsText: String { "[" + bounds.map(String.init).joined(separator: ",") + "]" }
+}
+
+/// The one line `a11y.tree` answers with.
+nonisolated struct A11yTree: Decodable, Sendable {
+    let screen: String
+    let nodes: Int
+    let truncated: Bool
+    /// Absent when every node was read.
+    let unread: Int?
+    let ms: Int64
+    let tree: [A11yNode]
+
+    /// Why this is not the whole screen; empty when it is.
+    var warnings: [String] {
+        var warnings: [String] = []
+        if truncated { warnings.append("The walk stopped at a limit, so this is not the whole screen.") }
+        if let unread, unread > 0 {
+            warnings.append("At least \(unread) more not read because the screen changed, so this is not the whole screen.")
+        }
+        return warnings
+    }
+
+    /// The ids that have children.
+    var parents: Set<Int> { Set(tree.map(\.parent)) }
 }
 
 nonisolated enum TransactionState: String, Decodable, Sendable {

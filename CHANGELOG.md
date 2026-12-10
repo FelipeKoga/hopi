@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- Accessibility audit for Android 14 (API 34) and newer, in the new `hopi-a11y` runtime (`debugImplementation`, debug builds only): missing labels, touch targets under 48 dp, unlabeled inputs and focus order, with `hopi a11y`, `hopi a11y tree`, the `a11y.audit` and `a11y.tree` bridge commands, a log line, and a Tree view in the macOS viewer (⌘4). iOS is not covered.
 - An agent skill (`skills/hopi`), installable with `npx skills add FelipeKoga/hopi`.
 - The CLI as a release download: `hopi-cli.tar.gz`, always available at `releases/latest/download/hopi-cli.tar.gz`.
 - API docs in the `-javadoc.jar` of every artifact and of the Gradle plugin: Dokka's pages for the public API, with links to the sources at the release's tag. They were empty placeholders.

@@ -1,5 +1,6 @@
 package dev.koga.hopi.cli
 
+import dev.koga.hopi.connect.A11yClient
 import dev.koga.hopi.connect.BridgeClient
 import dev.koga.hopi.connect.BridgeTimeoutException
 import dev.koga.hopi.connect.BridgeDecoder
@@ -166,6 +167,8 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
             Command.PerfSnapshot -> perfSnapshot()
             Command.PerfTail -> perfTail()
             Command.Hangs -> hangs()
+            Command.A11yAudit -> a11y(A11yClient::audit, A11yRender::audit)
+            Command.A11yTree -> a11y(A11yClient::tree, A11yRender::tree)
         }
     }
 
@@ -188,6 +191,14 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         }
         if (!opened) {
             throw notReachable("Hopi.app is not installed: download the .dmg from https://github.com/FelipeKoga/hopi/releases (or build it with scripts/mac-dmg.sh in Hopi's repository) and drag the app to Applications")
+        }
+    }
+
+    /** One `a11y.*` round trip; findings do not change the exit code. */
+    private fun a11y(request: (A11yClient) -> Reply, render: (JsonObject) -> List<String>) {
+        withBridge(request = null) { client ->
+            val reply = request(A11yClient(client))
+            if (args.json) out.line(reply.raw) else render(reply.json).forEach(out::line)
         }
     }
 

@@ -13,8 +13,8 @@ import org.gradle.api.tasks.TaskAction
  * Writes the `hopi { }` block into the app as `dev.koga.hopi.android.generated.HopiGeneratedConfig`,
  * a Java subclass of hopi-core's `HopiConfigValues` whose constructor passes the global settings,
  * then the tool list, each tool constructed with its own settings: hopi-network's `NetworkTool`
- * when the variant declares `hopi-network` and hopi-perf's `PerfEntry` when it declares
- * `hopi-perf`. The provider reads it once and hands the list to the
+ * when the variant declares `hopi-network`, hopi-perf's `PerfEntry` when it declares
+ * `hopi-perf` and hopi-a11y's `A11yEntry` when it declares `hopi-a11y`. The provider reads it once and hands the list to the
  * start sequence (docs/design/android-capture.md, "Auto-start"). Every debuggable variant gets it
  * (unless `hopi { enabled = false }`), and only they depend on hopi-core and the runtimes.
  */
@@ -49,6 +49,9 @@ public abstract class GenerateHopiConfig : DefaultTask() {
     /** `perf { remoteControl }`: false refuses the bridge's perf starts and stops. */
     @get:Input public abstract val perfRemoteControl: Property<Boolean>
 
+    /** `hopi-a11y` declared: the tool list names its tool, which has no settings. */
+    @get:Input public abstract val a11yPresent: Property<Boolean>
+
     @get:OutputDirectory
     public abstract val outputDirectory: DirectoryProperty
 
@@ -79,7 +82,7 @@ public abstract class GenerateHopiConfig : DefaultTask() {
         // The tool list (the constructor's varargs): a new tool is one more element, never a parameter.
         // Each tool is an expression and its comment; the list may be empty, and a comma follows an
         // argument only when another one does (javac refuses `, )`).
-        val tools = ArrayList<Pair<String, String>>(2)
+        val tools = ArrayList<Pair<String, String>>(3)
         if (networkPresent.get()) {
             tools += "new dev.koga.hopi.android.internal.NetworkTool(${okhttp.get()}, ${urlConnection.get()}, ${rules.get()})" to
                 "okhttp, urlConnection, rules"
@@ -87,6 +90,9 @@ public abstract class GenerateHopiConfig : DefaultTask() {
         if (perfPresent.get()) {
             tools += "new dev.koga.hopi.perf.internal.PerfEntry(${perfAutoStart.get()}, ${perfHangThresholdMs.get()}L, " +
                 "${perfHangHeartbeat.get()}, ${perfRemoteControl.get()})" to "perf { }: autoStart, hangThresholdMs, hangHeartbeat, remoteControl"
+        }
+        if (a11yPresent.get()) {
+            tools += "new dev.koga.hopi.a11y.internal.A11yEntry()" to "accessibility audit"
         }
         appendLine("            new String[] ${javaStrings(redactedQueryParameters.get())}${if (tools.isEmpty()) "" else ","} // redactQueryParameters")
         for ((index, tool) in tools.withIndex()) {

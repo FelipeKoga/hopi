@@ -73,6 +73,7 @@ each of its stages changed.)
 | `hopi-core`      | hopi-api, kotlinx-coroutines         | Models, store, redaction, cURL, JSON writer, event stream, log sink, agent bridge server; the rule engine and the rules runtime behind `HopiRules` (`ApiRules`), which the start sequence registers first; the start sequence (`HopiStart`) and, on Android, the provider that runs it; on iOS the rules' hit counter library (`hopi_hits`), which `hopi-network`'s URLSession library claims through |
 | `hopi-network`   | core; ktor-client-core and hopi-ktor `compileOnly` (Android and the JVM) | The network runtime: automatic OkHttp and `HttpURLConnection` capture on Android and URLSession capture on iOS, with their rules and the network tool of each platform, plus the Ktor plugin's recorder on Android and the JVM (`androidAndJvmMain`), which the network tool registers when the app has `hopi-ktor`. The app names it as `debugImplementation`, in an Android app module (it brings core as `api` there) or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
 | `hopi-perf`      | core                                 | The performance monitors (frames, hangs, CPU, memory; docs/design/perf-monitors.md), each off by default, and the runtime behind `hopi-api`'s `HopiPerf` (`ApiPerf`), which perf's tool registers; Android and iOS monitors, CPU and memory on the JVM. The app names it as `debugImplementation`, optionally, in an Android app module (it brings core as `api` there) or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps |
+| `hopi-a11y`      | core                                 | The accessibility audit (docs/design/accessibility-audit.md): walks the platform accessibility tree of the focused Activity when the bridge asks, API 34+. The app names it as `debugImplementation`, optionally, in an Android app module. `android` only |
 | `hopi-connect`   | core (JVM), kotlinx-serialization    | Host side of the bridge: targets (adb, simulators, iPhones over USB), `bridge.json`, bridge client, `BridgeDecoder`, `SessionExport` (HAR and NDJSON) (all `@HopiInternalApi`) |
 | `hopi-cli`       | connect, core (JVM)                  | Host CLI for developers and AI agents                      |
 | `hopi-mac`       | nothing of Hopi's (SwiftUI; an Xcode project, not a Gradle module) | The macOS viewer (`.dmg`), over the bridge protocol; unpublished, never a dependency of an app |
@@ -1698,6 +1699,15 @@ wakes once per interval at about 1 ms of CPU per tick.
   anywhere.
   The per-thread scan is counted across viewers (`watchThreads`), like the iOS cadence.
 
+## Accessibility audit (`hopi-core` controller; `hopi-a11y`)
+
+`hopi-core` holds only the seam: `A11yController` (`audit()`, `tree()`, each one JSON line, or why
+there is none) and the write-once `A11yHook` the bridge reads. `hopi-a11y`'s tool, listed by the
+generated start configuration when the variant declares it, registers the controller and follows
+which Activity is resumed. It reads nothing until asked. Checks, limits, the API 34 floor and the
+measured cost: docs/design/accessibility-audit.md. The walk, the checks and the JSON are plain
+Kotlin over a `NodeSource`, so they are tested without a device.
+
 ## cURL export
 
 `toCurl(transaction, redaction)`: `curl -X METHOD 'url'` (`curl -I 'url'` for a `HEAD` without a
@@ -1980,6 +1990,18 @@ pipelined with it); `UNSUPPORTED` when `hello` said `"rules":false`:
 {"cmd":"blob.put","blob":1,"offset":0,"data":"<base64, ≤3072 chars>"}  // → {"type":"ok","blob":1,"size":N}
 {"cmd":"tail","since":0,"rules":true}     // as `tail`, plus {"type":"rules","rev":N} whenever the rule set changes
 ```
+
+Accessibility commands (docs/design/accessibility-audit.md), accepted only after `hello`, as the
+rule commands (they run a walk on the app's main thread):
+
+```json
+{"cmd":"a11y.audit"}   // → {"type":"a11y","status":"ok","screen","nodes","truncated"[,"truncatedBy"][,"unread"],"ms","mainMs","slices","maxSliceMs","density","rtl","screenReader","findings":[{"check","severity","message","class","bounds":[l,t,r,b][,"text"][,"description"][,"hint"],"path"}]}
+{"cmd":"a11y.tree"}    // → {"type":"a11yTree",...the same header...,"tree":[{"id","parent","depth","class","bounds"[,"text"][,"description"][,"hint"],"flags":[…]}]}, nodes in pre-order, parent -1 for the root
+```
+
+Errors: `UNSUPPORTED` (no `hopi-a11y`, or below API 34), `NOT_FOUND` (no screen in front), `LIMIT`
+(the main thread never finished the walk). `hello` carries `"a11y":true|false` (absent on an older
+app, read as false).
 
 `hello` gains `"rules":true|false` (absent on an older app, which a host reads as false), and
 `"rulesPersistence":true` where `rules.persist` works; a rule line carries `"restored":true` when
@@ -2289,12 +2311,12 @@ outside the spec unless it starts with `_`. It also covers the budget and the ND
 
 ## macOS viewer (`hopi-mac`)
 
-A native SwiftUI app for macOS 26 or later that shows one app's traffic, rules and performance on
+A native SwiftUI app for macOS 26 or later that shows one app's traffic, rules, performance and accessibility tree on
 the developer's screen (`hopi-mac/README.md`). It is a host tool like the CLI and never a
 dependency of an app: it speaks the bridge protocol unchanged (see "Wire protocol"), so the app
 needs nothing new. It reaches apps on Android emulators and devices (`adb forward`, with the app's
-proof), booted iOS simulators and JVM apps (`bridge.json` plus token), in three views: Requests,
-Rules and Performance. `hopi viewer [--app X --platform p --device d]` opens it and has it attach
+proof), booted iOS simulators and JVM apps (`bridge.json` plus token), in four views: Requests,
+Rules, Performance and Tree (the platform accessibility tree, read on opening and on Refresh). `hopi viewer [--app X --platform p --device d]` opens it and has it attach
 that app as soon as a scan finds it. It is an Xcode project (`project.yml`, XcodeGen), not a
 Gradle module, and is not published to Maven Central.
 

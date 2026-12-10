@@ -29,7 +29,7 @@ class HopiPluginUnitTest {
         assertEquals(properties.getProperty("hopi.version"), HOPI_VERSION)
     }
 
-    private fun generateTask(network: Boolean, perf: Boolean): GenerateHopiConfig {
+    private fun generateTask(network: Boolean, perf: Boolean, a11y: Boolean = false): GenerateHopiConfig {
         val project = ProjectBuilder.builder().build()
         return project.tasks.register("generate", GenerateHopiConfig::class.java) { task ->
             task.networkPresent.set(network)
@@ -46,6 +46,7 @@ class HopiPluginUnitTest {
             task.redactionDisabled.set(false)
             task.rules.set(false)
             task.perfPresent.set(perf)
+            task.a11yPresent.set(a11y)
             task.perfAutoStart.set(HopiPerfExtension.bits(setOf(HopiMonitor.Hangs, HopiMonitor.Frames)))
             task.perfHangThresholdMs.set(300L)
             task.perfHangHeartbeat.set(true)
@@ -93,6 +94,17 @@ class HopiPluginUnitTest {
             "new dev.koga.hopi.perf.internal.PerfEntry(3, 300L, true, false) // perf { }: autoStart, hangThresholdMs, hangHeartbeat, remoteControl\n        );" in source,
             source,
         )
+    }
+
+    @Test
+    fun theAccessibilityToolIsListedOnlyWhenItsRuntimeIsDeclared() {
+        assertFalse("A11yEntry" in generateTask(network = true, perf = true).render())
+        val all = generateTask(network = true, perf = true, a11y = true).render()
+        assertTrue("new dev.koga.hopi.a11y.internal.A11yEntry() // accessibility audit\n        );" in all, all)
+        assertTrue("PerfEntry(3, 300L, true, false), // perf { }" in all, all)
+        val alone = generateTask(network = false, perf = false, a11y = true).render()
+        assertTrue("""new String[] { "token" }, // redactQueryParameters""" in alone, alone)
+        assertTrue("A11yEntry()" in alone, alone)
     }
 
     @Test
@@ -229,7 +241,7 @@ class HopiPluginUnitTest {
 
     @Test
     fun theReleaseGuardRefusesExactlyHopisRuntimes() {
-        for (path in listOf(":hopi-core", ":hopi-network", ":hopi-perf", ":hopi-start")) {
+        for (path in listOf(":hopi-core", ":hopi-network", ":hopi-perf", ":hopi-a11y", ":hopi-start")) {
             assertTrue(HopiRuntimeGraph.isRuntime(ProjectId(path)), path)
         }
         // A runtime of another project path, and the modules that are no runtime (the `-noop`
@@ -238,7 +250,7 @@ class HopiPluginUnitTest {
             assertFalse(HopiRuntimeGraph.isRuntime(ProjectId(path)), path)
         }
         // A KMP root and the platform modules it redirects to.
-        for (module in listOf("hopi-core", "hopi-network-android", "hopi-start-iossimulatorarm64", "hopi-perf-jvm", "hopi-network-iosarm64")) {
+        for (module in listOf("hopi-core", "hopi-network-android", "hopi-start-iossimulatorarm64", "hopi-perf-jvm", "hopi-a11y-android", "hopi-network-iosarm64")) {
             assertTrue(HopiRuntimeGraph.isRuntime(ModuleId(GROUP, module)), module)
         }
         // Exact names, not prefixes: the `-noop` modules the runtime-split plan deleted (2026-10-28
