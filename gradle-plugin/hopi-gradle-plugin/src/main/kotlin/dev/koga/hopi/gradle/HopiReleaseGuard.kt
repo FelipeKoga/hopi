@@ -64,14 +64,14 @@ public abstract class HopiReleaseGuard : DefaultTask() {
  */
 internal object HopiRuntimeGraph {
     private const val GROUP = "io.github.felipekoga.hopi"
-    private val RUNTIMES = setOf("hopi-core", "hopi-network", "hopi-perf", "hopi-start")
+    private val RUNTIMES = setOf("hopi-core", "hopi-network", "hopi-perf", "hopi-a11y", "hopi-start")
 
     /** A KMP root's coordinates redirect to its platform module's (`hopi-network-android`). */
     private val PLATFORM_SUFFIXES = listOf("-android", "-jvm", "-iosarm64", "-iossimulatorarm64")
 
     /**
      * Whether [id] is one of Hopi's runtimes: the projects `:hopi-core`, `:hopi-network`,
-     * `:hopi-perf` and `:hopi-start`, or those modules of `io.github.felipekoga.hopi`, with or without a
+     * `:hopi-perf`, `:hopi-a11y` and `:hopi-start`, or those modules of `io.github.felipekoga.hopi`, with or without a
      * platform suffix. Exact names, not prefixes: the `-noop` modules the runtime-split plan deleted
      * (2026-10-28 and 29), which Maven Local may still hold at 0.1.0, are not runtimes; neither are
      * `hopi-api` and `hopi-ktor`.

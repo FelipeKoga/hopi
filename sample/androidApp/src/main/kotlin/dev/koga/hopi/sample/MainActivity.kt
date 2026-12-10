@@ -47,6 +47,9 @@ private const val MAX_BODY_BYTES_EXTRA = "maxBodyBytes"
 private const val MAX_TOTAL_BYTES_EXTRA = "maxTotalBytes"
 private const val GIANT_EXTRA = "giant"
 
+/** `--es a11y native|compose|large` shows an accessibility test screen ([showA11yFaults]) instead of the sample. */
+private const val A11Y_EXTRA = "a11y"
+
 /** `--es capture all` runs [captureAction] at launch: the fake SDK's requests and `URL.readText()`. */
 private const val CAPTURE_EXTRA = "capture"
 
@@ -103,6 +106,10 @@ class MainActivity : ComponentActivity() {
         // readable on its light and dark backgrounds.
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        intent.getStringExtra(A11Y_EXTRA)?.let { screen ->
+            showA11yFaults(screen)
+            return
+        }
         // The plugin adds Hopi's runtimes to debuggable variants only, whatever -Phopi.enabled says:
         // the network status says whether capture runs (the provider started it before the
         // application was created), for the Diagnostics caption and the evidence lines.
