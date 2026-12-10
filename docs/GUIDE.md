@@ -22,6 +22,7 @@ troubleshooting and building from source. The design contract is
 - [macOS viewer](#macos-viewer)
 - [Rules: mock, fail, delay, edit](#rules-mock-fail-delay-edit)
 - [Performance monitors: frames, hangs, CPU, memory](#performance-monitors-frames-hangs-cpu-memory)
+- [Accessibility audit (Android)](#accessibility-audit-android)
 - [Measured performance](#measured-performance)
 - [Sample app](#sample-app)
 - [Troubleshooting](#troubleshooting)
@@ -681,8 +682,9 @@ The viewer is a native SwiftUI app for macOS 26 or later
 ([`hopi-mac/README.md`](../hopi-mac/README.md)). It reads a running app over the same bridge as
 the CLI (`agentBridge`, on by default in debug builds), so the app needs nothing new. It reaches
 apps on Android emulators and devices, booted iOS simulators and JVM processes with a bridge, and
-has three views, ⌘1 to ⌘3: Requests (the live list, filtered by search and status, the selected
-request in the inspector; right-click one to mock its response), Rules and Performance.
+has four views, ⌘1 to ⌘4: Requests (the live list, filtered by search and status, the selected
+request in the inspector; right-click one to mock its response), Rules, Performance and Tree (the
+[accessibility tree](#accessibility-audit-android) of the screen in front).
 
 Download the `.dmg` from the GitHub Releases page. It is not signed yet, so the first time,
 right-click the app and choose Open. Or build it with `scripts/mac-dmg.sh` (Xcode 26 or later, on
@@ -926,6 +928,44 @@ stacks. Monitors started there stop when the viewer leaves.
 
 The sample's perf lab injects known jank, hangs, CPU burn and allocations and checks Hopi's record
 against them; see [Sample app](#sample-app) and `benchmark/perf/`.
+
+## Accessibility audit (Android)
+
+Checks the screen in front against what a screen reader would get. Android 14 (API 34) or newer,
+debug builds only. Add the runtime beside `hopi-network` (not in 0.1.0; it comes with the next
+release, or build from source):
+
+```kotlin
+dependencies {
+    debugImplementation("io.github.felipekoga.hopi:hopi-a11y:<version>")
+}
+```
+
+Then, with the app in the foreground:
+
+```bash
+hopi a11y --app <id>            # findings on this screen; --json for one line
+hopi a11y tree --app <id>       # the platform accessibility tree
+```
+
+| Finding | Means |
+| --- | --- |
+| `missingLabel` | something clickable has no text and no content description |
+| `unlabeledInput` | a text field has no hint, description or label |
+| `touchTarget` | clickable and under 48 x 48 dp (a warning; a `TouchDelegate` counts) |
+| `focusOrder` | a screen reader reaches controls in an order that runs against the screen (a warning) |
+
+The macOS viewer shows the tree (⌘4), not the findings yet.
+
+Keep in mind:
+- A large screen is cut at 10 s or 2,000 nodes and says `truncated`. Treat that as a partial audit.
+- Dialogs and popups are not read.
+- Compose reports small clickables as 48 dp, so it rarely shows a `touchTarget` finding.
+- On Compose screens, turn TalkBack on before trusting a `focusOrder` warning.
+
+The sample app has screens with known faults:
+`adb shell am start -S -n dev.koga.hopi.sample/.MainActivity --es a11y native` (or `compose`, `large`).
+Design and measured cost: [accessibility-audit.md](design/accessibility-audit.md).
 
 ## Measured performance
 
