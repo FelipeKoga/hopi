@@ -230,6 +230,8 @@ public object RuleJson {
         spec.label?.let { w.field("label", it) }
         w.field("enabled", spec.enabled).field("priority", spec.priority).field("times", spec.times)
             .field("hits", rule.hits).field("exhausted", rule.exhausted)
+        if (rule.restored) w.field("restored", true)
+        if (!rule.saved) w.field("saved", false)
         writeMatch(w, spec.match, redactor)
         spec.delay?.let {
             w.name("delay").beginObject().field("beforeRequestMs", it.beforeRequestMs).field("beforeResponseMs", it.beforeResponseMs).endObject()
@@ -270,6 +272,50 @@ public object RuleJson {
             w.beginObject().field("source", u.source.wireName).field("reason", u.reason).field("applies", !u.excluded).endObject()
         }
         w.endArray()
+        return w.endObject().toString()
+    }
+
+    /**
+     * [spec] as [RulePersistence] saves it: the rule object [parseRule] reads, with every value as
+     * it was given (nothing redacted, so the rule works again) and no body.
+     */
+    internal fun specLine(spec: RuleSpec): String {
+        val w = JsonWriter().beginObject()
+        spec.label?.let { w.field("label", it) }
+        w.field("enabled", spec.enabled).field("priority", spec.priority).field("times", spec.times)
+        writeMatch(w, spec.match, Redactor.Disabled)
+        spec.delay?.let {
+            w.name("delay").beginObject().field("beforeRequestMs", it.beforeRequestMs).field("beforeResponseMs", it.beforeResponseMs).endObject()
+        }
+        spec.mock?.let { mock ->
+            w.name("mock").beginObject().field("status", mock.status)
+            writePairs(w, "headers", mock.headers, Redactor.Disabled)
+            w.endObject()
+        }
+        spec.fail?.let { w.field("fail", it.wireName) }
+        spec.edit?.let { edit ->
+            w.name("edit").beginObject()
+            edit.request?.let { r ->
+                w.name("request").beginObject()
+                r.method?.let { w.field("method", it) }
+                r.host?.let { w.field("host", it) }
+                r.port?.let { w.field("port", it) }
+                // The person who made the rule agreed to it then.
+                if (r.changesOrigin) w.field("allowOtherOrigin", true)
+                r.path?.let { w.field("path", it) }
+                if (r.setQuery.isNotEmpty()) writePairs(w, "setQuery", r.setQuery, Redactor.Disabled)
+                if (r.removeQuery.isNotEmpty()) writeStrings(w, "removeQuery", r.removeQuery)
+                writeHeaderEdits(w, r.setHeaders, r.addHeaders, r.removeHeaders, Redactor.Disabled)
+                w.endObject()
+            }
+            edit.response?.let { r ->
+                w.name("response").beginObject()
+                r.status?.let { w.field("status", it) }
+                writeHeaderEdits(w, r.setHeaders, r.addHeaders, r.removeHeaders, Redactor.Disabled)
+                w.endObject()
+            }
+            w.endObject()
+        }
         return w.endObject().toString()
     }
 

@@ -22,6 +22,11 @@ subprojects {
         compilerOptions.freeCompilerArgs.add("-Xklib-relative-path-base=${rootDir.absolutePath}")
     }
 
+    // A test that starts Hopi must not restore rules another run saved under ~/.hopi, nor save its own.
+    tasks.withType<Test>().configureEach {
+        systemProperty("hopi.rulesDir", "")
+    }
+
     // The pages' "Source" links, to this version's tag (docs/RELEASING.md). Here, not in
     // gradle/publishing.gradle.kts, for the same reason: a script plugin does not see Dokka's types.
     pluginManager.withPlugin("org.jetbrains.dokka") {

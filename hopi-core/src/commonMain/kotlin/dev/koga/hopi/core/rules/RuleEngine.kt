@@ -53,14 +53,14 @@ public class RuleState internal constructor(
  * tap, a test) and at most [RuleLimits.MAX_RULES] entries long: each copies the authoring book,
  * compiles and publishes with a compare-and-set loop, so readers never see a half-built set and
  * never take a lock. [CompiledRule]s are shared between successive states, so their hits survive
- * a republish. Nothing is persisted: the rules and their bodies die with the process.
+ * a republish. Bodies die with the process; [RulePersistence] keeps the rest across restarts.
  *
  * Every call is thread-safe and takes effect before it returns; listeners ([addListener]) run on
  * the mutating thread, synchronously, after the new state is published.
  */
 @HopiInternalApi
 public object RuleEngine {
-    private class Entry(val compiled: CompiledRule, val unsupported: List<Unsupported>) {
+    private class Entry(val compiled: CompiledRule, val unsupported: List<Unsupported>, val restored: Boolean = false) {
         val id: Long get() = compiled.id
         val spec: RuleSpec get() = compiled.spec
     }
@@ -97,16 +97,30 @@ public object RuleEngine {
         recorders.fetchAndAdd((1L shl 32) + if (rules) 1L else 0L)
     }
 
-    public fun add(spec: RuleSpec): RuleResult {
+    public fun add(spec: RuleSpec): RuleResult = add(spec, restored = false)
+
+    /**
+     * [add], marked as read back from the last run with [restored]. An added rule equal to a
+     * restored one takes its place, so code that adds its rules at every start holds each once.
+     */
+    internal fun add(spec: RuleSpec, restored: Boolean): RuleResult {
         RuleValidation.validate(spec)?.let { return RuleResult.Failed(it) }
         val unsupported = Capabilities.unsupported(spec)
         var created: Entry? = null
-        val error = mutate { current ->
+        val line by lazy { RuleJson.specLine(spec) }
+        val error = mutate { latest ->
+            val replaces = !restored && RulePersistence.saveable(spec)
+            val current = if (replaces && latest.entries.any { it.restored && RuleJson.specLine(it.spec) == line }) {
+                Book(latest.entries.filterNot { it.restored && RuleJson.specLine(it.spec) == line }, latest.revision, latest.state)
+            } else {
+                latest
+            }
             if (current.entries.size >= RuleLimits.MAX_RULES) return@mutate limit("rules: at most ${RuleLimits.MAX_RULES} rules")
             if (current.bodyBytes + spec.bodyBytes > RuleLimits.MAX_TOTAL_BODY_BYTES) {
                 return@mutate limit("rules: all rule bodies together at most ${RuleLimits.MAX_TOTAL_BODY_BYTES} bytes")
             }
-            val entry = created ?: Entry(CompiledRule(nextRuleId.incrementAndFetch(), spec, RuleHits()), unsupported).also { created = it }
+            val entry = created
+                ?: Entry(CompiledRule(nextRuleId.incrementAndFetch(), spec, RuleHits()), unsupported, restored).also { created = it }
             Change(current.entries + entry)
         }
         if (error != null) return RuleResult.Failed(error)
@@ -183,6 +197,8 @@ public object RuleEngine {
 
     /** Tests: drops every rule and recorder registration. Rule ids keep counting. */
     public fun resetForTests() {
+        // First, so that clearing the rules does not delete a test's saved file.
+        RulePersistence.detach()
         clear()
         recorders.store(0)
     }
@@ -221,6 +237,8 @@ public object RuleEngine {
             published.store(current.state)
         } while (book.load() !== current)
         _revision.value = current.revision
+        // Called by name, not as a listener: a start with nothing saved never loads this object.
+        RulePersistence.changed()
         for (listener in listeners.load()) listener(current.state)
     }
 
@@ -237,7 +255,15 @@ public object RuleEngine {
     }
 
     private fun info(entry: Entry): RuleInfo =
-        RuleInfo(entry.id, entry.spec, entry.compiled.hits.value, entry.compiled.exhausted, entry.unsupported)
+        RuleInfo(
+            entry.id,
+            entry.spec,
+            entry.compiled.hits.value,
+            entry.compiled.exhausted,
+            entry.unsupported,
+            restored = entry.restored,
+            saved = !RulePersistence.enabled || RulePersistence.saveable(entry.spec),
+        )
 
     private inline fun updateListeners(change: (List<(RuleState) -> Unit>) -> List<(RuleState) -> Unit>) {
         while (true) {
