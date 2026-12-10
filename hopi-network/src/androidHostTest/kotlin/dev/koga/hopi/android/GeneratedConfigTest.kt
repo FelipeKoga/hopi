@@ -1,9 +1,14 @@
 package dev.koga.hopi.android
 
+import android.app.Application
 import android.content.pm.ApplicationInfo
 import dev.koga.hopi.android.internal.GeneratedConfig
 import dev.koga.hopi.android.internal.HopiInitProvider
+import dev.koga.hopi.core.rules.RuleEngine
+import dev.koga.hopi.core.rules.RulePersistence
 import dev.koga.hopi.core.start.HopiStart
+import java.io.File
+import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -101,6 +106,25 @@ class GeneratedConfigTest {
             synchronized(this) {
                 return findLoadedClass(name) ?: defineClass(name, NO_TOOL_CONFIG, 0, NO_TOOL_CONFIG.size).also { if (resolve) resolveClass(it) }
             }
+        }
+    }
+
+    /** The app's private no-backup directory, all rule persistence asks of an `Application`. */
+    private class FakeApplication(private val dir: File) : Application() {
+        override fun getNoBackupFilesDir(): File = dir
+    }
+
+    @Test
+    fun theProviderStartSavesRulesInTheAppsPrivateStorage() {
+        RuleEngine.resetForTests()
+        val dir = Files.createTempDirectory("hopi-provider").toFile()
+        try {
+            assertNotNull(HopiInitProvider.start(javaClass.classLoader, FakeApplication(dir), lines::add))
+            assertTrue(RulePersistence.available, "the provider's start must attach the rule storage")
+            assertTrue(RulePersistence.enabled)
+        } finally {
+            RuleEngine.resetForTests()
+            dir.deleteRecursively()
         }
     }
 

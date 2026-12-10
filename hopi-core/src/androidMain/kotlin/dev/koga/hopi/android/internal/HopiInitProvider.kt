@@ -83,7 +83,7 @@ public class HopiInitProvider : ContentProvider() {
             }
             val configured = SystemClock.elapsedRealtimeNanos()
             application?.let(CurrentActivityCallbacks::register)
-            val started = HopiStart.start(values.config, values.tools, application, emit) ?: return null
+            val started = HopiStart.start(values.config, values.tools, application, emit, persistRules = true) ?: return null
             val end = SystemClock.elapsedRealtimeNanos()
             if (values.config.summaryLog) write(emit, noticeLine(startedLine(started, end - begin, configured - begin)))
             return started

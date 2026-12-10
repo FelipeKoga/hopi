@@ -53,7 +53,7 @@ class HopiStartTest {
     }
 
     private fun start(config: StartConfig, vararg tools: HopiTool, platform: Any? = null): List<ToolStart>? =
-        HopiStart.start(config, tools.toList(), platform, lines::add)
+        HopiStart.start(config, tools.toList(), platform, lines::add, persistRules = false)
 
     private fun notice(text: String) = """{"hopi":1,"notice":"$text"}"""
 

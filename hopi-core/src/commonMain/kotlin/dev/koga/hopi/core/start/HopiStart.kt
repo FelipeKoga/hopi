@@ -79,14 +79,15 @@ public object HopiStart {
     /**
      * [start], each notice line going to [emit] (tests read them), or to the platform log when it
      * is null: no function value on Android's main thread, whose class and Kotlin's
-     * function-reference classes would load there.
+     * function-reference classes would load there. [persistRules] has no default, so that every
+     * caller says whether saved rules come back.
      */
     internal fun start(
         config: StartConfig,
         tools: List<HopiTool>,
         platform: Any?,
         emit: ((String) -> Unit)?,
-        persistRules: Boolean = false,
+        persistRules: Boolean,
     ): List<ToolStart>? {
         if (!config.enabled) return null
         // The rules runtime first: before the caps check, so HopiRules works whatever they are (as
