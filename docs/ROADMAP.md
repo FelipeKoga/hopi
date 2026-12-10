@@ -86,8 +86,8 @@ owner's decision, 2026-12-10). Design in `docs/design/analytics-debugger.md`.
   analytics wrapper (API in `hopi-api`, runtime `hopi-analytics`), and, for providers whose uploads
   can be read, decoding what network capture records. No swizzling, no interception of vendor SDK
   internals.
-- **Output.** The macOS viewer, an NDJSON log line (parameter values off by default) and
-  `hopi events --json`.
+- **Output.** The macOS viewer, an NDJSON log line and `hopi events --json`, all with parameter
+  values, which can contain personal data.
 
 ### State tracker (UiState, actions, events)
 Explore. A Redux-DevTools-style timeline for MVI/MVVM screens: every action (user intent) a

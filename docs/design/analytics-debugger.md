@@ -153,17 +153,20 @@ complete. Exit 4 when the app has no analytics runtime.
 ### Log line
 
 ```json
-{"hopi":1,"analytics":"event","seq":7,"source":"track","provider":"firebase","name":"checkout_started","params":["currency","value"],"extras":["screen"]}
+{"hopi":1,"analytics":"event","seq":7,"source":"track","provider":"firebase","name":"checkout_started","params":{"currency":"EUR","value":12.5},"extras":{"screen":"Checkout"}}
 ```
 
-- **Parameter values are off on log lines by default.** The line carries the provider, the name and
-  the parameter and extra keys. Analytics values often hold personal data, and device logs are
-  easier to read than the bridge. `logValues = true` adds them, redacted, within the line budget
-  (3,999 bytes Android and JVM, 1,000 iOS), marked `"cut":true` when cut.
+- **The line carries the parameter and extra values** (the owner's decision), so an event can be
+  read from the log alone. A decoded event's line carries its properties, not the whole payload.
+- Within the line budget (3,999 bytes Android and JVM, 1,000 iOS): what does not fit is cut and the
+  line marked `"cut":true`. The full event is on the bridge.
 - No `"id"`, so agents that read HTTP lines skip it. Android tag `HopiAnalytics`, iOS category
   `analytics` of `dev.koga.hopi`, JVM stderr. `summaryLog = false` removes the lines.
 
 ## Privacy
+
+**Parameter values are shown on every surface: log lines, bridge, CLI and viewer. They can contain
+personal data, and device logs can be read by anyone with access to the device's debug tools.**
 
 - Values under a key matching `Redactor.DEFAULT_BODY_FIELDS` (ignoring case, `_` and `-`), or a
   list in the analytics configuration, are redacted at any depth, in params, extras and decoded
@@ -171,7 +174,8 @@ complete. Exit 4 when the app has no analytics runtime.
 - Decoded bodies need this step of their own: the capture cannot redact inside compressed or
   base64 bytes.
 - `unsafeDisableRedaction()` applies here too.
-- Redaction is by key. A secret under an innocent key, or inside an event name, is not caught.
+- Redaction is by key and covers credentials, not personal data in general. A secret under an
+  innocent key, or inside an event name, is not caught.
 - Memory only, nothing written to disk, nothing sent off the device but over the bridge.
 
 ## Modules and wiring
@@ -251,7 +255,6 @@ emulator and the iOS simulator; results go in an "As built" section.
 2. **"Without leaving the app":** this design reads that as without the provider's console, with
    the macOS viewer as the screen. An on-device view would reverse Hopi's removal of in-app UI.
    Recommendation: keep the viewer.
-3. **Values on log lines:** off by default as above. Say if agents should read values from logs.
 
 ## Unverified risks
 
