@@ -47,7 +47,7 @@ The tools so far:
   plugin. List, detail, cURL, HAR export.
 - **Rules**: change what a request does while you debug: a made-up response (**mock**), a failure
   the platform's own way (**fail**), a **delay**, or a rewritten request or response (**edit**).
-  They live in the app's memory for the session only, apply on every source to the extent each can
+  They are kept across restarts (without bodies), apply on every source to the extent each can
   without weakening the app's TLS or pinning, and mark every record they touch (see
   [Rules](#rules-mock-fail-delay-edit)).
 - **Performance**: frames, hangs (with the main thread's stack), CPU and memory, each monitor
