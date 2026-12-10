@@ -244,6 +244,16 @@ enum CaptureVerification {
         guard let host = URL(string: https)?.host else { return false }
         let match = "GET https://\(host)/**"
         let plain = await pinned.run(pinned.session.dataTask(with: URLRequest(url: URL(string: https)!)))
+        // No connection, so TLS was never reached and the pin was not tried: neither ok nor not,
+        // and not counted as a failure.
+        let noConnection = [
+            NSURLErrorTimedOut, NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost,
+            NSURLErrorDNSLookupFailed, NSURLErrorNotConnectedToInternet,
+        ]
+        if let error = plain.error as NSError?, noConnection.contains(error.code) {
+            log(["rules": "pinned", "skipped": "\(error.domain) \(error.code): \(error.localizedDescription)"])
+            return true
+        }
         let editId = HopiRules.shared.edit(match: match) { edit in
             edit.request { $0.setHeader(name: "X-Hopi-Rule", value: "edited") }
         }

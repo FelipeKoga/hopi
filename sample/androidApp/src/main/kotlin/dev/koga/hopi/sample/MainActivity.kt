@@ -216,6 +216,12 @@ private fun rulesVerifyAction(https: String) = PlatformAction("Rules self-test")
     val match = "GET https://$host/**"
     val pinned = withContext(Dispatchers.IO) {
         val plain = FakeSdk.pinned(https)
+        // No connection, so TLS was never reached and the pin was not tried: neither ok nor not.
+        val noConnection = listOf("ConnectException", "UnknownHostException", "NoRouteToHostException", "SocketTimeoutException")
+        if (noConnection.any { plain.error.orEmpty().startsWith(it) }) {
+            return@withContext "{\"rules\":\"pinned\",\"skipped\":\"${plain.error.orEmpty().replace('"', '\'')}\"}"
+                .also { Log.i("HopiSample", it) }
+        }
         val editId = HopiRules.edit(match) {
             request { setHeader("X-Hopi-Rule", "edited") }
             sources(HopiSource.OkHttp)
