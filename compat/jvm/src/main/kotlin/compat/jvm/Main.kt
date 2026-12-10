@@ -18,7 +18,9 @@ import dev.koga.hopi.start.Hopi as HopiStart
  * the start leaves Hopi's threads running.
  */
 fun main() {
-    HopiStart.start { }
+    // No saved rules: the floor's run and this one share a main class and a working directory, so one
+    // would restore the other's rule.
+    HopiStart.start { persistRules = false }
     check(HopiRules.list().isEmpty()) { "rules before any was added: ${HopiRules.list()}" }
     // Without a runtime, mock returns -1.
     val rule = HopiRules.mock("GET /floor") { status = 418 }

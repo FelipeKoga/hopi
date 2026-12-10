@@ -40,8 +40,8 @@ Goals:
   engine or runtime, and the release checks prove it; `HopiRules`' builders still run the block
   and copy what they are given (see "In-process API").
 - **Offline.** Nothing is sent anywhere and no new transport is opened. Rules are kept across
-  restarts in the app's private storage, on by default; bodies and blobs stay in memory only (see
-  "Persistence").
+  restarts, bodies included, in the app's private storage, on by default (see "Persistence"); blobs
+  stay in memory only.
 - **Never weaken the app's security.** No action bypasses certificate pinning, custom TLS, a
   `HostnameVerifier`, an `SSLSocketFactory`, a proxy, or a URLSession authentication-challenge
   delegate. Where an action cannot be given on a source without that, it is unsupported on that
