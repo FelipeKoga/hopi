@@ -94,6 +94,8 @@ internal object Render {
         rule.times?.let { append("  times ").append(it) }
         if (!rule.enabled) append("  (disabled)")
         if (rule.exhausted) append("  (exhausted)")
+        if (rule.restored) append("  (restored)")
+        if (!rule.saved) append("  (not saved)")
         rule.label?.let { append("  \"").append(visible(it)).append('"') }
     }
 
@@ -107,7 +109,8 @@ internal object Render {
                 rule.priority.toString(),
                 rule.times?.let { "${rule.hits}/$it" } ?: rule.hits.toString(),
                 visible(rule.match),
-                visible(rule.action) + (rule.label?.let { "  \"${visible(it)}\"" } ?: ""),
+                visible(rule.action) + (rule.label?.let { "  \"${visible(it)}\"" } ?: "") +
+                    (if (rule.restored) "  (restored)" else "") + (if (rule.saved) "" else "  (not saved)"),
             )
         }
         val all = listOf(header) + rows

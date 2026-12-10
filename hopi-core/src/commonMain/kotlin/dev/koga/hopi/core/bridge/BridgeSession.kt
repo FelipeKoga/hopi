@@ -28,6 +28,7 @@ import dev.koga.hopi.core.rules.RuleJson
 import dev.koga.hopi.core.rules.RuleJsonContext
 import dev.koga.hopi.core.rules.RuleLimits
 import dev.koga.hopi.core.rules.RuleParse
+import dev.koga.hopi.core.rules.RulePersistence
 import dev.koga.hopi.core.rules.RuleResult
 import dev.koga.hopi.core.store.HopiStore
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -326,9 +327,18 @@ public class BridgeSession(
                 reply(if (RuleEngine.remove(command.id)) OK_LINE else error(BridgeError.NOT_FOUND, "no rule ${command.id}"))
             BridgeCommand.RulesClear ->
                 reply(JsonWriter().beginObject().field("type", "ok").field("removed", RuleEngine.clear()).endObject().toString())
+            is BridgeCommand.RulesPersist -> reply(persist(command.enabled))
             is BridgeCommand.BlobPut -> reply(putBlob(command))
             else -> reply(error(BridgeError.BAD_REQUEST, "unknown cmd"))
         }
+    }
+
+    private fun persist(enabled: Boolean?): String {
+        if (!RulePersistence.available) return error(BridgeError.UNSUPPORTED, "this app does not save rules (it did not start with Hopi.start or the plugin)")
+        if (enabled != null && !RulePersistence.setEnabled(enabled)) {
+            return error(BridgeError.UNSUPPORTED, "the app could not change whether rules are saved (see its log)")
+        }
+        return JsonWriter().beginObject().field("type", "rules.persist").field("enabled", RulePersistence.enabled).endObject().toString()
     }
 
     /** The perf commands but `perf.tail`, after `hello`. Reader thread only. */
@@ -818,6 +828,8 @@ public class BridgeSession(
         .field("dropped", store.droppedTerminalWrites.value)
         // Whether the rule commands work here; absent on an older app, which a host reads as false.
         .field("rules", RuleEngine.rulesAvailable)
+        // Whether `rules.persist` works here: the app saves rules across restarts.
+        .field("rulesPersistence", RulePersistence.available)
         // Whether `capture.set` works here (full bodies); absent on an older app.
         .field("fullBodies", true)
         // Whether the perf commands work here, and may start and stop monitors (docs/design/perf-monitors.md).

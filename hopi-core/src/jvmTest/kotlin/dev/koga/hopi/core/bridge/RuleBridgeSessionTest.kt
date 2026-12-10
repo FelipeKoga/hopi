@@ -78,6 +78,14 @@ class RuleBridgeSessionTest {
     }
 
     @Test
+    fun rulesPersistNeedsAnAppThatSavesRules() {
+        val client = serve()
+        assertEquals(false, fields(client.request(HELLO))["rulesPersistence"])
+        assertError(BridgeError.UNSUPPORTED, client.request("{\"cmd\":\"rules.persist\"}"), "does not save rules")
+        assertError(BridgeError.BAD_REQUEST, client.request("{\"cmd\":\"rules.persist\",\"enabled\":1}"), "enabled")
+    }
+
+    @Test
     fun writeCommandsNeedHelloFirstOnTheSameConnection() {
         val client = serve()
         for (line in listOf(addLine("{\"fail\":\"reset\"}"), "{\"cmd\":\"rules.list\"}", "{\"cmd\":\"rules.clear\"}", "{\"cmd\":\"clear\"}", "{\"cmd\":\"blob.put\",\"blob\":1,\"offset\":0,\"data\":\"\"}")) {
