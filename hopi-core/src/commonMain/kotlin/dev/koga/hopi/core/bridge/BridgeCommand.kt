@@ -65,6 +65,18 @@ public sealed interface BridgeCommand {
         override val isWrite: Boolean get() = true
     }
 
+    /**
+     * The accessibility commands (docs/design/accessibility-audit.md): they read what is on screen,
+     * so they are accepted only after `hello`.
+     */
+    public sealed interface A11y : BridgeCommand {
+        override val isWrite: Boolean get() = true
+    }
+
+    public data object A11yAudit : A11y
+
+    public data object A11yTree : A11y
+
     /** One slice of a blob: [data] is base64 of at most [MAX_BLOB_CHUNK_CHARS] chars, [offset] the bytes received so far. */
     public data class BlobPut(public val blob: Long, public val offset: Long, public val data: String) : BridgeCommand {
         override val isWrite: Boolean get() = true
@@ -169,6 +181,8 @@ public sealed interface BridgeCommand {
                     if (data.length > MAX_BLOB_CHUNK_CHARS) return BridgeParseResult.Invalid("\"data\" longer than $MAX_BLOB_CHUNK_CHARS chars")
                     BlobPut(blob, offset, data)
                 }
+                "a11y.audit" -> A11yAudit
+                "a11y.tree" -> A11yTree
                 "perf.start" -> PerfStart(
                     monitors(fields, "monitors") ?: return invalid("monitors"),
                     hangMs = (optionalLong(fields, "hangMs") ?: return invalid("hangMs")).takeIf { it != NOT_GIVEN },

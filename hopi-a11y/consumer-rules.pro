@@ -1,0 +1,1 @@
+-keep class dev.koga.hopi.a11y.internal.A11yEntry { <init>(...); *; }

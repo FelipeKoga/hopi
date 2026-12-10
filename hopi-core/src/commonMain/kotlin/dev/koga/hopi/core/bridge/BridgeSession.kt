@@ -1,6 +1,8 @@
 package dev.koga.hopi.core.bridge
 
 import dev.koga.hopi.api.HopiInternalApi
+import dev.koga.hopi.core.a11y.A11yHook
+import dev.koga.hopi.core.a11y.A11yReply
 import dev.koga.hopi.core.capture.FullBodies
 import dev.koga.hopi.core.concurrent.WakeSignal
 import dev.koga.hopi.core.json.JsonWriter
@@ -236,6 +238,7 @@ public class BridgeSession(
                         }
                     }
                     command is BridgeCommand.Perf -> servePerf(command)
+                    command is BridgeCommand.A11y -> serveA11y(command)
                     command is BridgeCommand.CaptureSet -> {
                         if (command.fullBodies) {
                             if (fullBodiesRelease == null) fullBodiesRelease = FullBodies.acquire(store)
@@ -342,6 +345,23 @@ public class BridgeSession(
     }
 
     /** The perf commands but `perf.tail`, after `hello`. Reader thread only. */
+    /** Blocks this connection's reader while the walk runs (at most about 15 s). */
+    private suspend fun serveA11y(command: BridgeCommand.A11y) {
+        val controller = A11yHook.controller ?: return reply(error(BridgeError.UNSUPPORTED, NO_A11Y))
+        val result = when (command) {
+            BridgeCommand.A11yAudit -> controller.audit()
+            BridgeCommand.A11yTree -> controller.tree()
+        }
+        reply(
+            when (result) {
+                is A11yReply.Line -> result.json
+                is A11yReply.Unsupported -> error(BridgeError.UNSUPPORTED, result.message)
+                is A11yReply.NoScreen -> error(BridgeError.NOT_FOUND, result.message)
+                is A11yReply.Busy -> error(BridgeError.LIMIT, result.message)
+            },
+        )
+    }
+
     private suspend fun servePerf(command: BridgeCommand.Perf) {
         val controller = PerfHook.controller ?: return reply(error(BridgeError.UNSUPPORTED, NO_PERF))
         when (command) {
@@ -838,6 +858,8 @@ public class BridgeSession(
             writer.field("perf", perf != null)
             writer.field("perfControl", perf?.remoteControl == true)
         }
+        // Whether the accessibility commands exist here (hopi-a11y); an old device still answers them UNSUPPORTED.
+        .field("a11y", A11yHook.controller != null)
         .also { writer -> info.proof?.let { writer.field("proof", it) } }
         .endObject()
         .toString()
@@ -874,6 +896,7 @@ public class BridgeSession(
         public const val PROTOCOL_VERSION: Int = 1
 
         private val nextPerfSession = AtomicLong(0)
+        private const val NO_A11Y = "the accessibility audit is absent from this app (no hopi-a11y in this build; it is Android only)"
         private const val NO_PERF = "perf monitors are absent from this app (no hopi-perf in this build, or perf left out of Hopi's start)"
         private const val NO_REMOTE_CONTROL =
             "perf monitors are not remotely controllable in this app: remote control is off in its Hopi configuration " +
