@@ -11,6 +11,8 @@ struct RulesView: View {
     @State private var selection: Rule.ID?
     @State private var form: RuleDraft?
     @State private var problem: String?
+    /// Whether the app saves its rules across restarts; nil until it said, or when it cannot.
+    @State private var persists: Bool?
 
     var body: some View {
         Group {
@@ -45,6 +47,19 @@ struct RulesView: View {
                     .fixedSize()
             }
             .sharedBackgroundVisibility(.hidden)
+            if let persists {
+                ToolbarItem {
+                    Toggle("Keep After Restart", isOn: Binding(
+                        get: { persists },
+                        set: { on in
+                            run { self.persists = try await session.rulesPersist(on) }
+                        }
+                    ))
+                    .toggleStyle(.checkbox)
+                    .accessibilityIdentifier("keep-rules")
+                    .help("The app saves its rules, without bodies, in its private storage. Off stops saving; a saved file stays and is not read.")
+                }
+            }
             ToolbarItem {
                 Menu {
                     ForEach(RuleDraft.Kind.allCases) { kind in
@@ -95,6 +110,20 @@ struct RulesView: View {
             TableColumn("Action") { rule in
                 HStack(spacing: 6) {
                     RuleTag(text: rule.action)
+                    if rule.restored == true {
+                        Text("restored")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                            .help("Saved by the app's last run; unchanged since")
+                    }
+                    if rule.saved == false {
+                        Text("not saved")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                            .help("A rule with a body is gone when the app restarts")
+                    }
                     if let warning = warning(rule) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
@@ -171,6 +200,7 @@ struct RulesView: View {
     private func load() async {
         do {
             rules = try await session.rules()
+            persists = session.hello?.rulesPersistence == true ? try await session.rulesPersist() : nil
         } catch {
             problem = error.localizedDescription
         }
