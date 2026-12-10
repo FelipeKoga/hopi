@@ -21,7 +21,7 @@ final class Viewer {
     }
 
     enum Mode: String, CaseIterable, Identifiable {
-        case requests = "Requests", rules = "Rules", performance = "Performance"
+        case requests = "Requests", rules = "Rules", performance = "Performance", tree = "Tree"
         var id: String { rawValue }
 
         var symbol: String {
@@ -29,6 +29,7 @@ final class Viewer {
             case .requests: "list.bullet"
             case .rules: "slider.horizontal.3"
             case .performance: "gauge.with.dots.needle.33percent"
+            case .tree: "accessibility"
             }
         }
     }
@@ -38,6 +39,8 @@ final class Viewer {
     }
     /// Open while the performance view shows; its tail holds what this viewer started.
     private(set) var perf: PerfSession?
+    /// Open while the tree view shows; the screen is read when it opens and on Refresh.
+    private(set) var tree: TreeSession?
     /// A mock to make from a request: set by "Mock This Response", read by the rules view.
     var draftMock: Summary?
     /// "Only differences" in the comparison: kept while the viewer is open, whatever pair is shown.
@@ -125,6 +128,8 @@ final class Viewer {
         session = nil
         perf?.stop()
         perf = nil
+        tree?.stop()
+        tree = nil
         selectedTransactions = []
         guard let target = targets.first(where: { $0.id == selectedTarget }) else { return }
         let session = Session(target: target)
@@ -133,8 +138,21 @@ final class Viewer {
         followMode()
     }
 
+    private func followTree() {
+        guard mode == .tree, let session else {
+            tree?.stop()
+            tree = nil
+            return
+        }
+        guard tree == nil else { return }
+        let tree = TreeSession(target: session.target)
+        self.tree = tree
+        tree.read()
+    }
+
     /// Opens the perf tail when the performance view shows, and closes it otherwise.
     private func followMode() {
+        followTree()
         guard mode == .performance, let session else {
             perf?.stop()
             perf = nil
