@@ -77,6 +77,13 @@ public object HopiStart {
         start(config, tools, platform, null, persistRules = true)
 
     /**
+     * [start] that neither restores nor saves rules: for tests that start in a real process (the
+     * iOS test binaries), which would otherwise share one saved file.
+     */
+    public fun startWithoutSavedRules(config: StartConfig, tools: List<HopiTool>): List<ToolStart>? =
+        start(config, tools, null, null, persistRules = false)
+
+    /**
      * [start], each notice line going to [emit] (tests read them), or to the platform log when it
      * is null: no function value on Android's main thread, whose class and Kotlin's
      * function-reference classes would load there. [persistRules] has no default, so that every
