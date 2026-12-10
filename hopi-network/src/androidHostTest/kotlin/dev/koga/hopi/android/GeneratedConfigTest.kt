@@ -60,6 +60,7 @@ class GeneratedConfigTest {
         assertEquals(1024L, config.maxBodyBytes)
         assertEquals(true, config.summaryLog)
         assertEquals(false, config.agentBridge)
+        assertEquals(true, config.persistRules)
         assertEquals(false, config.redactionDisabled)
         assertEquals(listOf("X-Api-Key"), config.redactedHeaders)
         assertEquals(listOf("token"), config.redactedQueryParameters)
@@ -170,6 +171,7 @@ class GeneratedConfigTest {
                 visitLdcInsn(256L * 1024)
                 visitInsn(Opcodes.ICONST_1) // summaryLog
                 visitInsn(Opcodes.ICONST_0) // agentBridge
+                visitInsn(Opcodes.ICONST_1) // persistRules
                 visitInsn(Opcodes.ICONST_0) // redactionDisabled
                 for (type in listOf("java/lang/String", "java/lang/String", "dev/koga/hopi/core/start/HopiTool")) {
                     visitInsn(Opcodes.ICONST_0)
@@ -177,7 +179,7 @@ class GeneratedConfigTest {
                 }
                 visitMethodInsn(
                     Opcodes.INVOKESPECIAL, base, "<init>",
-                    "(IJJZZZ[Ljava/lang/String;[Ljava/lang/String;[Ldev/koga/hopi/core/start/HopiTool;)V", false,
+                    "(IJJZZZZ[Ljava/lang/String;[Ljava/lang/String;[Ldev/koga/hopi/core/start/HopiTool;)V", false,
                 )
                 visitInsn(Opcodes.RETURN)
                 visitMaxs(0, 0)

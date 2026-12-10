@@ -75,7 +75,7 @@ public class RuleClient(private val client: BridgeClient) {
      */
     public fun persist(enabled: Boolean? = null): Reply {
         if (client.hello.json.bool("rulesPersistence") != true) {
-            throw CliException(ExitCode.UNSUPPORTED, "this app does not save rules (older Hopi, or not started with Hopi.start or the plugin)")
+            throw CliException(ExitCode.UNSUPPORTED, "this app does not save rules (persistRules is off, an older Hopi, or not started with Hopi.start or the plugin)")
         }
         val w = BridgeClient.request("rules.persist")
         enabled?.let { w.field("enabled", it) }
@@ -177,8 +177,6 @@ public class RemoteRule(
     public val unsupported: List<RemoteUnsupported>,
     /** Read back from the app's last run, and not changed since. */
     public val restored: Boolean = false,
-    /** False when the app saves rules and this one will not survive a restart: it carries a body. */
-    public val saved: Boolean = true,
 ) {
     /**
      * True when every source the match names excludes the rule ([RemoteUnsupported.applies] false):
@@ -211,7 +209,6 @@ public class RemoteRule(
                     RemoteUnsupported(entry.str("source") ?: "?", entry.str("reason").orEmpty(), applies = entry.bool("applies") != false)
                 },
                 restored = json.bool("restored") == true,
-                saved = json.bool("saved") != false,
             )
         }
 

@@ -15,6 +15,7 @@ public final class dev/koga/hopi/start/HopiStartConfig {
 	public final fun getNetwork ()Z
 	public final fun getPerf ()Z
 	public final fun getPerfRemoteControl ()Z
+	public final fun getPersistRules ()Z
 	public final fun getRules ()Z
 	public final fun getSummaryLog ()Z
 	public final fun redactHeaders ([Ljava/lang/String;)V
@@ -27,6 +28,7 @@ public final class dev/koga/hopi/start/HopiStartConfig {
 	public final fun setNetwork (Z)V
 	public final fun setPerf (Z)V
 	public final fun setPerfRemoteControl (Z)V
+	public final fun setPersistRules (Z)V
 	public final fun setRules (Z)V
 	public final fun setSummaryLog (Z)V
 	public final fun unsafeDisableRedaction ()V

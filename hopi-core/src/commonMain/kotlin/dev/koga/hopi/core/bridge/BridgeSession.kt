@@ -334,7 +334,7 @@ public class BridgeSession(
     }
 
     private fun persist(enabled: Boolean?): String {
-        if (!RulePersistence.available) return error(BridgeError.UNSUPPORTED, "this app does not save rules (it did not start with Hopi.start or the plugin)")
+        if (!RulePersistence.available) return error(BridgeError.UNSUPPORTED, "this app does not save rules (persistRules is off, or it did not start with Hopi.start or the plugin)")
         if (enabled != null && !RulePersistence.setEnabled(enabled)) {
             return error(BridgeError.UNSUPPORTED, "the app could not change whether rules are saved (see its log)")
         }

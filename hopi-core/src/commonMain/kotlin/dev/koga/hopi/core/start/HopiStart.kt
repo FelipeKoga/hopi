@@ -35,6 +35,11 @@ public data class StartConfig(
     val summaryLog: Boolean = true,
     /** Starts the device-local agent bridge at start, before any request. */
     val agentBridge: Boolean = true,
+    /**
+     * Keeps the rules, bodies included, across restarts ([RulePersistence]). False neither reads,
+     * writes nor deletes a rules file: for test runs, which must not meet each other's rules.
+     */
+    val persistRules: Boolean = true,
 )
 
 /** A tool [HopiStart.start] started: its name, the note it returned, and its start's duration on the caller's thread. */
@@ -68,33 +73,25 @@ public object HopiStart {
      * without using up the first call (iOS's rule: a Swift caller cannot catch). A later call starts
      * nothing, and writes one notice line (with its `summaryLog`) when its configuration differs
      * from the first one. The first valid call presets the default store's caps without creating
-     * the store, restores the rules the last run saved ([RulePersistence]), starts the installation on a background thread with `agentBridge`, then starts each
+     * the store, restores the rules the last run saved ([RulePersistence], unless
+     * [StartConfig.persistRules] is false), starts the installation on a background thread with `agentBridge`, then starts each
      * tool in list order on this thread, timed. A tool that throws writes one notice line and the
      * next one still starts: nothing throws to the caller. [platform] reaches every tool: the
      * Android `Application`, null on the JVM and iOS.
      */
     public fun start(config: StartConfig, tools: List<HopiTool>, platform: Any? = null): List<ToolStart>? =
-        start(config, tools, platform, null, persistRules = true)
-
-    /**
-     * [start] that neither restores nor saves rules: for tests that start in a real process (the
-     * iOS test binaries), which would otherwise share one saved file.
-     */
-    public fun startWithoutSavedRules(config: StartConfig, tools: List<HopiTool>): List<ToolStart>? =
-        start(config, tools, null, null, persistRules = false)
+        start(config, tools, platform, null)
 
     /**
      * [start], each notice line going to [emit] (tests read them), or to the platform log when it
      * is null: no function value on Android's main thread, whose class and Kotlin's
-     * function-reference classes would load there. [persistRules] has no default, so that every
-     * caller says whether saved rules come back.
+     * function-reference classes would load there.
      */
     internal fun start(
         config: StartConfig,
         tools: List<HopiTool>,
         platform: Any?,
         emit: ((String) -> Unit)?,
-        persistRules: Boolean,
     ): List<ToolStart>? {
         if (!config.enabled) return null
         // The rules runtime first: before the caps check, so HopiRules works whatever they are (as
@@ -116,7 +113,7 @@ public object HopiStart {
         // unloaded on Android's main thread.
         DefaultStoreCaps.preset(config.maxEntries, config.maxTotalBytes)
         // The saved rules back before any tool starts, so the first request meets them.
-        if (persistRules) restoreRules(platform, emit)
+        if (config.persistRules) restoreRules(platform, emit)
         if (config.agentBridge) installNow(config, emit)
         val context = HopiToolContext(config, platform)
         // A plain loop and the JDK's list on Android's main thread: Kotlin's collection extensions

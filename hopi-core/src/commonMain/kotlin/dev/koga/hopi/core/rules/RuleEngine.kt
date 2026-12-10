@@ -53,7 +53,7 @@ public class RuleState internal constructor(
  * tap, a test) and at most [RuleLimits.MAX_RULES] entries long: each copies the authoring book,
  * compiles and publishes with a compare-and-set loop, so readers never see a half-built set and
  * never take a lock. [CompiledRule]s are shared between successive states, so their hits survive
- * a republish. Bodies die with the process; [RulePersistence] keeps the rest across restarts.
+ * a republish. [RulePersistence] keeps rules, bodies included, across restarts.
  *
  * Every call is thread-safe and takes effect before it returns; listeners ([addListener]) run on
  * the mutating thread, synchronously, after the new state is published.
@@ -107,11 +107,13 @@ public object RuleEngine {
         RuleValidation.validate(spec)?.let { return RuleResult.Failed(it) }
         val unsupported = Capabilities.unsupported(spec)
         var created: Entry? = null
-        val line by lazy { RuleJson.specLine(spec) }
+        // The bodies are compared as bytes, not encoded into the line first.
+        val line by lazy { RuleJson.specLine(spec, bodies = false) }
+        fun equalsRestored(entry: Entry): Boolean = entry.restored && sameBodies(entry.spec, spec) &&
+            RuleJson.specLine(entry.spec, bodies = false) == line
         val error = mutate { latest ->
-            val replaces = !restored && RulePersistence.saveable(spec)
-            val current = if (replaces && latest.entries.any { it.restored && RuleJson.specLine(it.spec) == line }) {
-                Book(latest.entries.filterNot { it.restored && RuleJson.specLine(it.spec) == line }, latest.revision, latest.state)
+            val current = if (!restored && latest.entries.any(::equalsRestored)) {
+                Book(latest.entries.filterNot(::equalsRestored), latest.revision, latest.state)
             } else {
                 latest
             }
@@ -126,6 +128,9 @@ public object RuleEngine {
         if (error != null) return RuleResult.Failed(error)
         return RuleResult.Ok(info(checkNotNull(created)))
     }
+
+    private fun sameBodies(a: RuleSpec, b: RuleSpec): Boolean = a.mock?.body == b.mock?.body &&
+        a.edit?.request?.body == b.edit?.request?.body && a.edit?.response?.body == b.edit?.response?.body
 
     public fun update(id: Long, patch: RulePatch): RuleResult {
         if (patch.times != null && patch.times !in 1..RuleLimits.MAX_TIMES) {
@@ -263,7 +268,6 @@ public object RuleEngine {
             entry.compiled.exhausted,
             entry.unsupported,
             restored = entry.restored,
-            saved = !RulePersistence.enabled || RulePersistence.saveable(entry.spec),
         )
 
     private inline fun updateListeners(change: (List<(RuleState) -> Unit>) -> List<(RuleState) -> Unit>) {

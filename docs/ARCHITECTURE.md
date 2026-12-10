@@ -867,7 +867,7 @@ same holds for `HopiPerf`, which only perf's tool registers (step 7). In order:
    (`HopiStore.defaultOrNull`), and before that no record exists for it to find.
 
    Then, still on the calling thread and before step 6, the start restores the saved rules
-   (docs/design/rules.md, "Persistence"; not in a `startWithoutSavedRules` call). On Android this
+   (docs/design/rules.md, "Persistence"; not with `persistRules = false`). On Android this
    is main-thread I/O: every start asks for `noBackupFilesDir` and makes two `exists()` checks
    (`rules-off`, then `rules.json`), and with a file it also reads it and adds each rule through
    `RuleEngine`. Unlike step 2 it does not forward to a small class: `RulePersistence` is
@@ -878,6 +878,12 @@ same holds for `HopiPerf`, which only perf's tool registers (step 7). In order:
    1.9 ms and 51 classes; with 5 saved rules a median 55 ms (33 to 83 ms) and 423 classes. The
    provider's whole start was a median 29 to 32 ms with no file and 68 ms with the 5 rules. Both
    restore figures are far above step 2's 0.39 ms; only a debug build pays them.
+
+   Saved bodies add to it, since they are read and decoded here too. Same emulator, temporary
+   timer, 10 to 12 starts: no file a median 1.1 ms; one rule with a few bytes of body 45 ms; 7 MiB
+   of bodies (a 9.8 MB file) about 270 ms (250 to 330 ms): about 20 ms reading, 100 ms splitting
+   into lines, 90 ms parsing and 45 ms decoding. Copying whole runs of a JSON string, not one
+   character at a time, brought it down from about 920 ms.
 6. With `agentBridge`, one background thread, `hopi-start`, makes the installation at once
    (`CaptureInstallation`: the store with the preset caps, the redaction, the summary sink with
    `summaryLog`, and the bridge), so the CLI and the macOS viewer connect before the first
@@ -1523,8 +1529,9 @@ response edit carries `Cache-Control: no-store` in place of any the rule or the 
 (`ResponseEdits.noStore`), unconditionally, since a platform rule cannot see such a cache: so an
 app cannot exercise its own HTTP cache through a rule-set `Cache-Control` on OkHttp,
 `HttpURLConnection` or URLSession. The Ktor recorder, which sees its client, does the same only
-when the client has `HttpCache`. Bodies and blobs live in memory only. The
-rules without them are saved to `rules.json` in the app's private storage after each change and
+when the client has `HttpCache`. Blobs live in memory only. The
+rules, their bodies included, are saved to `rules.json` in the app's private storage (debug builds
+only, not fsynced; the file can hold tokens and personal data) after each change and
 restored at start (`RulePersistence`; docs/design/rules.md, "Persistence"), unless turned off; no
 rule comes from any other file, an intent, a deep link, a launch argument or an environment
 variable, and the only ways in are the authenticated bridge and `HopiRules`.
@@ -1975,8 +1982,8 @@ pipelined with it); `UNSUPPORTED` when `hello` said `"rules":false`:
 ```
 
 `hello` gains `"rules":true|false` (absent on an older app, which a host reads as false), and
-`"rulesPersistence":true` where `rules.persist` works; a rule line carries `"restored":true` or
-`"saved":false` when either holds. Rule
+`"rulesPersistence":true` where `rules.persist` works; a rule line carries `"restored":true` when
+it came from the last run. Rule
 commands parse with a bounded tree parser (depth 6, the same 4096-char line); every other command
 stays flat, so a nested value in one is still `BAD_REQUEST` "malformed JSON object". Replies echo
 bodies as `{"bytes":N}` only and header values through the store's redactor. Blobs (at most 2 of

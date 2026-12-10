@@ -135,27 +135,129 @@ class RulePersistenceTest {
 
         val after = RuleEngine.list()
         assertEquals(before.map { RuleJson.specLine(it.spec) }, after.map { RuleJson.specLine(it.spec) })
-        assertTrue(after.all { it.restored && it.saved && it.hits == 0L })
+        assertTrue(after.all { it.restored && it.hits == 0L })
+        assertEquals("""{"hopi":1,"notice":"HopiRules: 2 rules restored from the last run"}""", notices.single())
+    }
+
+    private fun bodyRules() = listOf(
+        RuleSpec(match("*/mock"), mock = MockSpec(200, body = RuleBody(byteArrayOf(0, 1, -1, '\n'.code.toByte(), '"'.code.toByte())))),
+        RuleSpec(
+            match("POST */edit"),
+            edit = EditSpec(RequestEdit(body = RuleBody.text("request-body")), ResponseEdit(body = RuleBody.text("response-body"))),
+        ),
+    )
+
+    @Test
+    fun bodiesAreSavedAndRestored() {
+        attach()
+        bodyRules().forEach(::add)
+        restart()
+        assertEquals(bodyRules().map { RuleJson.specLine(it) }, RuleEngine.list().map { RuleJson.specLine(it.spec) })
+        assertTrue(RuleEngine.list().all { it.restored })
         assertEquals("""{"hopi":1,"notice":"HopiRules: 2 rules restored from the last run"}""", notices.single())
     }
 
     @Test
-    fun bodiesAreNeverWrittenAndTheRulesThatHaveOneAreCounted() {
+    fun aRestoredBodyRuleIsReplacedByAnEqualOneOnly() {
         attach()
-        val mock = add(RuleSpec(match("*/m"), mock = MockSpec(200, body = RuleBody.text("body-text"))))
-        add(fail("*/f"))
-        assertFalse(mock.saved)
+        add(RuleSpec(match("*/m"), mock = MockSpec(200, body = RuleBody.text("one"))))
+        restart()
+        add(RuleSpec(match("*/m"), mock = MockSpec(200, body = RuleBody.text("two"))))
+        assertEquals(2, RuleEngine.list().size, "another body is another rule")
+        add(RuleSpec(match("*/m"), mock = MockSpec(200, body = RuleBody.text("one"))))
+        assertEquals(2, RuleEngine.list().size)
+        assertTrue(RuleEngine.list().none { it.restored })
+    }
+
+    @Test
+    fun aBodyOverTheSavedLimitIsLeftOutAndSaidOnce() {
+        attach()
+        RulePersistence.maxSavedBodyBytes = 4
+        add(RuleSpec(match("*/big"), mock = MockSpec(200, body = RuleBody.text("12345"))))
+        add(RuleSpec(match("*/small"), mock = MockSpec(200, body = RuleBody.text("1234"))))
         awaitWrites()
-        assertFalse("body-text" in storage.rules())
-        assertFalse("\"/m\"" in storage.rules())
+        assertFalse("/big" in storage.rules(), storage.rules())
+        assertTrue(notices.isEmpty())
 
         restart()
-        assertEquals(1, RuleEngine.list().size)
-        assertEquals("""{"hopi":1,"notice":"HopiRules: 1 rule restored from the last run; 1 with a body was not saved"}""", notices.single())
-
-        // Said once: the file was rewritten without the lost rule.
+        assertEquals("/small", RuleEngine.list().single().spec.match.path)
+        assertEquals(
+            """{"hopi":1,"notice":"HopiRules: 1 rule restored from the last run; 1 over the body size limit was not saved"}""",
+            notices.single(),
+        )
         restart()
         assertEquals("""{"hopi":1,"notice":"HopiRules: 1 rule restored from the last run"}""", notices.single())
+    }
+
+    @Test
+    fun offKeepsBodiesOutOfTheFile() {
+        attach()
+        assertTrue(RulePersistence.setEnabled(false))
+        bodyRules().forEach(::add)
+        awaitWrites()
+        assertNull(storage.files[RulePersistence.RULES_FILE])
+        assertEquals(listOf("write ${RulePersistence.OFF_FILE}"), storage.calls.toList())
+    }
+
+    @Test
+    fun aCorruptFileWithBodiesIsDeletedWithOneNotice() {
+        attach()
+        bodyRules().forEach(::add)
+        awaitWrites()
+        val good = storage.rules()
+        val corrupt = listOf(good.dropLast(20), good.replaceFirst("\"base64\":\"", "\"base64\":\"!!"))
+        for (content in corrupt) {
+            storage.files[RulePersistence.RULES_FILE] = content.encodeToByteArray()
+            restart()
+            assertNull(storage.files[RulePersistence.RULES_FILE], content)
+            assertTrue(RuleEngine.list().isEmpty())
+            assertEquals("""{"hopi":1,"notice":"HopiRules: the saved rules file was unreadable, so it was deleted"}""", notices.single())
+        }
+    }
+
+    @Test
+    fun theLargestBodiesTheEngineTakesFitTheFile() {
+        attach()
+        val count = (RuleLimits.MAX_TOTAL_BODY_BYTES / RuleLimits.MAX_BODY_BYTES).toInt()
+        repeat(count) { add(RuleSpec(match("*/$it"), mock = MockSpec(200, body = RuleBody(ByteArray(RuleLimits.MAX_BODY_BYTES) { 'a'.code.toByte() })))) }
+        restart()
+        assertEquals(count, RuleEngine.list().size, notices.toString())
+    }
+
+    @Test
+    fun withPersistRulesOffNothingIsReadWrittenOrDeleted() {
+        val directory = Files.createTempDirectory("hopi-rules").resolve("rules")
+        val before = System.getProperty("hopi.rulesDir")
+        System.setProperty("hopi.rulesDir", directory.toString())
+        try {
+            fun start(persist: Boolean) {
+                HopiStart.resetForTests()
+                RuleEngine.resetForTests()
+                HopiStart.start(StartConfig(agentBridge = false, persistRules = persist), emptyList())
+            }
+            start(persist = false)
+            bodyRules().forEach(::add)
+            awaitWrites()
+            assertFalse(RulePersistence.available)
+            assertFalse(Files.exists(directory), "a run with the opt-out leaves nothing")
+
+            // A file another run saved is neither read nor touched.
+            start(persist = true)
+            add(fail("*/saved"))
+            awaitWrites()
+            val file = directory.resolve(RulePersistence.RULES_FILE)
+            val saved = Files.readString(file)
+            start(persist = false)
+            assertTrue(RuleEngine.list().isEmpty())
+            add(fail("*/other"))
+            RuleEngine.clear()
+            awaitWrites()
+            assertEquals(saved, Files.readString(file))
+        } finally {
+            HopiStart.resetForTests()
+            if (before == null) System.clearProperty("hopi.rulesDir") else System.setProperty("hopi.rulesDir", before)
+            directory.parent.toFile().deleteRecursively()
+        }
     }
 
     @Test

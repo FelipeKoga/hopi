@@ -15,7 +15,7 @@ import kotlin.concurrent.atomics.fetchAndIncrement
 
 /**
  * Keeps the rules across restarts of a debug build (docs/design/rules.md, "Persistence"): one file
- * of rules without bodies in the app's private storage, rewritten after a change of the rule set
+ * of rules, their bodies included, in the app's private storage, rewritten after a change of the rule set
  * on a thread of its own, never per request, and read once at start. A marker file turns it off.
  * [HopiStart][dev.koga.hopi.core.start.HopiStart] attaches it; a process that never did (only the
  * Ktor plugin installed) keeps nothing. Nothing here throws to the caller.
@@ -26,8 +26,8 @@ public object RulePersistence {
     internal const val OFF_FILE: String = "rules-off"
     private const val VERSION = 1L
 
-    /** Far above 64 rules without bodies; a longer file is not one Hopi wrote. */
-    private const val MAX_FILE_BYTES = 4 * 1024 * 1024
+    /** Above [RuleLimits.MAX_TOTAL_BODY_BYTES] in base64 plus 64 rules' text; a longer file is not one Hopi wrote. */
+    private const val MAX_FILE_BYTES = 16 * 1024 * 1024
     private const val THREAD = "hopi-rules"
 
     private val storage = AtomicReference<RuleStorage?>(null)
@@ -41,6 +41,12 @@ public object RulePersistence {
     private var restoring = false
 
     private var emit: ((String) -> Unit)? = null
+
+    /**
+     * Bytes of bodies one file holds. The engine refuses rules over the same total, so only a test,
+     * which lowers it, leaves a rule out.
+     */
+    internal var maxSavedBodyBytes: Long = RuleLimits.MAX_TOTAL_BODY_BYTES
 
     /** Whether this process has somewhere to save rules. */
     public val available: Boolean get() = storage.load() != null
@@ -120,6 +126,7 @@ public object RulePersistence {
         on = true
         restoring = false
         emit = null
+        maxSavedBodyBytes = RuleLimits.MAX_TOTAL_BODY_BYTES
     }
 
     /** Writes until no change arrived during the last write; one such loop runs at a time. */
@@ -141,9 +148,9 @@ public object RulePersistence {
     }
 
     /**
-     * The file: a header line, then one rule per line in the bridge's rule form, values as they
-     * were given. Rules with a body are only counted, since bodies stay in memory; exhausted rules
-     * are left out. No rules: no file.
+     * The file: a header line, then one rule per line in the bridge's rule form, values and bodies
+     * as they were given. Exhausted rules are left out. A rule whose bodies would take the file past
+     * [maxSavedBodyBytes] is only counted. No rules: no file.
      */
     private fun save(storage: RuleStorage) {
         val rules = RuleEngine.list().filterNot { it.exhausted }
@@ -151,7 +158,12 @@ public object RulePersistence {
             if (storage.exists(RULES_FILE)) storage.delete(RULES_FILE)
             return
         }
-        val saved = rules.filter { saveable(it.spec) }
+        var bodyBytes = 0L
+        val saved = rules.filter { rule ->
+            val fits = bodyBytes + rule.spec.bodyBytes <= maxSavedBodyBytes
+            if (fits) bodyBytes += rule.spec.bodyBytes
+            fits
+        }
         val text = StringBuilder()
         text.append(
             JsonWriter().beginObject().field("hopiRules", VERSION).field("count", saved.size)
@@ -160,10 +172,6 @@ public object RulePersistence {
         for (rule in saved) text.append(RuleJson.specLine(rule.spec)).append('\n')
         storage.write(RULES_FILE, text.toString().encodeToByteArray())
     }
-
-    /** Whether [spec] can be saved whole: it carries no body. */
-    internal fun saveable(spec: RuleSpec): Boolean =
-        spec.mock?.body == null && spec.edit?.request?.body == null && spec.edit?.response?.body == null
 
     private class Saved(val rules: List<RuleSpec>, val unsaved: Long)
 
@@ -211,7 +219,7 @@ public object RulePersistence {
     /** Counts only: a rule's match can carry a secret. */
     private fun restoredNotice(restored: Int, unsaved: Long, failed: Int): String = buildString {
         append("HopiRules: ").append(restored).append(if (restored == 1) " rule" else " rules").append(" restored from the last run")
-        if (unsaved > 0) append("; ").append(unsaved).append(" with a body ").append(if (unsaved == 1L) "was" else "were").append(" not saved")
+        if (unsaved > 0) append("; ").append(unsaved).append(" over the body size limit ").append(if (unsaved == 1L) "was" else "were").append(" not saved")
         if (failed > 0) append("; ").append(failed).append(" could not be restored")
     }
 

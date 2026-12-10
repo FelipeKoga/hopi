@@ -360,9 +360,6 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
             out.line(if (args.json) reply.raw else Render.ruleLine(rule))
             out.flush()
             for (entry in rule.unsupported) printError(environment.stderr, "hopi: warning: ${visible(entry.toString())}")
-            if (!rule.saved) {
-                printError(environment.stderr, "hopi: warning: a rule with a body is not saved: it is gone when the app restarts")
-            }
         }
     }
 
@@ -453,7 +450,7 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
                 if (args.json) {
                     reply.raw
                 } else if (reply.json.bool("enabled") == true) {
-                    "rules are saved across restarts (never their bodies)"
+                    "rules and their bodies are saved across restarts"
                 } else {
                     "rules are not saved: they are gone when the app restarts"
                 },

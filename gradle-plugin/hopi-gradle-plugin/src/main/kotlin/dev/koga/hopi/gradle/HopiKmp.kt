@@ -85,6 +85,7 @@ internal object HopiKmp {
             task.maxBodyBytes.set(extension.maxBodyBytes)
             task.summaryLog.set(extension.summaryLog)
             task.agentBridge.set(extension.agentBridge)
+            task.persistRules.set(extension.persistRules)
             task.rules.set(extension.network.rules)
             task.redactedHeaders.set(extension.redactedHeaders)
             task.redactedQueryParameters.set(extension.redactedQueryParameters)

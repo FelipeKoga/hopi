@@ -90,15 +90,15 @@ class RuleCliTest {
         try {
             HopiStart.resetForTests()
             HopiStart.start(StartConfig(agentBridge = false), emptyList())
-            assertTrue("rules are saved" in cli("rules", "persist").stdout)
+            assertTrue("bodies are saved" in cli("rules", "persist").stdout)
             assertTrue("not saved" in cli("rules", "persist", "--off").stdout)
             assertTrue(Files.exists(directory.resolve("rules-off")))
             assertTrue("\"enabled\":true" in cli("rules", "persist", "--on", "--json").stdout)
             assertFalse(Files.exists(directory.resolve("rules-off")))
             assertTrue("not both" in cli("rules", "persist", "--on", "--off").stderr)
             val mocked = cli("mock", "add", "--match", "*/x", "--status", "200", "--body", "hi")
-            assertTrue("not saved" in mocked.stderr, mocked.stderr)
-            assertTrue("(not saved)" in cli("rules", "ls").stdout)
+            assertEquals(0, mocked.exitCode, mocked.stderr)
+            assertFalse("saved" in mocked.stderr, mocked.stderr)
         } finally {
             HopiStart.resetForTests()
             if (before == null) System.clearProperty("hopi.rulesDir") else System.setProperty("hopi.rulesDir", before)

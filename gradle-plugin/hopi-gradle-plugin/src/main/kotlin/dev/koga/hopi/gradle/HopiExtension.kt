@@ -60,6 +60,12 @@ public abstract class HopiExtension {
      * by default (it authenticates every connection, and a release build has no runtime to serve it).
      */
     public abstract val agentBridge: Property<Boolean>
+
+    /**
+     * Keeps the rules, their bodies included, across restarts of a debug build; on by default.
+     * Bodies can hold tokens and personal data. Set it to false for your own test runs.
+     */
+    public abstract val persistRules: Property<Boolean>
     public abstract val redactedHeaders: ListProperty<String>
     public abstract val redactedQueryParameters: ListProperty<String>
     public abstract val redactionDisabled: Property<Boolean>
@@ -102,6 +108,7 @@ public abstract class HopiExtension {
         maxBodyBytes.convention(256L * 1024)
         summaryLog.convention(true)
         agentBridge.convention(true)
+        persistRules.convention(true)
         redactionDisabled.convention(false)
         network.applyDefaults()
         perf.applyDefaults()

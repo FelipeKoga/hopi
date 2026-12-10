@@ -231,7 +231,6 @@ public object RuleJson {
         w.field("enabled", spec.enabled).field("priority", spec.priority).field("times", spec.times)
             .field("hits", rule.hits).field("exhausted", rule.exhausted)
         if (rule.restored) w.field("restored", true)
-        if (!rule.saved) w.field("saved", false)
         writeMatch(w, spec.match, redactor)
         spec.delay?.let {
             w.name("delay").beginObject().field("beforeRequestMs", it.beforeRequestMs).field("beforeResponseMs", it.beforeResponseMs).endObject()
@@ -277,9 +276,12 @@ public object RuleJson {
 
     /**
      * [spec] as [RulePersistence] saves it: the rule object [parseRule] reads, with every value as
-     * it was given (nothing redacted, so the rule works again) and no body.
+     * it was given (nothing redacted, so the rule works again), bodies as base64 unless [bodies] is false.
      */
-    internal fun specLine(spec: RuleSpec): String {
+    internal fun specLine(spec: RuleSpec, bodies: Boolean = true): String {
+        fun JsonWriter.body(body: RuleBody?) {
+            if (bodies && body != null) name("body").beginObject().field("base64", Base64.encode(body.bytes)).endObject()
+        }
         val w = JsonWriter().beginObject()
         spec.label?.let { w.field("label", it) }
         w.field("enabled", spec.enabled).field("priority", spec.priority).field("times", spec.times)
@@ -290,6 +292,7 @@ public object RuleJson {
         spec.mock?.let { mock ->
             w.name("mock").beginObject().field("status", mock.status)
             writePairs(w, "headers", mock.headers, Redactor.Disabled)
+            w.body(mock.body)
             w.endObject()
         }
         spec.fail?.let { w.field("fail", it.wireName) }
@@ -306,12 +309,14 @@ public object RuleJson {
                 if (r.setQuery.isNotEmpty()) writePairs(w, "setQuery", r.setQuery, Redactor.Disabled)
                 if (r.removeQuery.isNotEmpty()) writeStrings(w, "removeQuery", r.removeQuery)
                 writeHeaderEdits(w, r.setHeaders, r.addHeaders, r.removeHeaders, Redactor.Disabled)
+                w.body(r.body)
                 w.endObject()
             }
             edit.response?.let { r ->
                 w.name("response").beginObject()
                 r.status?.let { w.field("status", it) }
                 writeHeaderEdits(w, r.setHeaders, r.addHeaders, r.removeHeaders, Redactor.Disabled)
+                w.body(r.body)
                 w.endObject()
             }
             w.endObject()

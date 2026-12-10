@@ -65,7 +65,7 @@ internal object Capture {
         // The start sequence catches a tool that throws (its notice goes to the platform log) and
         // returns a null note for one that did not start capture: fail here, loudly, rather than
         // later with missing records.
-        val starts = checkNotNull(HopiStart.startWithoutSavedRules(StartConfig(summaryLog = false), listOf(NetworkTool(rules = true)))) {
+        val starts = checkNotNull(HopiStart.start(StartConfig(summaryLog = false, persistRules = false), listOf(NetworkTool(rules = true)))) {
             "the start sequence started nothing"
         }
         check(starts.singleOrNull()?.note == "urlsession bytes") {

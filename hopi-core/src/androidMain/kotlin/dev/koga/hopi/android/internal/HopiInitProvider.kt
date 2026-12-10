@@ -83,7 +83,7 @@ public class HopiInitProvider : ContentProvider() {
             }
             val configured = SystemClock.elapsedRealtimeNanos()
             application?.let(CurrentActivityCallbacks::register)
-            val started = HopiStart.start(values.config, values.tools, application, emit, persistRules = true) ?: return null
+            val started = HopiStart.start(values.config, values.tools, application, emit) ?: return null
             val end = SystemClock.elapsedRealtimeNanos()
             if (values.config.summaryLog) write(emit, noticeLine(startedLine(started, end - begin, configured - begin)))
             return started
@@ -130,6 +130,7 @@ public abstract class HopiConfigValues(
     maxBodyBytes: Long,
     summaryLog: Boolean,
     agentBridge: Boolean,
+    persistRules: Boolean,
     redactionDisabled: Boolean,
     redactHeaders: Array<String>,
     redactQueryParameters: Array<String>,
@@ -146,6 +147,7 @@ public abstract class HopiConfigValues(
         redactionDisabled = redactionDisabled,
         summaryLog = summaryLog,
         agentBridge = agentBridge,
+        persistRules = persistRules,
     )
 
     /** The tools to start, in the plugin's order. */

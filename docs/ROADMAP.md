@@ -213,7 +213,7 @@ against 2526 to 2704 ms disconnected.
   Replay was built too and then removed (see "Replay (no priority)").
 - Zero cost with no rule: one volatile read and a reference comparison per request (one
   `canInitWithTask:` answer per task on a URLSession session created after `start()`). Rules are
-  kept across restarts without their bodies (opt-out in the CLI and viewer; design,
+  kept across restarts with their bodies (opt-out in the CLI, viewer and code; design,
   "Persistence"), and exist only in the runtime (`hopi-core`):
   since the runtime-split plan's stage 7 `HopiRules` is in `hopi-api`, in every build, and does
   nothing until a debug build's start registers core's rules runtime (a rule added before it is

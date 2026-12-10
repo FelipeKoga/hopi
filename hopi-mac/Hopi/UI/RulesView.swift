@@ -57,7 +57,7 @@ struct RulesView: View {
                     ))
                     .toggleStyle(.checkbox)
                     .accessibilityIdentifier("keep-rules")
-                    .help("The app saves its rules, without bodies, in its private storage. Off stops saving; a saved file stays and is not read.")
+                    .help("The app saves its rules and their bodies, which can hold tokens or personal data, in its private storage. Off stops saving; a saved file stays and is not read.")
                 }
             }
             ToolbarItem {
@@ -116,13 +116,6 @@ struct RulesView: View {
                             .foregroundStyle(.secondary)
                             .fixedSize()
                             .help("Saved by the app's last run; unchanged since")
-                    }
-                    if rule.saved == false {
-                        Text("not saved")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .fixedSize()
-                            .help("A rule with a body is gone when the app restarts")
                     }
                     if let warning = warning(rule) {
                         Image(systemName: "exclamationmark.triangle.fill")

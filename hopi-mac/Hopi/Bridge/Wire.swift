@@ -149,8 +149,6 @@ nonisolated struct Rule: Decodable, Sendable, Identifiable, Hashable {
     let unsupported: [Unsupported]
     /// Read back from the app's last run, and not changed since.
     let restored: Bool?
-    /// False when the app saves rules and this one will not survive a restart: it carries a body.
-    let saved: Bool?
 
     /// `mock 500 (61 B)`, `fail timeout`, `edit response`, `delay 2000 ms before response`.
     var action: String {

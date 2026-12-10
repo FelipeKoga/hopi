@@ -58,7 +58,7 @@ Non-goals (v1):
 - Matching on the request body, and matching on the response (a rule matches the request only).
 - Mid-body faults ("reset after 1 KB"), bandwidth throttling, and stacking several rules on one
   request.
-- Saved bodies, rule files checked into a repository or imported, a separate mock server.
+- Rule files checked into a repository or imported, a separate mock server.
 - WebSocket frames, gRPC streams, and every request no source records today (Cronet, WebView,
   native stacks, background URLSession sessions; see each source).
 
@@ -1028,13 +1028,17 @@ default**.
   `~/.hopi/rules/<app>/` (owner-only; `<app>` is `hopi.appId`, else a hash of the main class and
   working directory; `-Dhopi.rulesDir=<dir>` moves it and an empty value turns saving off). Never
   external storage, preferences or the network. Debug builds only: release builds hold no core.
-- **What.** Rules without bodies: match, label, enabled, priority, times, delay, mock status and
-  headers, fail, edits. A rule that carries a body (mock, request edit or response edit) is not
-  saved at all, since half a rule would do something else; its line says `"saved":false` and the
-  next start's notice counts it. Exhausted rules and hit counts are not saved, so a `times` rule
-  starts over.
-- **Secrets.** Values are saved as typed, unredacted, or the rule would not work again: a header
-  value such as an `Authorization` token, or a query value, is in that file in plain text.
+- **What.** Whole rules: match, label, enabled, priority, times, delay, mock, fail and edits, with
+  their bodies as base64 (mock, request edit and response edit), those copied with `--from`
+  included. A file holds at most 8 MiB of bodies, the total the engine already enforces on `add`,
+  so a rule left out for size is only a guard; the next start's notice would count it. The whole
+  file is at most 16 MiB. Exhausted rules and hit counts are not saved, so a `times` rule starts
+  over.
+- **Secrets and personal data.** Values and bodies are saved as they are, unredacted, or the rule
+  would not work again: an `Authorization` token, a query value, or whatever a copied response
+  body holds (names, e-mail addresses, session tokens) is in that file. It stays in the app's
+  private storage, in debug builds only. Bodies copied with `--from` are kept on purpose: a mock of
+  a real response is the common one, and dropping it would make it vanish at the next start.
 - **When.** After a change of the rule set, on a short-lived thread, replaced atomically; never
   per request. No rules: no file. A start with no file only looks for it. The file is not
   fsynced, so a power loss can leave a partial one, which the next start deletes as bad.
@@ -1043,7 +1047,10 @@ default**.
   match). A restored rule's line says `"restored":true` until it is updated or removed; the CLI and
   viewer show it. A rule added later that equals a restored one replaces it, so an app that adds
   its rules at every start does not pile them up.
-- **Off.** `rules.persist` (`hopi rules persist --off`, the viewer's "Keep After Restart") writes a
+- **Off in code.** `persistRules = false` (`StartConfig`, `Hopi.start { }`, the plugin's
+  `hopi { }`; on by default) attaches no storage: no rules file is read, written or deleted. Meant
+  for test runs.
+- **Off.** Rules and bodies together. `rules.persist` (`hopi rules persist --off`, the viewer's "Keep After Restart") writes a
   marker file, `rules-off`. Nothing more is written, and a `rules.json` already there is **left on
   disk, unread**. Turning it on writes the current rules over it. To delete the file, clear the
   rules while saving is on.

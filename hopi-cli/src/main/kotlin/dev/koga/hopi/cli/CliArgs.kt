@@ -234,7 +234,7 @@ internal val USAGE_TEXT: String = """
     |                          or one get --json line each
     |  viewer                  open the macOS viewer (Hopi.app); with --app it connects to that app
     |
-    |Rules (a debug build keeps them across restarts, without bodies; see rules persist):
+    |Rules (a debug build keeps them across restarts, bodies included; see rules persist):
     |  mock add  --match M --status N [--header 'K: V']... [--body B] [--from <id>] [--delay D]
     |  mock add  --from <id> [--status N] ...   that request's response, matching its method and
     |            URL exactly (any query) when --match is left out
@@ -246,8 +246,9 @@ internal val USAGE_TEXT: String = """
     |            [--add-response-header 'K: V']... [--remove-response-header K]... [--response-body B]
     |  rules ls | rm <id>... | clear | enable <id>... | disable <id>... | reset <id>...
     |  rules set <id>... [--times N|none] [--priority N]   change a rule's limit (none: no limit) or priority
-    |  rules persist [--on|--off]   whether the app saves its rules (never their bodies) across
-    |            restarts; on by default. --off stops saving and leaves the saved file unread
+    |  rules persist [--on|--off]   whether the app saves its rules and their bodies (which can hold
+    |            tokens or personal data) across restarts; on by default. --off stops saving and
+    |            leaves the saved file unread
     |
     |  M is '[METHODS ]URL-PATTERN': GET or GET|POST or *, then [scheme://]host[:port]path[?query];
     |  in a host * matches any run, in a path * one segment and ** any; ?page=2&debug&!trace adds
