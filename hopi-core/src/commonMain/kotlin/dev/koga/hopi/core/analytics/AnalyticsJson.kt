@@ -2,7 +2,6 @@ package dev.koga.hopi.core.analytics
 
 import dev.koga.hopi.api.HopiInternalApi
 import dev.koga.hopi.core.json.JsonWriter
-import dev.koga.hopi.core.json.TransactionJson
 
 /**
  * The analytics lines: the bridge's event object and status, and the realtime log line. Values are
@@ -85,7 +84,13 @@ public object AnalyticsJson {
      * Entries that do not fit are left out, from the end of each map, and the line says so with
      * `"cut":true`; the bridge has the whole event.
      */
-    public fun logLine(event: AnalyticsEvent, budget: Int): String {
+    public fun logLine(event: AnalyticsEvent, budget: Int): String =
+        // Most lines fit whole: write one and measure it once. Measuring entry by entry, which finds
+        // where to cut, is only for a line that does not fit.
+        writeLogLine(event, budget, measureEntries = false) ?: writeLogLine(event, budget, measureEntries = true)!!
+
+    /** [logLine]; null when [measureEntries] is false and the entries do not all fit. */
+    private fun writeLogLine(event: AnalyticsEvent, budget: Int, measureEntries: Boolean): String? {
         // Short enough that two of them fit the smallest budget even when every char is escaped.
         val textChars = minOf(LOG_TEXT_CHARS, budget / 16)
         val out = StringBuilder(minOf(budget, 512))
@@ -97,12 +102,14 @@ public object AnalyticsJson {
         val name = event.name.take(textChars)
         JsonWriter.appendQuoted(out, name)
         var cut = provider.length < event.provider.length || name.length < event.name.length
-        val line = Line(out, budget - TAIL_RESERVE)
+        val limit = budget - TAIL_RESERVE
+        val line = Line(out, limit, measureEntries)
         out.append(",\"params\":{")
         cut = line.appendWithin(event.params, textChars) || cut
         out.append('}')
         out.append(",\"extras\":{")
         cut = line.appendWithin(event.extras, textChars) || cut
+        if (!measureEntries && !fits(out, limit)) return null
         out.append('}')
         if (event.partial) out.append(",\"partial\":true")
         if (cut) out.append(",\"cut\":true")
@@ -110,8 +117,19 @@ public object AnalyticsJson {
         return out.toString()
     }
 
-    /** A line being written, with its UTF-8 size counted as it grows. */
-    private class Line(private val out: StringBuilder, private val limit: Int) {
+    /**
+     * Whether [out] takes at most [limit] UTF-8 bytes. Encoded in one call, not counted char by char:
+     * in a debuggable app each StringBuilder call of such a loop is interpreted, and it was over half
+     * of Hopi's CPU per event.
+     */
+    private fun fits(out: StringBuilder, limit: Int): Boolean =
+        out.length <= limit && (out.length * 3 <= limit || out.toString().encodeToByteArray().size <= limit)
+
+    /**
+     * A line being written. With [measureEntries] its UTF-8 size is counted as it grows and an entry
+     * over the limit is left out; without, writing stops once the chars alone exceed the limit.
+     */
+    private class Line(private val out: StringBuilder, private val limit: Int, private val measureEntries: Boolean) {
         private var counted = 0
         private var bytes = 0
 
@@ -120,7 +138,7 @@ public object AnalyticsJson {
             var first = true
             var cut = false
             for ((key, value) in map) {
-                count()
+                if (measureEntries) count()
                 val mark = out.length
                 val markBytes = bytes
                 if (!first) out.append(',')
@@ -129,6 +147,11 @@ public object AnalyticsJson {
                 JsonWriter.appendQuoted(out, shownKey)
                 out.append(':')
                 appendValue(out, value)
+                first = false
+                if (!measureEntries) {
+                    if (out.length > limit) return true
+                    continue
+                }
                 count()
                 if (bytes > limit) {
                     out.setLength(mark)
@@ -136,13 +159,12 @@ public object AnalyticsJson {
                     bytes = markBytes
                     return true
                 }
-                first = false
             }
             return cut
         }
 
         private fun count() {
-            bytes += TransactionJson.utf8Length(out, counted)
+            bytes += out.substring(counted).encodeToByteArray().size
             counted = out.length
         }
     }

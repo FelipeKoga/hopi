@@ -36,4 +36,15 @@ class AnalyticsLogLineTest {
             assertTrue(line.endsWith(",\"cut\":true}"), line.takeLast(60))
         }
     }
+
+    @Test
+    fun aLineThatFitsInCharsButNotInBytesIsCut() {
+        val params = LinkedHashMap<String, Any?>()
+        repeat(25) { params["key$it"] = "ż".repeat(100) }
+        val line = AnalyticsJson.logLine(AnalyticsEvent(1, 1, "ga4", "view", params, emptyMap(), false, 1), 3999)
+        assertTrue(line.length < 3999 - 64, "length ${line.length}")
+        assertTrue(line.encodeToByteArray().size <= 3999, "bytes ${line.encodeToByteArray().size}")
+        assertTrue(line.contains("\"key0\":") && !line.contains("\"key24\":"), "the last entries are left out")
+        assertTrue(line.endsWith(",\"cut\":true}"), line.takeLast(60))
+    }
 }
