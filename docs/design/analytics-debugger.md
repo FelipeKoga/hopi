@@ -30,8 +30,8 @@ Firebase. (b) adds what the wrapper cannot see (events the SDK creates, calls th
 wrapper) for the providers whose uploads can be read. (b) is not a live view: events arrive in
 batches.
 
-**Owner:** which providers does your app use? With Firebase only, (b) adds nothing and should not
-be built.
+**Providers: decided later.** Both routes stay in the design until the owner names the providers.
+With Firebase only, (b) adds nothing and should not be built.
 
 Every event carries `source`: `track` or `network`. With both routes on, one event appears twice.
 Hopi does not merge them (there is no reliable shared key); the viewer and the CLI filter by source.
@@ -192,10 +192,74 @@ personal data, and device logs can be read by anyone with access to the device's
 It follows `HopiPerf`: `hopi-api` alone does nothing, and the runtime registers into a write-once
 slot at start. `hopi-analytics` does not depend on `hopi-network`; it only reads core's store.
 
-The change that adds the module extends the release checks: `HopiReleaseGuard`'s runtime list and
-the iOS guard, `:sample:androidApp:verifyReleaseHasNoRuntime`, and
-`:sample:shared:verifyIosReleaseExcludesCapture` (allow `hopi-api`'s new package, reject the
-runtime's). `hopi-api`'s ABI dumps change (`./gradlew updateLegacyAbi`).
+`hopi-api`'s ABI dumps change (`./gradlew updateLegacyAbi`).
+
+## Release
+
+A release build links `hopi-api` and never `hopi-analytics`.
+
+| | In the app | In a release build |
+| --- | --- | --- |
+| `HopiAnalytics.track` (with `extras`), `isActive` (`hopi-api`) | any code, every build | linked; no runtime registers, so `track` does nothing and `isActive` is false |
+| `hopi-analytics` (runtime, package `dev.koga.hopi.analytics.internal`) | Android: `debugImplementation` only. iOS: only through `hopi-start` | absent |
+
+The app's code calls only the `hopi-api` surface. The runtime has no API for an app to call.
+
+### What stops it from reaching a release
+
+- **Android.** `debugImplementation` keeps it off the release classpath. The plugin's
+  `hopiReleaseGuard<Variant>` fails a non-debuggable variant that has it anyway (`implementation`,
+  `releaseImplementation`, or through a library), before any dex task.
+- **iOS.** Kotlin/Native has no `debugImplementation`. The plugin adds `hopi-start`, which brings
+  the runtime, to a Debug build only, and its iOS release guard fails every Release link whose
+  classpath holds a runtime (a Release build with `-Phopi.enabled=true`, or a module that names
+  `hopi-analytics`). The guard is the protection; the symbol scan below is a second, partial line.
+
+### Release code that references the runtime
+
+The build fails, in one of two ways:
+
+- **Declared as above.** The class is not on the release compile classpath, so compiling fails with
+  `Unresolved reference` (Android: `compileReleaseKotlin`). In `iosMain` it does not resolve in any
+  build, because `hopi-start` depends on the runtime with `implementation`.
+- **Dependency widened to make it compile** (`implementation` on Android, naming the module in
+  `commonMain` or `iosMain`). The release guard fails: `variant release is not debuggable, but its
+  runtime classpath holds Hopi's runtime: ...` on Android, `Hopi's iOS release guard: <link task>
+  links a Release binary with Hopi's runtime on its classpath: ...` on iOS.
+
+### Changes to the checks
+
+The change that adds the module makes all of these:
+
+| Check | Change |
+| --- | --- |
+| Both guards (`HopiRuntimeGraph.RUNTIMES`) | add `hopi-analytics` |
+| `verifyReleaseHasNoRuntime` | forbid `dev/koga/hopi/analytics/internal/` classes and references. Its component list stays `hopi-api` and `hopi-ktor`, and `dev.koga.hopi.analytics` itself is allowed (it is `hopi-api`) |
+| `verifyDebugCapture` | require the analytics runtime in the debug APK (positive control) |
+| `verifyIosReleaseExcludesCapture` | count `dev.koga.hopi.analytics.internal` Kotlin symbols: 0 without the flag, above 0 with `-Phopi.enabled=true` (positive control) |
+| Gradle plugin `functionalTest` | a release variant and a Release link that name `hopi-analytics` both fail in the guard |
+
+### The command that proves it
+
+The sample declares `debugImplementation(project(":hopi-analytics"))` and calls
+`HopiAnalytics.track` from shared code. Then, on a Mac:
+
+```sh
+./gradlew :sample:androidApp:verifyReleaseHasNoRuntime :sample:shared:verifyIosReleaseExcludesCapture
+```
+
+It builds the sample's release APK and its Release iOS framework (simulator slice) with the `track`
+call in them, and fails if either holds the runtime. The positive control, run by its own name so
+the check is known to see the runtime:
+
+```sh
+./gradlew :sample:shared:verifyIosReleaseExcludesCapture -Phopi.enabled=true
+```
+
+Neither has run for analytics: nothing is built yet.
+
+**Not covered:** the JVM has no build variants and neither guard handles it. A desktop app keeps the
+runtime out of its release by its own dependency setup, as with the other Hopi runtimes today.
 
 ## Cost
 
@@ -250,11 +314,12 @@ emulator and the iOS simulator; results go in an "As built" section.
 
 ## Open for the owner
 
-1. **Providers in use?** Decides whether route (b) is built. Recommendation: both routes if
-   Amplitude or Mixpanel is used, else the wrapper only.
-2. **"Without leaving the app":** this design reads that as without the provider's console, with
-   the macOS viewer as the screen. An on-device view would reverse Hopi's removal of in-app UI.
-   Recommendation: keep the viewer.
+Defaults in force until the owner says otherwise:
+
+1. **Screen: the macOS viewer only.** No on-device view, which would reverse Hopi's removal of
+   in-app UI. Open: confirm that "without leaving the app" means without the provider's console.
+2. **Providers: not decided.** Both capture routes stay in the design. Route (b) is built only if
+   Amplitude, Mixpanel or the GA4 Measurement Protocol is in use.
 
 ## Unverified risks
 
