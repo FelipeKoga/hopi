@@ -105,7 +105,7 @@ class BridgeSessionTest {
         store.awaitIds(1)
         val f = fields(serve(store).request("{\"cmd\":\"hello\"}"))
         assertEquals(
-            mapOf("type" to "hello", "protocol" to 1L, "app" to "dev.koga.sample", "platform" to "jvm", "count" to 1L, "dropped" to 3L, "rules" to true, "rulesPersistence" to false, "fullBodies" to true, "perf" to false, "perfControl" to false, "a11y" to false),
+            mapOf("type" to "hello", "protocol" to 1L, "app" to "dev.koga.sample", "platform" to "jvm", "count" to 1L, "dropped" to 3L, "rules" to true, "rulesPersistence" to false, "fullBodies" to true, "perf" to false, "perfControl" to false, "a11y" to false, "analytics" to false),
             f,
         )
     }
@@ -239,6 +239,23 @@ class BridgeSessionTest {
         repeat(64) { client.sendBytes(chunk) }
         client.sendBytes("\n".encodeToByteArray())
         assertError(BridgeError.BAD_REQUEST, client.nextLine())
+        assertEquals("hello", fields(client.request("{\"cmd\":\"hello\"}"))["type"])
+    }
+
+    @Test
+    fun eventsCommandsBeforeHelloAreRefused() {
+        val client = serve(store())
+        val requests = listOf(
+            """{"cmd":"events.list"}""",
+            """{"cmd":"events.get","seq":1}""",
+            """{"cmd":"events.tail"}""",
+            """{"cmd":"events.clear"}""",
+        )
+        for (request in requests) {
+            val reply = client.request(request)
+            assertError(BridgeError.BAD_REQUEST, reply)
+            assertEquals("hello first", fields(reply)["message"], request)
+        }
         assertEquals("hello", fields(client.request("{\"cmd\":\"hello\"}"))["type"])
     }
 

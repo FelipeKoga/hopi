@@ -91,6 +91,9 @@ private const val PERF_VERIFY_EXTRA = "perfVerify"
  */
 private const val PERF_BENCH_EXTRA = "perfBench"
 
+/** `--es analyticsBench 'n=10000;rounds=1'` runs [runAnalyticsBench] at launch: the cost of one `track` call. */
+private const val ANALYTICS_BENCH_EXTRA = "analyticsBench"
+
 /** The host dev server, through `adb reverse tcp:8765 tcp:8765`. */
 private const val DEV_SERVER_URL = "http://127.0.0.1:8765"
 
@@ -136,6 +139,7 @@ class MainActivity : ComponentActivity() {
         val launchAction = intent.getStringExtra(GIANT_EXTRA)?.let(::giantJsonAction)
             ?: intent.getStringExtra(CAPTURE_BENCH_EXTRA)?.let(::captureBench)
             ?: intent.getStringExtra(PERF_BENCH_EXTRA)?.let { spec -> PlatformAction("Perf bench") { runPerfBench(spec) } }
+            ?: intent.getStringExtra(ANALYTICS_BENCH_EXTRA)?.let { spec -> PlatformAction("Analytics bench") { runAnalyticsBench(spec) } }
             ?: verifyAction(https).takeIf { intent.hasExtra(VERIFY_EXTRA) }
             ?: rulesVerify.takeIf { intent.hasExtra(RULES_VERIFY_EXTRA) }
             ?: rulesTargets.takeIf { intent.hasExtra(RULES_TARGETS_EXTRA) }

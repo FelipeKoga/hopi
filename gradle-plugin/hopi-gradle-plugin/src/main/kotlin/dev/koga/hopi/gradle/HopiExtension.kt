@@ -86,6 +86,14 @@ public abstract class HopiExtension {
         action.execute(perf)
     }
 
+    /** The analytics debugger (docs/design/analytics-debugger.md); off unless `analytics { enabled = true }`. */
+    @get:Nested
+    public abstract val analytics: HopiAnalyticsExtension
+
+    public fun analytics(action: Action<HopiAnalyticsExtension>) {
+        action.execute(analytics)
+    }
+
     /** Adds header names (case-insensitive) to the default redaction list. */
     public fun redactHeaders(vararg names: String) {
         redactedHeaders.addAll(*names)
@@ -112,5 +120,6 @@ public abstract class HopiExtension {
         redactionDisabled.convention(false)
         network.applyDefaults()
         perf.applyDefaults()
+        analytics.applyDefaults()
     }
 }

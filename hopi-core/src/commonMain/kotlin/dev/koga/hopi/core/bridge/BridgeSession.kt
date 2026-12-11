@@ -22,6 +22,10 @@ import dev.koga.hopi.core.perf.PerfOwner
 import dev.koga.hopi.core.perf.PerfResult
 import dev.koga.hopi.core.perf.PerfSample
 import dev.koga.hopi.core.perf.PerfStartRequest
+import dev.koga.hopi.core.analytics.AnalyticsEvent
+import dev.koga.hopi.core.analytics.AnalyticsHook
+import dev.koga.hopi.core.analytics.AnalyticsJson
+import dev.koga.hopi.core.analytics.AnalyticsLimits
 import dev.koga.hopi.core.perf.perfWallClockMs
 import dev.koga.hopi.core.rules.RuleEngine
 import dev.koga.hopi.core.rules.RuleError
@@ -259,9 +263,16 @@ public class BridgeSession(
                         val through = store.clear()
                         reply(JsonWriter().beginObject().field("type", "ok").field("through", through).endObject().toString())
                     }
+                    command is BridgeCommand.EventsClear -> reply(clearEvents())
                     !RuleEngine.rulesAvailable -> reply(error(BridgeError.UNSUPPORTED, "rules are off in this app (rules = false)"))
                     else -> serveRules(command)
                 }
+                continue
+            }
+            // The analytics reads carry values: only after hello, unlike the HTTP reads.
+            val eventsRead = command is BridgeCommand.EventsList || command is BridgeCommand.EventsGet || command is BridgeCommand.EventsTail
+            if (eventsRead && !helloSeen) {
+                reply(error(BridgeError.BAD_REQUEST, "hello first"))
                 continue
             }
             when (command) {
@@ -291,6 +302,15 @@ public class BridgeSession(
                 }
                 is BridgeCommand.Tail -> {
                     startTail(command.since, command.rules)
+                    // The stream runs until disconnect; later input is read only to notice that.
+                    while (true) {
+                        if (reader.readLine() == BridgeLine.End) return
+                    }
+                }
+                is BridgeCommand.EventsList -> listEvents(command)
+                is BridgeCommand.EventsGet -> getEvent(command.seq)
+                is BridgeCommand.EventsTail -> {
+                    if (!startEventsTail(command)) continue
                     // The stream runs until disconnect; later input is read only to notice that.
                     while (true) {
                         if (reader.readLine() == BridgeLine.End) return
@@ -597,6 +617,66 @@ public class BridgeSession(
         enqueue(Outgoing.StartLive(since, shown))
     }
 
+    /**
+     * `events.tail`: subscribes to the analytics store before reading its backlog, so an event stored
+     * in between is not missed; the writer then skips every live event the backlog already showed
+     * (see [streamAnalyticsLive]). False, after an UNSUPPORTED reply, when analytics is off here.
+     */
+    private suspend fun startEventsTail(command: BridgeCommand.EventsTail): Boolean {
+        val pipeline = AnalyticsHook.pipeline
+        if (pipeline == null) {
+            reply(error(BridgeError.UNSUPPORTED, NO_ANALYTICS))
+            return false
+        }
+        val store = pipeline.store
+        val subscription = store.subscribe { event ->
+            if (matchesEvent(event, command.provider, command.name)) offer(Live.Analytics(event))
+        }
+        tailJob.invokeOnCompletion { subscription.cancel() }
+        var highest = command.since
+        // The ring holds at most RING_EVENTS, below MAX_LIMIT, so the backlog is never cut short.
+        for (event in store.since(command.since, AnalyticsLimits.MAX_LIMIT, command.provider, command.name)) {
+            reply(AnalyticsJson.eventLine(event))
+            highest = event.seq
+        }
+        enqueue(Outgoing.StartAnalyticsLive(highest))
+        return true
+    }
+
+    private suspend fun listEvents(command: BridgeCommand.EventsList) {
+        val pipeline = AnalyticsHook.pipeline
+        if (pipeline == null) {
+            reply(error(BridgeError.UNSUPPORTED, NO_ANALYTICS))
+            return
+        }
+        val store = pipeline.store
+        // The status first: the ring's size, what it evicted, and what the queue dropped, so the CLI can say so.
+        reply(AnalyticsJson.statusLine(store.size, store.evictedCount, pipeline.dropped, store.maxEvents))
+        for (event in store.since(command.since, command.limit, command.provider, command.name)) {
+            reply(AnalyticsJson.eventLine(event))
+        }
+        reply(END_LINE)
+    }
+
+    private suspend fun getEvent(seq: Long) {
+        val pipeline = AnalyticsHook.pipeline
+        if (pipeline == null) {
+            reply(error(BridgeError.UNSUPPORTED, NO_ANALYTICS))
+            return
+        }
+        val event = pipeline.store.get(seq)
+        reply(if (event == null) error(BridgeError.NOT_FOUND, "no event $seq") else AnalyticsJson.eventLine(event))
+    }
+
+    private fun clearEvents(): String {
+        val pipeline = AnalyticsHook.pipeline ?: return error(BridgeError.UNSUPPORTED, NO_ANALYTICS)
+        val cleared = pipeline.store.clear()
+        return JsonWriter().beginObject().field("type", "ok").field("cleared", cleared.toLong()).endObject().toString()
+    }
+
+    private fun matchesEvent(event: AnalyticsEvent, provider: String?, name: String?): Boolean =
+        (provider == null || event.provider == provider) && (name == null || event.name == name)
+
     /** Runs on the store's consumer (events) or a collector (drop count): never suspends, never encodes. */
     private fun offer(item: Live) {
         val result = live.trySend(item)
@@ -675,7 +755,30 @@ public class BridgeSession(
                     streamPerfLive(item.shown, item.threads)
                     return
                 }
+                is Outgoing.StartAnalyticsLive -> {
+                    streamAnalyticsLive(item.since)
+                    return
+                }
             }
+        }
+    }
+
+    /** The live analytics stream: each event stored after [since] (the backlog's last seq). Writer thread only. */
+    private fun streamAnalyticsLive(since: Long) {
+        var highest = since
+        while (true) {
+            val next = live.tryReceive()
+            val item = next.getOrNull()
+            if (item == null) {
+                if (next.isClosed) return
+                writerSignal.await()
+                continue
+            }
+            if (item !is Live.Analytics) continue
+            val event = item.event
+            if (event.seq <= highest) continue
+            highest = event.seq
+            send(AnalyticsJson.eventLine(event))
         }
     }
 
@@ -699,7 +802,7 @@ public class BridgeSession(
             when (item) {
                 is Live.Dropped -> send(droppedNotice(item.total))
                 is Live.Rules -> send(rulesNotice(item.revision))
-                is Live.Perf -> Unit
+                is Live.Perf, is Live.Analytics -> Unit
                 is Live.Event -> if (isNew(item.transaction, since, shown)) {
                     liveLine.setLength(0)
                     TransactionJson.appendBridgeSummary(item.transaction, store.redactor, liveLine)
@@ -860,12 +963,17 @@ public class BridgeSession(
         }
         // Whether the accessibility commands exist here (hopi-a11y); an old device still answers them UNSUPPORTED.
         .field("a11y", A11yHook.controller != null)
+        // Whether the analytics commands work here (hopi-analytics, docs/design/analytics-debugger.md).
+        .field("analytics", AnalyticsHook.pipeline != null)
         .also { writer -> info.proof?.let { writer.field("proof", it) } }
         .endObject()
         .toString()
 
     private sealed interface Outgoing {
         class Line(val text: String) : Outgoing
+
+        /** The same for `events.tail`: [since] is the backlog's last seq, below which live events are skipped. */
+        class StartAnalyticsLive(val since: Long) : Outgoing
 
         /** A `get` reply, encoded only when written. */
         class Detail(val transaction: HttpTransaction) : Outgoing
@@ -888,6 +996,9 @@ public class BridgeSession(
 
         /** A perf item for a `perf.tail`; [samples]: the client asked for sample lines. */
         class Perf(val item: PerfItem, val samples: Boolean) : Live
+
+        /** A stored analytics event for an `events.tail`. */
+        class Analytics(val event: AnalyticsEvent) : Live
     }
 
     private object StopWriting : RuntimeException()
@@ -896,6 +1007,7 @@ public class BridgeSession(
         public const val PROTOCOL_VERSION: Int = 1
 
         private val nextPerfSession = AtomicLong(0)
+        private const val NO_ANALYTICS = "analytics is absent from this app (no hopi-analytics in this build, or analytics left out of Hopi's start)"
         private const val NO_A11Y = "the accessibility audit is absent from this app (no hopi-a11y in this build; it is Android only)"
         private const val NO_PERF = "perf monitors are absent from this app (no hopi-perf in this build, or perf left out of Hopi's start)"
         private const val NO_REMOTE_CONTROL =

@@ -82,6 +82,22 @@ public final class dev/koga/hopi/connect/ErrorsKt {
 	public static synthetic fun visible$default (Ljava/lang/String;ZILjava/lang/Object;)Ljava/lang/String;
 }
 
+public final class dev/koga/hopi/connect/EventsClient {
+	public static final field ANALYTICS_UNSUPPORTED Ljava/lang/String;
+	public static final field Companion Ldev/koga/hopi/connect/EventsClient$Companion;
+	public fun <init> (Ldev/koga/hopi/connect/BridgeClient;)V
+	public final fun clear ()Ldev/koga/hopi/connect/Reply;
+	public final fun get (J)Ldev/koga/hopi/connect/Reply;
+	public final fun list (JILjava/lang/String;Ljava/lang/String;)Ljava/util/List;
+	public static synthetic fun list$default (Ldev/koga/hopi/connect/EventsClient;JILjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Ljava/util/List;
+	public final fun next (Ljava/lang/String;)Ldev/koga/hopi/connect/Reply;
+	public final fun tail (JLjava/lang/String;Ljava/lang/String;)V
+	public static synthetic fun tail$default (Ldev/koga/hopi/connect/EventsClient;JLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+}
+
+public final class dev/koga/hopi/connect/EventsClient$Companion {
+}
+
 public final class dev/koga/hopi/connect/ExitCode {
 	public static final field INSTANCE Ldev/koga/hopi/connect/ExitCode;
 	public static final field NOT_FOUND I
@@ -202,6 +218,35 @@ public final class dev/koga/hopi/connect/ProofCheck {
 	public fun <init> (Lkotlin/jvm/functions/Function0;Ljava/lang/String;)V
 	public final fun getExpected ()Lkotlin/jvm/functions/Function0;
 	public final fun getMismatch ()Ljava/lang/String;
+}
+
+public final class dev/koga/hopi/connect/RemoteAnalyticsEvent {
+	public static final field Companion Ldev/koga/hopi/connect/RemoteAnalyticsEvent$Companion;
+	public fun <init> (JJLjava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonObject;Lkotlinx/serialization/json/JsonObject;Z)V
+	public final fun getExtras ()Lkotlinx/serialization/json/JsonObject;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getParams ()Lkotlinx/serialization/json/JsonObject;
+	public final fun getPartial ()Z
+	public final fun getProvider ()Ljava/lang/String;
+	public final fun getSeq ()J
+	public final fun getTimeMs ()J
+}
+
+public final class dev/koga/hopi/connect/RemoteAnalyticsEvent$Companion {
+	public final fun decode (Lkotlinx/serialization/json/JsonObject;)Ldev/koga/hopi/connect/RemoteAnalyticsEvent;
+}
+
+public final class dev/koga/hopi/connect/RemoteAnalyticsStatus {
+	public static final field Companion Ldev/koga/hopi/connect/RemoteAnalyticsStatus$Companion;
+	public fun <init> (IJJJ)V
+	public final fun getDropped ()J
+	public final fun getEvicted ()J
+	public final fun getHeld ()I
+	public final fun getLimit ()J
+}
+
+public final class dev/koga/hopi/connect/RemoteAnalyticsStatus$Companion {
+	public final fun decode (Lkotlinx/serialization/json/JsonObject;)Ldev/koga/hopi/connect/RemoteAnalyticsStatus;
 }
 
 public final class dev/koga/hopi/connect/RemoteFrameSecond {

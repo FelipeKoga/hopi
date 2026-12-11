@@ -5,7 +5,7 @@ import dev.koga.hopi.core.store.HopiStore
 
 /**
  * Configuration of [Hopi.start]: what every tool shares (the store's caps, redaction, the summary
- * log, the agent bridge) and the tools' own settings ([rules]; [perf] and [perfRemoteControl]).
+ * log, the agent bridge) and the tools' own settings ([rules]; [perf] and [perfRemoteControl]; [analytics]).
  * Primitive members only, so Swift sees this class and no core type. The store is the process-wide
  * one every recorder shares, and its redaction is the union of every installation's lists. Called
  * first thing, before anything created the store, the start presets these caps, so they win over a
@@ -74,6 +74,13 @@ public class HopiStartConfig internal constructor() {
      * `-hopiPerf` still start monitors. Set at start only.
      */
     public var perfRemoteControl: Boolean = true
+
+    /**
+     * Starts the analytics debugger, so `HopiAnalytics.track` records (docs/design/analytics-debugger.md):
+     * off by default. The Gradle plugin's `Hopi` sets it from `analytics { enabled = true }` and the
+     * module's `debugImplementation` of `hopi-analytics`.
+     */
+    public var analytics: Boolean = false
 
     internal val redactedHeaders = mutableListOf<String>()
     internal val redactedQueryParameters = mutableListOf<String>()

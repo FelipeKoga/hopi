@@ -62,6 +62,8 @@ hopi {
     enabled.set(hopiCapture)
     // The CLI and the macOS viewer reach the app through its bridge.
     agentBridge.set(true)
+    // The analytics debugger (docs/design/analytics-debugger.md), off by default in the plugin.
+    analytics { enabled.set(true) }
     // Capture's caps, read at build time and preset for the store at start: the giant-body
     // measurements and DeviceViewerUiTest's 5 MB body install the debug build with
     // `-Psample.maxBodyBytes=8388608` (a body cap is clamped to half the store's,
@@ -73,14 +75,16 @@ hopi {
 dependencies {
     // Hopi's runtimes, debug only, as an app declares them: the network capture (whose tool also
     // registers the Ktor plugin's recorder), the performance monitors (registered for `hopi perf
-    // start`, the Perf panel and the perf lab's HopiPerf calls, none started until asked) and the
-    // accessibility audit (`hopi a11y`, which walks a screen only when asked). Release
+    // start`, the Perf panel and the perf lab's HopiPerf calls, none started until asked), the
+    // accessibility audit (`hopi a11y`, which walks a screen only when asked) and the analytics
+    // debugger (the events the sample passes to HopiAnalytics.track, `hopi events`). Release
     // gets no runtime (its release guard fails a build that resolves one), only hopi-api and the
     // thin hopi-ktor, which the shared module names in every build.
     if (hopiCapture) {
         debugImplementation(project(":hopi-network"))
         debugImplementation(project(":hopi-perf"))
         debugImplementation(project(":hopi-a11y"))
+        debugImplementation(project(":hopi-analytics"))
     }
     implementation(project(":sample:shared"))
     // The third-party stand-in: its own OkHttp and HttpURLConnection, no Hopi.
@@ -103,8 +107,8 @@ dependencies {
  *   no runtime, as a project or as `io.github.felipekoga.hopi` coordinates; and the APK's Hopi classes are
  *   exactly the classes their jars hold (unminified);
  * - no type of `dev.koga.hopi.core`, `.android`, `.perf.internal`, `.ui`, `.network`, `.urlsession`,
- *   `.start` or `.a11y` is defined or even referenced (an instrumented call site would reference a hook
- *   type), with no exemption, and no class calls a hook;
+ *   `.start`, `.a11y` or `.analytics.internal` is defined or even referenced (an instrumented call site
+ *   would reference a hook type), with no exemption, and no class calls a hook;
  * - the negative control: OkHttp's `RealCall` still calls `OkHttpClient.interceptors()` and the fake
  *   SDK still calls `URL.openConnection()`, so the check is known to look at the right code;
  * - the merged manifest declares no provider, activity, service or receiver of `dev.koga.hopi.`
@@ -214,6 +218,8 @@ abstract class VerifyReleaseHasNoRuntime : DefaultTask() {
         val FORBIDDEN_PACKAGES = listOf(
             "dev/koga/hopi/core/", "dev/koga/hopi/android/", "dev/koga/hopi/perf/internal/", "dev/koga/hopi/ui/",
             "dev/koga/hopi/network/", "dev/koga/hopi/urlsession/", "dev/koga/hopi/start/", "dev/koga/hopi/a11y/",
+            // Not all of analytics/: HopiAnalytics, which the app calls in every build, is hopi-api's.
+            "dev/koga/hopi/analytics/internal/",
         )
         val MANIFEST_COMPONENTS = listOf("provider", "activity", "service", "receiver")
         val INTERCEPTORS = MethodRef(HookDescriptors.OKHTTP_CLIENT, HookDescriptors.INTERCEPTORS, HookDescriptors.INTERCEPTORS_DESCRIPTOR)
@@ -264,7 +270,7 @@ abstract class VerifyDebugCapture : DefaultTask() {
         val dex = DexReader.ofApk(apk)
         val problems = mutableListOf<String>()
         val projects = hopiComponents.get()
-        val required = setOf(":hopi-a11y", ":hopi-api", ":hopi-core", ":hopi-ktor", ":hopi-network", ":hopi-perf")
+        val required = setOf(":hopi-a11y", ":hopi-analytics", ":hopi-api", ":hopi-core", ":hopi-ktor", ":hopi-network", ":hopi-perf")
         if (!projects.containsAll(required)) problems += "the debug runtime classpath holds ${projects.sorted()}, expected $required"
 
         val hookCallers = dex.callersOf(OKHTTP_HOOK)
@@ -289,6 +295,8 @@ abstract class VerifyDebugCapture : DefaultTask() {
         if (!ktorRecorder) problems += "the debug APK holds no $KTOR_HOOKS"
         val a11yEntry = A11Y_ENTRY in dex.definedClasses
         if (!a11yEntry) problems += "the debug APK holds no $A11Y_ENTRY"
+        val analyticsEntry = ANALYTICS_ENTRY in dex.definedClasses
+        if (!analyticsEntry) problems += "the debug APK holds no $ANALYTICS_ENTRY"
         // The perf monitors: the tool the generated configuration lists, and the calls they are built on.
         val perfEntry = PERF_ENTRY in dex.definedClasses
         if (!perfEntry) problems += "the debug APK holds no $PERF_ENTRY"
@@ -304,6 +312,7 @@ abstract class VerifyDebugCapture : DefaultTask() {
             appendLine("perf entry packaged: $perfEntry; perf monitor calls: ${perfCalls.map { it.name }}")
             appendLine("ktor recorder packaged: $ktorRecorder")
             appendLine("accessibility entry packaged: $a11yEntry")
+            appendLine("analytics entry packaged: $analyticsEntry")
         }
         if (problems.isNotEmpty()) throw GradleException("The debug APK is not instrumented as expected:\n- " + problems.joinToString("\n- ") + "\n" + summary)
         report.get().asFile.writeText(summary)
@@ -317,6 +326,7 @@ abstract class VerifyDebugCapture : DefaultTask() {
         const val RULE_ENGINE = "dev/koga/hopi/core/rules/RuleEngine"
         const val PERF_ENTRY = "dev/koga/hopi/perf/internal/PerfEntry"
         const val A11Y_ENTRY = "dev/koga/hopi/a11y/internal/A11yEntry"
+        const val ANALYTICS_ENTRY = "dev/koga/hopi/analytics/internal/AnalyticsEntry"
         const val KTOR_HOOKS = "dev/koga/hopi/network/internal/ktor/KtorHooks"
     }
 }

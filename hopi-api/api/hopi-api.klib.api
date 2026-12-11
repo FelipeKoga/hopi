@@ -182,6 +182,13 @@ open class dev.koga.hopi.rules/HopiRuleOptions { // dev.koga.hopi.rules/HopiRule
     final fun sources(kotlin/Array<out dev.koga.hopi.rules/HopiSource>...) // dev.koga.hopi.rules/HopiRuleOptions.sources|sources(kotlin.Array<out|dev.koga.hopi.rules.HopiSource>...){}[0]
 }
 
+final object dev.koga.hopi.analytics/HopiAnalytics { // dev.koga.hopi.analytics/HopiAnalytics|null[0]
+    final val isActive // dev.koga.hopi.analytics/HopiAnalytics.isActive|{}isActive[0]
+        final fun <get-isActive>(): kotlin/Boolean // dev.koga.hopi.analytics/HopiAnalytics.isActive.<get-isActive>|<get-isActive>(){}[0]
+
+    final fun track(kotlin/String, kotlin/String, kotlin.collections/Map<kotlin/String, kotlin/Any?> = ..., kotlin.collections/Map<kotlin/String, kotlin/Any?> = ...) // dev.koga.hopi.analytics/HopiAnalytics.track|track(kotlin.String;kotlin.String;kotlin.collections.Map<kotlin.String,kotlin.Any?>;kotlin.collections.Map<kotlin.String,kotlin.Any?>){}[0]
+}
+
 final object dev.koga.hopi.perf/HopiPerf { // dev.koga.hopi.perf/HopiPerf|null[0]
     final val running // dev.koga.hopi.perf/HopiPerf.running|{}running[0]
         final fun <get-running>(): kotlin.collections/Set<dev.koga.hopi.perf/HopiMonitor> // dev.koga.hopi.perf/HopiPerf.running.<get-running>|<get-running>(){}[0]

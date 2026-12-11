@@ -6,12 +6,12 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
 }
 
-description = "Hopi.start { }, the iOS entry a Debug framework exports and the JVM entry: it starts the network and perf tools."
+description = "Hopi.start { }, the iOS entry a Debug framework exports and the JVM entry: it starts the network, perf and analytics tools."
 apply(from = rootProject.file("gradle/publishing.gradle.kts"))
 
 // The iOS and JVM entry (docs/ARCHITECTURE.md, "Consumer API"): `Hopi.shared.start { … }` from
 // Swift, or `Hopi.start { … }` first in a JVM app's `main`, runs core's start sequence with the
-// network tool and perf's. Only a Debug framework links and exports it; its public API names no
+// network tool, perf's and, when asked for, the analytics debugger's. Only a Debug framework links and exports it; its public API names no
 // core or runtime type, so it adds `Hopi` and `HopiStartConfig` to Swift's header and nothing else.
 // A JVM app names it only where it records (there is no JVM release guard).
 kotlin {
@@ -38,6 +38,7 @@ kotlin {
             implementation(project(":hopi-core"))
             implementation(project(":hopi-network"))
             implementation(project(":hopi-perf"))
+            implementation(project(":hopi-analytics"))
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

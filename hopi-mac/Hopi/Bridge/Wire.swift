@@ -22,6 +22,8 @@ nonisolated struct Hello: Decodable, Sendable {
     let fullBodies: Bool?
     /// Whether `a11y.audit` and `a11y.tree` work here (`hopi-a11y`, Android).
     let a11y: Bool?
+    /// Whether `events.*` work here (`hopi-analytics`).
+    let analytics: Bool?
     /// Android only: what the app wrote to its private storage.
     let proof: String?
 }
@@ -291,6 +293,104 @@ nonisolated struct PerfEvent: Decodable, Sendable, Hashable, Identifiable {
     let trace: String?
 
     var id: Int64 { seq }
+}
+
+// MARK: - Analytics
+
+/// Any JSON value of an event's params or extras.
+nonisolated indirect enum JSONValue: Decodable, Sendable, Hashable {
+    case null
+    case bool(Bool)
+    case integer(Int64)
+    case number(Double)
+    case string(String)
+    case array([JSONValue])
+    case object([String: JSONValue])
+
+    init(from decoder: any Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        if value.decodeNil() {
+            self = .null
+        } else if let bool = try? value.decode(Bool.self) {
+            self = .bool(bool)
+        } else if let integer = try? value.decode(Int64.self) {
+            self = .integer(integer)
+        } else if let number = try? value.decode(Double.self) {
+            self = .number(number)
+        } else if let string = try? value.decode(String.self) {
+            self = .string(string)
+        } else if let array = try? value.decode([JSONValue].self) {
+            self = .array(array)
+        } else {
+            self = .object(try value.decode([String: JSONValue].self))
+        }
+    }
+
+    /// The value on one line.
+    var text: String {
+        switch self {
+        case .null: "null"
+        case .bool(let value): String(value)
+        case .integer(let value): String(value)
+        case .number(let value): String(value)
+        case .string(let value): value
+        case .array(let values): "[" + values.map(\.text).joined(separator: ", ") + "]"
+        case .object(let fields): "{" + fields.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value.text)" }.joined(separator: ", ") + "}"
+        }
+    }
+}
+
+/// One `{"type":"event",…}` line of `events.tail`.
+nonisolated struct AnalyticsEvent: Decodable, Sendable, Hashable, Identifiable {
+    let seq: Int64
+    let time: Int64
+    let provider: String
+    let name: String
+    let params: [String: JSONValue]
+    let extras: [String: JSONValue]
+    /// A bound cut something from the values.
+    let partial: Bool?
+
+    var id: Int64 { seq }
+
+    /// One row per leaf value, nested ones under their path (`items[0].sku`), keys sorted.
+    static func rows(_ fields: [String: JSONValue]) -> [ValueRow] {
+        var rows: [ValueRow] = []
+        func add(_ path: String, _ value: JSONValue) {
+            switch value {
+            case .object(let nested) where !nested.isEmpty:
+                for (key, child) in nested.sorted(by: { $0.key < $1.key }) { add("\(path).\(key)", child) }
+            case .array(let items) where !items.isEmpty:
+                for (index, child) in items.enumerated() { add("\(path)[\(index)]", child) }
+            default:
+                rows.append(ValueRow(key: path, value: value.text))
+            }
+        }
+        for (key, value) in fields.sorted(by: { $0.key < $1.key }) { add(key, value) }
+        return rows
+    }
+
+    struct ValueRow: Hashable, Identifiable {
+        let key: String
+        let value: String
+        var id: String { key }
+    }
+
+    /// `key=value` of every leaf, params then extras: the table's preview and what the filter reads.
+    var summary: String {
+        (Self.rows(params) + Self.rows(extras)).map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+    }
+
+    func matches(_ query: String) -> Bool {
+        query.isEmpty || name.localizedCaseInsensitiveContains(query)
+            || provider.localizedCaseInsensitiveContains(query)
+            || summary.localizedCaseInsensitiveContains(query)
+    }
+}
+
+/// The reply to `events.clear`.
+nonisolated struct EventsCleared: Decodable, Sendable {
+    let cleared: Int64?
 }
 
 extension WireError: LocalizedError {

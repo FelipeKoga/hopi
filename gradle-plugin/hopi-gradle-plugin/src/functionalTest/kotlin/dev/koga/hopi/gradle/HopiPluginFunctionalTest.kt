@@ -429,6 +429,7 @@ class HopiPluginFunctionalTest {
                 val guardCase = providers.gradleProperty("hopi.guardCase").orNull
                 if (guardCase == "coordinates") dependencies { "releaseImplementation"("io.github.felipekoga.hopi:hopi-network:$version") }
                 if (guardCase == "transitive") dependencies { "implementation"(project(":sdk")) }
+                if (guardCase == "compileOnly") dependencies { "compileOnly"("io.github.felipekoga.hopi:hopi-network:$version") }
                 """.trimIndent() + "\n",
         )
         consumer.write("app/src/main/AndroidManifest.xml", MANIFEST)
@@ -438,6 +439,9 @@ class HopiPluginFunctionalTest {
         assertGuardFailed(consumer, byCoordinates, network, network, core)
         val byLibrary = runner(consumer, ":app:assembleRelease", "-Phopi.guardCase=transitive").buildAndFail()
         assertGuardFailed(consumer, byLibrary, network, "$network (via ${projectComponent(":sdk")})", core)
+        // compileOnly would compile, package nothing and fail at run time: the compile classpath is walked too.
+        val byCompileOnly = runner(consumer, ":app:assembleRelease", "-Phopi.guardCase=compileOnly").buildAndFail()
+        assertGuardFailed(consumer, byCompileOnly, network, network, core)
     }
 
     /**
@@ -494,7 +498,7 @@ class HopiPluginFunctionalTest {
         assertEquals("true", debugReport["iosMain generated"], "Hopi's directory is an iosMain source directory")
         val debugSetup = setup.readText()
         assertTrue("        dev.koga.hopi.start.Hopi.start {\n" in debugSetup, debugSetup)
-        for (line in listOf("agentBridge = true", "persistRules = false", "maxBodyBytes = 1024L", "redactHeaders(\"X-Api-Key\")", "network = true", "perf = true", "rules = true")) {
+        for (line in listOf("agentBridge = true", "persistRules = false", "maxBodyBytes = 1024L", "redactHeaders(\"X-Api-Key\")", "network = true", "perf = true", "rules = true", "analytics = false")) {
             assertTrue("            $line\n" in debugSetup, "$line in $debugSetup")
         }
 

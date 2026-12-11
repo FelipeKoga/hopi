@@ -146,6 +146,15 @@ private fun SampleContent(platformActions: List<PlatformAction>, launchAction: P
         LaunchedEffect(Unit) { diagnostics.add(launchAction.run()) }
     }
 
+    val screen = when (route) {
+        Route.Items -> "items"
+        is Route.Detail -> "detail"
+        Route.NewItem -> "new_item"
+        Route.Diagnostics -> "diagnostics"
+        Route.PerfLab -> "perf_lab"
+    }
+    LaunchedEffect(screen) { SampleAnalytics.screen(screen) }
+
     // ui-backhandler's BackHandler: a detail goes back to the list, any other tab to the list.
     @Suppress("DEPRECATION")
     BackHandler(enabled = route != Route.Items) {
@@ -322,6 +331,7 @@ private fun NewItemScreen(onCreated: (Long) -> Unit) {
                     scope.launch {
                         try {
                             val created = SampleHttp.api.create(ItemDraft(title.trim(), parsedPrice, description.trim()))
+                            SampleAnalytics.itemCreated(created.id, title.trim(), parsedPrice)
                             title = ""
                             price = ""
                             description = ""
@@ -373,7 +383,7 @@ private fun DiagnosticsScreen(platformActions: List<PlatformAction>, results: Mu
                 scope.launch { results.add(runGiant(SampleHttp.client, GiantSpec.parse("mb=8;runs=1"))) }
             })
             SampleButton("Perf lab (jank, hangs, CPU, memory)", primary = false, modifier = Modifier.fillMaxWidth(), onClick = onPerfLab)
-            platformActions.forEach { action ->
+            (listOf(analyticsSamplesAction) + platformActions).forEach { action ->
                 SampleButton(action.label, primary = false, modifier = Modifier.fillMaxWidth(), onClick = {
                     results.clear()
                     scope.launch { results.add(action.run()) }
