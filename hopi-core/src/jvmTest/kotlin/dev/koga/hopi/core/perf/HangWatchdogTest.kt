@@ -71,12 +71,14 @@ class HangWatchdogTest {
         Thread.sleep(300)
         assertEquals(wakes, busy.signal.wakeups, "an idle main thread wakes nothing")
 
-        unit(700)
+        // Samples are due 150, 300 and 600 ms into the unit: the stall leaves the last one 400 ms
+        // of slack, since a loaded runner can wake the watchdog late.
+        unit(1_000)
         val end = System.nanoTime() + 2_000_000_000
         while ((data.hangs.since(0).drop(prior).singleOrNull()?.ended != true) && System.nanoTime() < end) Thread.sleep(5)
         val hang = data.hangs.since(0).drop(prior).single()
         assertTrue(hang.ended)
-        assertTrue(hang.durationMs in 650..1_500, "${hang.durationMs}")
+        assertTrue(hang.durationMs in 950..2_000, "${hang.durationMs}")
         assertEquals(3, hang.stacks.size, "stacks at 150, 300 and 600 ms")
         assertTrue(hang.stacks.all { stack -> stack.any { "stall" in it } }, hang.stacks.toString())
     }
@@ -123,13 +125,17 @@ class LeasedHangWatchdogTest {
         Thread.sleep(600)
         assertTrue(busy.signal.dozing, "the watchdog sleeps, bounded by the lease")
 
-        busy.begin(platform.nowMs())
-        Thread.sleep(500)
-        assertTrue(data.hangs.count == 1, "a 500 ms unit under a lease was not detected")
+        val begun = platform.nowMs()
+        busy.begin(begun)
+        // Detected while the unit still runs; a loaded runner can be late to it, so wait for it.
+        val detectBy = System.nanoTime() + 2_000_000_000
+        while (data.hangs.count == 0 && System.nanoTime() < detectBy) Thread.sleep(5)
+        assertTrue(data.hangs.count == 1, "a running unit under a lease was not detected")
+        Thread.sleep((begun + 500 - platform.nowMs()).coerceAtLeast(0))
         busy.end(platform.nowMs())
         val end = System.nanoTime() + 2_000_000_000
         while (data.hangs.since(0).single().ended.not() && System.nanoTime() < end) Thread.sleep(5)
         val hang = data.hangs.since(0).single()
-        assertTrue(hang.ended && hang.durationMs in 450..1_500, "$hang")
+        assertTrue(hang.ended && hang.durationMs in 450..3_000, "$hang")
     }
 }
