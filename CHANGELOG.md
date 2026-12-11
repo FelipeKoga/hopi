@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- Analytics debugger, in the new `hopi-analytics` runtime (debug builds only, off by default): `HopiAnalytics.track` in `hopi-api` for the app's own analytics wrapper, with `hopi events` (NDJSON with `--json`), the `events.*` bridge commands, a log line and an Events view in the macOS viewer (⌘5). Values are shown in full; credential keys are redacted. It reads no traffic.
 - Accessibility audit for Android 14 (API 34) and newer, in the new `hopi-a11y` runtime (`debugImplementation`, debug builds only): missing labels, touch targets under 48 dp, unlabeled inputs and focus order, with `hopi a11y`, `hopi a11y tree`, the `a11y.audit` and `a11y.tree` bridge commands, a log line, and a Tree view in the macOS viewer (⌘4). iOS is not covered.
 - An agent skill (`skills/hopi`), installable with `npx skills add FelipeKoga/hopi`.
 - The CLI as a release download: `hopi-cli.tar.gz`, always available at `releases/latest/download/hopi-cli.tar.gz`.

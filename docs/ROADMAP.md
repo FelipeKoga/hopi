@@ -79,13 +79,13 @@ The original sketch, kept for the record:
 - **FPS overlay.** Derived from the frame-timing source above, never a separate timer.
 
 ### Analytics debugger
-Explore. A live, readable list of the analytics events of the current app session, so a developer
-sees what was sent without a provider's console. It shows events; it does not validate them (the
-owner's decision, 2026-12-10). Design in `docs/design/analytics-debugger.md`.
+Built, not released. A live, readable list of the analytics events of the current app session, so a
+developer sees them without a provider's console. It shows events; it does not validate them, and it
+reads no traffic (the owner's decisions). Design and measurements in
+`docs/design/analytics-debugger.md`.
 - **Capture.** `HopiAnalytics.track(provider, name, params, extras)` called by the app's own
-  analytics wrapper (API in `hopi-api`, runtime `hopi-analytics`), and, for providers whose uploads
-  can be read, decoding what network capture records. No swizzling, no interception of vendor SDK
-  internals.
+  analytics wrapper (API in `hopi-api`, runtime `hopi-analytics`). No swizzling, no interception
+  of vendor SDK internals.
 - **Output.** The macOS viewer, an NDJSON log line and `hopi events --json`, all with parameter
   values, which can contain personal data.
 

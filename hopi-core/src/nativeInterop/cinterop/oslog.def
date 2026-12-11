@@ -43,3 +43,17 @@ static inline os_log_t hopi_os_log_perf_handle(void) {
 static inline void hopi_os_log_perf_line(const char *line) {
     os_log(hopi_os_log_perf_handle(), "%{public}s", line);
 }
+
+// Analytics lines (docs/design/analytics-debugger.md, "Log line"): the same subsystem, category `analytics`.
+static inline os_log_t hopi_os_log_analytics_handle(void) {
+    static os_log_t handle;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        handle = os_log_create("dev.koga.hopi", "analytics");
+    });
+    return handle;
+}
+
+static inline void hopi_os_log_analytics_line(const char *line) {
+    os_log(hopi_os_log_analytics_handle(), "%{public}s", line);
+}

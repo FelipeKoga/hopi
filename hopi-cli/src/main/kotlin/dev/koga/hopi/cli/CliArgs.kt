@@ -48,6 +48,10 @@ internal enum class Command(val wireName: String, val ids: Ids, val flags: Set<S
     Hangs("hangs", Ids.NONE, TARGET_FLAGS + setOf("--json", "--since", "--limit", "--stack-frames")),
     A11yAudit("a11y", Ids.NONE, TARGET_FLAGS + "--json"),
     A11yTree("a11y tree", Ids.NONE, TARGET_FLAGS + "--json"),
+    Events("events", Ids.NONE, TARGET_FLAGS + EVENT_FILTER_FLAGS + setOf("--json", "--since", "--limit")),
+    EventsTail("events tail", Ids.NONE, TARGET_FLAGS + EVENT_FILTER_FLAGS + setOf("--json", "--since", "--max", "--duration")),
+    EventsGet("events get", Ids.ONE, TARGET_FLAGS + "--json"),
+    EventsClear("events clear", Ids.NONE, TARGET_FLAGS + "--json"),
     ;
 
     val takesId: Boolean get() = ids != Ids.NONE
@@ -58,11 +62,17 @@ internal enum class Command(val wireName: String, val ids: Ids, val flags: Set<S
     /** A perf command (docs/design/perf-monitors.md, "CLI"): sent only after `hello` was verified, like the rules. */
     val isPerfCommand: Boolean get() = ordinal in PerfStart.ordinal..Hangs.ordinal
 
+    /** An analytics command (`hopi events`): its ids are event seqs and its --since is one too. */
+    val isEventCommand: Boolean get() = ordinal in Events.ordinal..EventsClear.ordinal
+
     val isAdd: Boolean get() = this == MockAdd || this == FailAdd || this == DelayAdd || this == EditAdd
 }
 
 /** The nouns whose commands are two words (`mock add`, `rules ls`). */
 private val NOUNS = setOf("mock", "fail", "delay", "edit", "rules", "perf")
+
+/** `hopi events tail|get|clear`; a bare `hopi events` lists. */
+private val EVENT_SUBCOMMANDS = setOf("tail", "get", "clear")
 
 /** Flags that may be given more than once; their values are kept in order. */
 internal val REPEATABLE: Set<String> = setOf(
@@ -87,6 +97,9 @@ private val REQUEST_EDIT_FLAGS: Set<String>
     )
 
 private val TARGET_FLAGS: Set<String> get() = setOf("--app", "--platform", "--device", "--bridge-file")
+
+/** `hopi events`: an exact provider and an exact event name (docs/design/analytics-debugger.md). */
+private val EVENT_FILTER_FLAGS: Set<String> get() = setOf("--provider", "--name")
 
 /** `list` and `tail`: see [TransactionFilter]. */
 private val FILTER_FLAGS: Set<String> get() = setOf("--url", "--method", "--status")
@@ -132,7 +145,8 @@ internal fun parseInvocation(argv: kotlin.collections.List<String>): Invocation 
     // Only in a flag's place: `--label -h` is a label, not a request for help.
     if (argv.isEmpty() || argv[0] in HELP || argv[0] == "help" && argv.size == 1) return Invocation.Help
     // `a11y` is a command on its own and the noun of `a11y tree`.
-    val twoWords = argv[0] in NOUNS || argv[0] == "a11y" && argv.getOrNull(1) == "tree"
+    val eventsSub = argv[0] == "events" && argv.getOrNull(1) in EVENT_SUBCOMMANDS
+    val twoWords = argv[0] in NOUNS || eventsSub || argv[0] == "a11y" && argv.getOrNull(1) == "tree"
     if (twoWords && argv.getOrNull(1) in HELP) return Invocation.Help
     val name = if (twoWords) argv[0] + " " + (argv.getOrNull(1) ?: throw usageError("${argv[0]} needs a subcommand")) else argv[0]
     val command = Command.entries.firstOrNull { it.wireName == name }
@@ -191,13 +205,28 @@ internal fun parseInvocation(argv: kotlin.collections.List<String>): Invocation 
         it.toIntOrNull()?.takeIf { n -> n in 1..MAX_LIMIT } ?: throw usageError("--limit must be 1..$MAX_LIMIT")
     } ?: DEFAULT_LIMIT
     val since = values["--since"]?.let {
-        it.toLongOrNull()?.takeIf { n -> n >= 0 } ?: throw usageError(if (command.isPerfCommand) "--since must be a perf event seq ≥ 0" else "--since must be a transaction id ≥ 0")
+        it.toLongOrNull()?.takeIf { n -> n >= 0 } ?: throw usageError(
+            when {
+                command.isPerfCommand -> "--since must be a perf event seq ≥ 0"
+                command.isEventCommand -> "--since must be an event seq ≥ 0"
+                else -> "--since must be a transaction id ≥ 0"
+            },
+        )
     } ?: 0L
     val ids = positional.map { raw ->
-        raw.toLongOrNull()?.takeIf { it >= 1 } ?: throw usageError("${if (command.isRuleCommand) "rule" else "transaction"} id must be a number ≥ 1, not '$raw'")
+        raw.toLongOrNull()?.takeIf { it >= 1 } ?: throw usageError(
+            when {
+                command.isRuleCommand -> "rule id must be a number ≥ 1, not '$raw'"
+                command.isEventCommand -> "event seq must be a number ≥ 1, not '$raw'"
+                else -> "transaction id must be a number ≥ 1, not '$raw'"
+            },
+        )
     }
     if (command.takesId && ids.isEmpty()) {
-        throw usageError("${command.wireName} needs a ${if (command.ids == Ids.MANY) "rule id" else "transaction id"}")
+        throw usageError(
+            if (command.isEventCommand) "${command.wireName} needs an event seq (hopi events lists them)"
+            else "${command.wireName} needs a ${if (command.ids == Ids.MANY) "rule id" else "transaction id"}",
+        )
     }
     if (command.isAdd && values["--match"] == null && !(command == Command.MockAdd && values["--from"] != null)) {
         throw usageError("${command.wireName} needs --match '<METHODS> <URL-PATTERN>'" + if (command == Command.MockAdd) " (or --from <id> alone)" else "")
@@ -279,6 +308,15 @@ internal val USAGE_TEXT: String = """
     |                unlabeled inputs, focus order
     |  a11y tree     that screen's accessibility tree, as a screen reader gets it
     |
+    |Analytics (the app needs hopi-analytics in its debug build; events come from HopiAnalytics.track):
+    |  events        the newest events (--limit, default $DEFAULT_LIMIT), oldest first: provider, name, params
+    |                and extras with their values; a credential value shows as "<redacted>"
+    |  events tail   events as they are tracked, until interrupted; --since N replays the held ones after N
+    |                first (0: all); --max N lines or --duration D
+    |  events get <seq>   one event with every param and extra on its own line
+    |  events clear  drop every held event
+    |  --provider <p>, --name <n> on events and events tail: only events with that provider or name
+    |
     |Options:
     |  --app <id>              applicationId (Android) or bundle id (iOS); when left out, the only
     |                          app hopi apps finds (with --platform and --device narrowing the search)
@@ -295,10 +333,11 @@ internal val USAGE_TEXT: String = """
     |  --status <S,...>        list, tail, export, wait: only these codes, classes, failed or pending (404,5xx,failed);
     |                          list keeps the newest --limit that match
     |  --since <id>            list, tail, wait, export: only transactions with a greater id;
-    |                          perf snapshot, perf tail, hangs: only events with a greater seq
+    |                          perf snapshot, perf tail, hangs: only events with a greater seq;
+    |                          events, events tail: only analytics events with a greater seq
     |  -h, --help              this help
     |
     |Exit codes: 0 ok, 1 usage, 2 not reachable (no device, app not running or suspended, bridge
     |off), 3 not found, 4 unsupported (rules off or absent, no perf monitors in the app, a monitor
-    |the platform lacks, no accessibility audit, or Android older than 14), 5 rejected by the app, 6 timeout (wait).
+    |the platform lacks, no accessibility audit, no analytics, or Android older than 14), 5 rejected by the app, 6 timeout (wait).
 """.trimMargin()

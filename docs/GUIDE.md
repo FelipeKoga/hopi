@@ -23,6 +23,7 @@ troubleshooting and building from source. The design contract is
 - [Rules: mock, fail, delay, edit](#rules-mock-fail-delay-edit)
 - [Performance monitors: frames, hangs, CPU, memory](#performance-monitors-frames-hangs-cpu-memory)
 - [Accessibility audit (Android)](#accessibility-audit-android)
+- [Analytics events](#analytics-events)
 - [Measured performance](#measured-performance)
 - [Sample app](#sample-app)
 - [Troubleshooting](#troubleshooting)
@@ -197,6 +198,7 @@ records Ktor's engines without it, and it is what records on the JVM (see
 | `hopi-ktor` | The Ktor client plugin, the same thin artifact in every build: it installs the recorder a debug build's network runtime registered (Android with the Gradle plugin and `hopi-network` declared, the JVM after `Hopi.start`) and nothing elsewhere (a release build, iOS); no `hopi-core`. It brings `hopi-api` |
 | `hopi-network` | The network runtime: automatic OkHttp and `HttpURLConnection` capture on Android, URLSession capture on iOS, and their rules, plus the Ktor plugin's recorder on Android and the JVM: named by the app as `debugImplementation` (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM |
 | `hopi-perf` | The performance monitors (frames, hangs, CPU, memory) behind `HopiPerf`, each off until started: named by the app as `debugImplementation`, optionally (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM (CPU and memory there) |
+| `hopi-analytics` | The analytics debugger ([Analytics events](#analytics-events)): shows the app's `HopiAnalytics.track` calls on the log line, the bridge and the macOS viewer, off until enabled: named by the app as `debugImplementation`, optionally (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM |
 
 `hopi-core` (shared by the runtimes, and the runtime behind `HopiRules`; it comes with them) and
 `hopi-instrument` (the plugin's rewriter) are published too. You never name `hopi-core`; you name
@@ -204,7 +206,7 @@ records Ktor's engines without it, and it is what records on the JVM (see
 iOS), and not at all on the JVM, where `hopi-start` brings them. The
 release guards refuse a build that links a runtime where it does not belong, whoever named it (your
 module or a library): the plugin fails an Android release
-variant whose runtime classpath holds `hopi-core`, `hopi-network`, `hopi-perf` or `hopi-start`, and
+variant whose runtime classpath holds `hopi-core`, `hopi-network`, `hopi-perf`, `hopi-analytics` or `hopi-start`, and
 the iOS release guard a Release framework link whose classpath does. Each KMP artifact has its
 Android, JVM, `iosArm64` and `iosSimulatorArm64` publications with sources and Gradle module
 metadata (`hopi-start` has the JVM and the two iOS ones), so `io.github.felipekoga.hopi:hopi-ktor:0.1.0` in
@@ -263,7 +265,7 @@ runtimes.
 
 Every release variant also gets the release guard, `hopiReleaseGuard<Variant>`, which runs before
 the variant's build (before any compile or dex task of the variant) and fails it when its runtime
-classpath holds `hopi-core`, `hopi-network`, `hopi-perf` or `hopi-start`, as a project or by its
+classpath holds `hopi-core`, `hopi-network`, `hopi-perf`, `hopi-analytics` or `hopi-start`, as a project or by its
 coordinates, naming each with what brings it (`io.github.felipekoga.hopi:hopi-network:0.1.0 (via project ':sdk')`)
 and saying which to declare as `debugImplementation` instead of `implementation` or
 `<buildType>Implementation` (those something other than a runtime brings, not the `hopi-core` a
@@ -368,7 +370,7 @@ of the module's Kotlin/Native targets (Xcode's Release configuration, a custom o
 `KOTLIN_FRAMEWORK_BUILD_TYPE=release`, the Release half of `assemble<Name>XCFramework`, which one
 invocation links together with the Debug half, so that invocation fails with
 `-Phopi.enabled=true`, while `assemble<Name>DebugXCFramework` links Debug only, and CocoaPods' pod
-frameworks): it fails when the binary's classpath holds `hopi-core`, `hopi-network`, `hopi-perf`
+frameworks): it fails when the binary's classpath holds `hopi-core`, `hopi-network`, `hopi-perf`, `hopi-analytics`
 or `hopi-start`, as the Android guard does, and names the fixes (`hopi-api` and the thin
 `hopi-ktor` pass). A module that names a runtime itself fails there in every build. Dead-code
 elimination is no substitute (see [What reaches a release build](#what-reaches-a-release-build)).
@@ -969,6 +971,53 @@ The sample app has screens with known faults:
 `adb shell am start -S -n dev.koga.hopi.sample/.MainActivity --es a11y native` (or `compose`, `large`).
 Design and measured cost: [accessibility-audit.md](design/accessibility-audit.md).
 
+## Analytics events
+
+A live list of the events your analytics wrapper sends, in debug builds only. Hopi reads no traffic:
+it shows what your code passes to `HopiAnalytics.track`, and nothing an SDK logs by itself. Off by
+default (not in 0.1.0; it comes with the next release, or build from source). Add the runtime and
+turn it on:
+
+```kotlin
+hopi {
+    analytics { enabled.set(true) }
+}
+
+dependencies {
+    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:<version>")
+}
+```
+
+Then call it from the one function your app logs events through. `hopi-api` is linked in every
+build and does nothing without the runtime:
+
+```kotlin
+// commonMain or main: implementation("io.github.felipekoga.hopi:hopi-api:<version>")
+fun logEvent(name: String, params: Map<String, Any?>) {
+    HopiAnalytics.track("firebase", name, params, extras = mapOf("session_id" to sessionId))
+    vendorSdk.logEvent(name, params)   // your code, unchanged
+}
+```
+
+A JVM app turns it on with `analytics = true` in `Hopi.start { }`.
+
+```bash
+hopi events --app <id>                 # the newest events, every value; --json for NDJSON
+hopi events tail --app <id>            # live
+hopi events get 12 --app <id>          # one event, a param per line
+hopi events clear --app <id>
+```
+
+The same events are in the macOS viewer (Events, ⌘5) and on the log line (tag `HopiAnalytics`, iOS
+category `analytics`).
+
+> [!WARNING]
+> Values are shown in full, personal data included, on every surface and in the device log. Only
+> credential keys (`api_key`, `token`, `password`, `secret`, `authorization` and the like) show as
+> `<redacted>`.
+
+Limits and measured cost: [analytics-debugger.md](design/analytics-debugger.md).
+
 ## Measured performance
 
 Measured so far (the methods and caveats are in the architecture doc). Physical devices have not
@@ -1086,7 +1135,7 @@ Each symptom points at the section that covers it.
 - **A rule command exits with 4**: rules are off or absent in the app's Hopi (`rules = false`). See
   [Rules](#rules-mock-fail-delay-edit).
 - **A release build fails in `hopiReleaseGuard<Variant>` or the iOS release guard**: its classpath
-  holds `hopi-core`, `hopi-network`, `hopi-perf` or `hopi-start`, named by a module, yours or a
+  holds `hopi-core`, `hopi-network`, `hopi-perf`, `hopi-analytics` or `hopi-start`, named by a module, yours or a
   library's (on Android, other than as `debugImplementation`); the message names each with what
   brings it and the fix. There is no opt-out. See
   [Android](#android-every-okhttp-and-httpurlconnection-request-automatically),

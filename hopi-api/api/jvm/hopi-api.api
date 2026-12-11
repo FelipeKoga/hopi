@@ -1,3 +1,10 @@
+public final class dev/koga/hopi/analytics/HopiAnalytics {
+	public static final field INSTANCE Ldev/koga/hopi/analytics/HopiAnalytics;
+	public final fun isActive ()Z
+	public final fun track (Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;)V
+	public static synthetic fun track$default (Ldev/koga/hopi/analytics/HopiAnalytics;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;ILjava/lang/Object;)V
+}
+
 public abstract interface annotation class dev/koga/hopi/api/HopiInternalApi : java/lang/annotation/Annotation {
 }
 

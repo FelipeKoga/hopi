@@ -10,6 +10,9 @@ import dev.koga.hopi.connect.SessionExport
 import dev.koga.hopi.connect.FoundApp
 import dev.koga.hopi.connect.CliException
 import dev.koga.hopi.connect.ExitCode
+import dev.koga.hopi.connect.EventsClient
+import dev.koga.hopi.connect.RemoteAnalyticsEvent
+import dev.koga.hopi.connect.RemoteAnalyticsStatus
 import dev.koga.hopi.connect.Platform
 import dev.koga.hopi.connect.RemoteRule
 import dev.koga.hopi.connect.Reply
@@ -169,6 +172,10 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
             Command.Hangs -> hangs()
             Command.A11yAudit -> a11y(A11yClient::audit, A11yRender::audit)
             Command.A11yTree -> a11y(A11yClient::tree, A11yRender::tree)
+            Command.Events -> events()
+            Command.EventsTail -> eventsTail()
+            Command.EventsGet -> eventsGet()
+            Command.EventsClear -> eventsClear()
         }
     }
 
@@ -200,6 +207,93 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
             val reply = request(A11yClient(client))
             if (args.json) out.line(reply.raw) else render(reply.json).forEach(out::line)
         }
+    }
+
+    // ---- analytics (docs/design/analytics-debugger.md, "CLI")
+
+    /**
+     * The newest --limit events after --since, oldest first. The bridge keeps the oldest matches, so the whole ring is read
+     * and its newest kept here. --provider and --name match exactly; a credential value is shown as the app redacted it.
+     */
+    private fun events() {
+        val provider = args.values["--provider"]
+        val name = args.values["--name"]
+        withEvents { analytics ->
+            val lines = analytics.list(since = args.since, limit = MAX_LIMIT, provider = provider, name = name)
+            val status = lines.firstNotNullOfOrNull { RemoteAnalyticsStatus.decode(it.json) }
+            val shown = lines.filter { it.json.str("type") == "event" }.takeLast(args.limit)
+            val notice = status?.let(EventsRender::notice)
+            if (args.json) {
+                // On stderr: stdout holds events only, so each line is one event.
+                shown.forEach { out.line(it.raw) }
+                notice?.let { printError(environment.stderr, it) }
+            } else {
+                if (shown.isEmpty()) out.line(if (provider != null || name != null) "no matching events" else "no events")
+                shown.forEach { out.line(EventsRender.line(event(it))) }
+                notice?.let { out.line(it) }
+            }
+        }
+    }
+
+    /**
+     * Events as they are tracked, until interrupted, --max lines or --duration. Without --since it starts after the newest held
+     * event (only new ones); with --since N it replays the held ones after N first.
+     */
+    private fun eventsTail() {
+        val provider = args.values["--provider"]
+        val name = args.values["--name"]
+        val max = args.values["--max"]?.let { positive(it, "--max") }
+        val stopAt = args.values["--duration"]?.let { System.nanoTime() + tailDuration(it) * 1_000_000 }
+        withEvents { analytics ->
+            // Read whole to find the newest seq and to say what the ring lost; the ring holds far fewer than MAX_LIMIT.
+            val held = analytics.list(limit = MAX_LIMIT)
+            held.firstNotNullOfOrNull { RemoteAnalyticsStatus.decode(it.json) }?.let(EventsRender::notice)?.let(::note)
+            val since = if (args.values["--since"] != null) args.since else held.lastOrNull { it.json.str("type") == "event" }?.json?.long("seq") ?: 0L
+            analytics.tail(since = since, provider = provider, name = name)
+            val closed = "the app closed the bridge connection (app stopped?)"
+            var shown = 0
+            while (max == null || shown < max) {
+                val reply = try {
+                    nextUntil(stopAt) { analytics.next(closed) } ?: return@withEvents
+                } catch (e: SlowClientException) {
+                    throw CliException(
+                        e.exitCode,
+                        "the bridge disconnected this client for reading too slowly (SLOW_CLIENT): " +
+                            "run hopi events tail --since ${e.since ?: "<the last seq shown>"} to resume without losing an event",
+                    )
+                }
+                shown++
+                if (args.json) out.line(reply.raw) else out.line(EventsRender.line(event(reply)))
+                out.flush()
+            }
+        }
+    }
+
+    /** One event with every param and extra, one per line; a missing seq is exit 3. */
+    private fun eventsGet() {
+        withEvents { analytics ->
+            val reply = analytics.get(args.id)
+            if (args.json) out.line(reply.raw) else EventsRender.detail(event(reply)).forEach(out::line)
+        }
+    }
+
+    private fun eventsClear() {
+        withEvents { analytics ->
+            // Sent only after hello confirmed the app, like the other writes: the held events cannot be read back once dropped.
+            val reply = analytics.clear()
+            if (args.json) out.line(reply.raw) else out.line("cleared ${reply.json.long("cleared") ?: 0L} events")
+        }
+    }
+
+    /** Analytics commands send nothing before `hello` was verified, and nothing at all to an app without analytics (exit 4). */
+    private inline fun withEvents(block: (EventsClient) -> Unit) = withBridge(request = null) { client -> block(EventsClient(client)) }
+
+    private fun event(reply: Reply): RemoteAnalyticsEvent =
+        RemoteAnalyticsEvent.decode(reply.json) ?: throw notReachable("the bridge sent a malformed event")
+
+    /** A note about the stream: stderr under --json (stdout holds events only), else a line of stdout. */
+    private fun note(text: String) {
+        if (args.json) printError(environment.stderr, text) else out.line(text)
     }
 
     // ---- perf (docs/design/perf-monitors.md, "CLI")

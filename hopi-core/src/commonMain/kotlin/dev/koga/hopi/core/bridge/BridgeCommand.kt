@@ -1,6 +1,7 @@
 package dev.koga.hopi.core.bridge
 
 import dev.koga.hopi.api.HopiInternalApi
+import dev.koga.hopi.core.analytics.AnalyticsLimits
 import dev.koga.hopi.core.json.parseFlatJsonObject
 import dev.koga.hopi.core.json.parseJsonTree
 import dev.koga.hopi.core.perf.PerfMonitor
@@ -129,6 +130,26 @@ public sealed interface BridgeCommand {
         public val start: Set<PerfMonitor>,
     ) : Perf
 
+    /**
+     * The analytics commands (docs/design/analytics-debugger.md, "Bridge"). All are accepted only
+     * after `hello`; [EventsClear] is a write. [provider] and [name] filter, null: all.
+     */
+    public data class EventsList(
+        public val since: Long,
+        public val limit: Int,
+        public val provider: String?,
+        public val name: String?,
+    ) : BridgeCommand
+
+    public data class EventsGet(public val seq: Long) : BridgeCommand
+
+    /** The backlog after [since], then live events until disconnect. */
+    public data class EventsTail(public val since: Long, public val provider: String?, public val name: String?) : BridgeCommand
+
+    public data object EventsClear : BridgeCommand {
+        override val isWrite: Boolean get() = true
+    }
+
     public companion object {
         public const val MAX_LINE_LENGTH: Int = 4096
 
@@ -208,6 +229,22 @@ public sealed interface BridgeCommand {
                     threads = flag(fields, "threads") ?: return invalid("threads"),
                     start = monitors(fields, "start") ?: return invalid("start"),
                 )
+                "events.list" -> {
+                    val since = nonNegative(fields, "since", 0) ?: return invalid("since")
+                    val limit = nonNegative(fields, "limit", AnalyticsLimits.DEFAULT_LIMIT.toLong())
+                        ?.takeIf { it in 1..AnalyticsLimits.MAX_LIMIT } ?: return invalid("limit")
+                    if (hasBadText(fields, "provider")) return invalid("provider")
+                    if (hasBadText(fields, "name")) return invalid("name")
+                    EventsList(since, limit.toInt(), text(fields, "provider"), text(fields, "name"))
+                }
+                "events.get" -> EventsGet((fields["seq"] as? Long)?.takeIf { it > 0 } ?: return invalid("seq"))
+                "events.tail" -> {
+                    val since = nonNegative(fields, "since", 0) ?: return invalid("since")
+                    if (hasBadText(fields, "provider")) return invalid("provider")
+                    if (hasBadText(fields, "name")) return invalid("name")
+                    EventsTail(since, text(fields, "provider"), text(fields, "name"))
+                }
+                "events.clear" -> EventsClear
                 else -> return BridgeParseResult.Invalid("unknown cmd")
             }
             return BridgeParseResult.Ok(command)
@@ -220,6 +257,12 @@ public sealed interface BridgeCommand {
             for (name in names) out += PerfMonitor.fromWire(name) ?: return null
             return out
         }
+
+        /** An absent or a string value is fine; any other type is a bad filter. */
+        private fun hasBadText(fields: Map<String, Any?>, key: String): Boolean = fields.containsKey(key) && fields[key] !is String
+
+        /** The string filter, null when absent (or not a string, which [hasBadText] rejects first). */
+        private fun text(fields: Map<String, Any?>, key: String): String? = fields[key] as? String
 
         private fun strings(fields: Map<String, Any?>, key: String): kotlin.collections.List<String>? {
             if (!fields.containsKey(key)) return emptyList()

@@ -1,5 +1,6 @@
 package dev.koga.hopi.api
 
+import dev.koga.hopi.analytics.HopiAnalyticsRuntime
 import dev.koga.hopi.perf.HopiPerfRuntime
 import dev.koga.hopi.rules.HopiRulesRuntime
 import kotlin.concurrent.atomics.AtomicInt
@@ -30,6 +31,9 @@ public object HopiRuntimes {
     private val perfRuntime = AtomicReference<HopiPerfRuntime?>(null)
     private val droppedPerf = AtomicInt(0)
     private val pendingPerfScreen = AtomicReference<String?>(null)
+    private val analyticsRuntime = AtomicReference<HopiAnalyticsRuntime?>(null)
+
+    private val droppedAnalytics = AtomicInt(0)
 
     // The network status: 0 until a network tool registers, then NETWORK_STARTED, with
     // OKHTTP_INSTRUMENTED when the Android tool found this APK's OkHttp rewritten.
@@ -98,6 +102,25 @@ public object HopiRuntimes {
         pendingPerfScreen.store(name)
     }
 
+    /** The analytics runtime `HopiAnalytics` delegates to, or null: `hopi-analytics`'s, which its tool registers when it starts. */
+    public val analytics: HopiAnalyticsRuntime?
+        get() = analyticsRuntime.load()
+
+    /**
+     * The `HopiAnalytics.track` calls lost because no analytics runtime was registered: read once, by
+     * the registration that succeeds, for its notice line.
+     */
+    public val droppedAnalyticsCalls: Int
+        get() = droppedAnalytics.load()
+
+    /** Counts one `HopiAnalytics.track` lost. */
+    internal fun countDroppedAnalyticsCall() {
+        droppedAnalytics.incrementAndFetch()
+    }
+
+    /** Registers [runtime] as the analytics runtime; false, changing nothing, when one is registered. */
+    public fun registerAnalytics(runtime: HopiAnalyticsRuntime): Boolean = analyticsRuntime.compareAndSet(null, runtime)
+
     /**
      * True once a network tool of `hopi-network` started capture in this process (Android's or
      * iOS's, from the start sequence), or on the JVM registered the Ktor recorder; false without a
@@ -129,6 +152,8 @@ public object HopiRuntimes {
         perfRuntime.store(null)
         droppedPerf.store(0)
         pendingPerfScreen.store(null)
+        analyticsRuntime.store(null)
+        droppedAnalytics.store(0)
         network.store(0)
     }
 

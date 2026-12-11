@@ -100,6 +100,12 @@ final class Session {
         reindex()
     }
 
+    /// `events.clear`: drops the app's analytics events; false when it did not say it did.
+    func clearEvents() async -> Bool {
+        guard let data = await request(["cmd": "events.clear"]) else { return false }
+        return (try? JSONDecoder().decode(EventsCleared.self, from: data))?.cleared != nil
+    }
+
     // MARK: Rules
 
     func rules() async throws -> [Rule] {

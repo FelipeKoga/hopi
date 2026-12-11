@@ -17,7 +17,7 @@ import org.gradle.work.DisableCachingByDefault
  * The build-time release guard (docs/ARCHITECTURE.md, "Release guards"): `hopiReleaseGuard<Variant>`,
  * registered for every variant that is not debuggable, whatever `hopi { enabled }` says, and run
  * before the variant's `pre<Variant>Build`, so before any of its compile or dex tasks. It fails when
- * the variant's runtime classpath holds one of Hopi's runtimes ([HopiRuntimeGraph]): this plugin
+ * the variant's runtime or compile classpath holds one of Hopi's runtimes ([HopiRuntimeGraph]): this plugin
  * adds them to debuggable variants only, so one found here was named by a module, by hand or by a
  * library. No outputs, so it runs in every build of the variant; no opt-out.
  */
@@ -50,10 +50,10 @@ public abstract class HopiReleaseGuard : DefaultTask() {
 
     internal companion object {
         fun message(variant: String, buildType: String, runtimes: List<String>, remove: List<String>): String =
-            "io.github.felipekoga.hopi: variant $variant is not debuggable, but its runtime classpath holds Hopi's runtime: " +
+            "io.github.felipekoga.hopi: variant $variant is not debuggable, but its classpath holds Hopi's runtime: " +
                 "${runtimes.joinToString()}. Hopi's runtimes belong in debuggable variants only: declare " +
                 "${remove.joinToString()} as debugImplementation, not as implementation or ${buildType}Implementation " +
-                "(in this module or the one that brings it)."
+                "(in this module or the one that brings it), nor as compileOnly."
     }
 }
 
@@ -64,14 +64,14 @@ public abstract class HopiReleaseGuard : DefaultTask() {
  */
 internal object HopiRuntimeGraph {
     private const val GROUP = "io.github.felipekoga.hopi"
-    private val RUNTIMES = setOf("hopi-core", "hopi-network", "hopi-perf", "hopi-a11y", "hopi-start")
+    private val RUNTIMES = setOf("hopi-core", "hopi-network", "hopi-perf", "hopi-a11y", "hopi-analytics", "hopi-start")
 
     /** A KMP root's coordinates redirect to its platform module's (`hopi-network-android`). */
     private val PLATFORM_SUFFIXES = listOf("-android", "-jvm", "-iosarm64", "-iossimulatorarm64")
 
     /**
      * Whether [id] is one of Hopi's runtimes: the projects `:hopi-core`, `:hopi-network`,
-     * `:hopi-perf`, `:hopi-a11y` and `:hopi-start`, or those modules of `io.github.felipekoga.hopi`, with or without a
+     * `:hopi-perf`, `:hopi-a11y`, `:hopi-analytics` and `:hopi-start`, or those modules of `io.github.felipekoga.hopi`, with or without a
      * platform suffix. Exact names, not prefixes: the `-noop` modules the runtime-split plan deleted
      * (2026-10-28 and 29), which Maven Local may still hold at 0.1.0, are not runtimes; neither are
      * `hopi-api` and `hopi-ktor`.
@@ -100,6 +100,17 @@ internal object HopiRuntimeGraph {
      */
     fun toRemove(root: ResolvedComponentResult): List<String> =
         runtimesIn(root).filter { runtime -> broughtBy(runtime).any { !isRuntime(it) } }.map { it.id.displayName }
+
+    /** [refused] of the runtime classpath, then of what only the compile classpath holds. */
+    fun refusedByEither(runtime: ResolvedComponentResult, compile: ResolvedComponentResult): List<String> {
+        val found = runtimesIn(runtime)
+        val ids = found.mapTo(HashSet()) { it.id.displayName }
+        return refused(runtime) + runtimesIn(compile).filter { it.id.displayName !in ids }.map { describe(it, compile.id) }
+    }
+
+    /** [toRemove] of both classpaths, each runtime once. */
+    fun toRemoveFromEither(runtime: ResolvedComponentResult, compile: ResolvedComponentResult): List<String> =
+        (toRemove(runtime) + toRemove(compile)).distinct()
 
     private fun runtimesIn(root: ResolvedComponentResult): List<ResolvedComponentResult> {
         val found = ArrayList<ResolvedComponentResult>()

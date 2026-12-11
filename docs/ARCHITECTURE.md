@@ -74,6 +74,7 @@ each of its stages changed.)
 | `hopi-network`   | core; ktor-client-core and hopi-ktor `compileOnly` (Android and the JVM) | The network runtime: automatic OkHttp and `HttpURLConnection` capture on Android and URLSession capture on iOS, with their rules and the network tool of each platform, plus the Ktor plugin's recorder on Android and the JVM (`androidAndJvmMain`), which the network tool registers when the app has `hopi-ktor`. The app names it as `debugImplementation`, in an Android app module (it brings core as `api` there) or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
 | `hopi-perf`      | core                                 | The performance monitors (frames, hangs, CPU, memory; docs/design/perf-monitors.md), each off by default, and the runtime behind `hopi-api`'s `HopiPerf` (`ApiPerf`), which perf's tool registers; Android and iOS monitors, CPU and memory on the JVM. The app names it as `debugImplementation`, optionally, in an Android app module (it brings core as `api` there) or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps |
 | `hopi-a11y`      | core                                 | The accessibility audit (docs/design/accessibility-audit.md): walks the platform accessibility tree of the focused Activity when the bridge asks, API 34+. The app names it as `debugImplementation`, optionally, in an Android app module. `android` only |
+| `hopi-analytics` | core                                 | The analytics debugger (docs/design/analytics-debugger.md): the runtime behind `hopi-api`'s `HopiAnalytics`, off by default. It copies a `track` call's values under bounds and queues them for core's pipeline. The app names it as `debugImplementation`, in an Android app module or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
 | `hopi-connect`   | core (JVM), kotlinx-serialization    | Host side of the bridge: targets (adb, simulators, iPhones over USB), `bridge.json`, bridge client, `BridgeDecoder`, `SessionExport` (HAR and NDJSON) (all `@HopiInternalApi`) |
 | `hopi-cli`       | connect, core (JVM)                  | Host CLI for developers and AI agents                      |
 | `hopi-mac`       | nothing of Hopi's (SwiftUI; an Xcode project, not a Gradle module) | The macOS viewer (`.dmg`), over the bridge protocol; unpublished, never a dependency of an app |
@@ -1989,6 +1990,17 @@ pipelined with it); `UNSUPPORTED` when `hello` said `"rules":false`:
 {"cmd":"rules.persist","enabled":false}   // → {"type":"rules.persist","enabled":false}; without "enabled" it only asks
 {"cmd":"blob.put","blob":1,"offset":0,"data":"<base64, ≤3072 chars>"}  // → {"type":"ok","blob":1,"size":N}
 {"cmd":"tail","since":0,"rules":true}     // as `tail`, plus {"type":"rules","rev":N} whenever the rule set changes
+```
+
+Analytics commands (docs/design/analytics-debugger.md), accepted only after `hello`; `UNSUPPORTED`
+when no analytics runtime started. `hello` carries `"analytics":true|false` (absent on an older app,
+read as false). An event line holds every value; credentials are already `<redacted>`:
+
+```json
+{"cmd":"events.list","since":0,"limit":100}  // → {"type":"analytics","held","evicted","dropped","limit"}, {"type":"event",...}*, {"type":"end"}
+{"cmd":"events.tail","since":0}              // → status, held events after `since`, then live events
+{"cmd":"events.get","seq":7}                 // → {"type":"event","seq":7,"time","provider","name","params":{…},"extras":{…}[,"partial":true]} | NOT_FOUND
+{"cmd":"events.clear"}                       // → {"type":"ok","cleared":N}
 ```
 
 Accessibility commands (docs/design/accessibility-audit.md), accepted only after `hello`, as the
