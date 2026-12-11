@@ -1,8 +1,10 @@
 # Accessibility audit (design)
 
-Status: v1 built (Android, API 34+): `hopi-a11y`, `a11y.audit` and `a11y.tree` on the bridge,
-`hopi a11y` and `hopi a11y tree`, the log line, and the macOS viewer's Tree view. Verified on the
-API 35 emulator only (see "Measured"). API 34 is not run, and iOS is not built.
+Status: v1 built (Android, API 34+) and the same checks built for iOS: `hopi-a11y`, `a11y.audit` and
+`a11y.tree` on the bridge, `hopi a11y` and `hopi a11y tree`, the log line, and the macOS viewer's
+Tree view. Android verified on the API 35 emulator (see "Measured"); host tests 35/35. iOS verified
+on the iPhone 16 Pro simulator, iOS 18.2 only. Android 14 (API 34) verified on a physical device
+(see "Measured"); the iOS path has no physical device run and no VoiceOver run.
 
 ## Decision
 
@@ -71,8 +73,10 @@ Each finding carries: `check`, `severity`, `message`, `class`, `bounds` (screen 
   meanwhile the runtime only keeps which Activity is resumed.
 - **Triggered from the bridge, the CLI or the viewer.** No button and no screen in the app.
 - **Main thread, in slices.** Each message reads nodes for at most 4 ms, then posts the next one
-  16 ms later. A slice overshoots by at most one node read, which cannot be split. The walk ends
-  when the tree is done, at 2,000 nodes, or at 10 s of wall time. Then the reply has
+  after a pause of at least 16 ms and at least twice the slice it follows (so a slow device gets room
+  to draw; about 33% of the main thread on a device). A slice overshoots by at most one node read,
+  which cannot be split. The walk ends when the tree is done, at 2,000 nodes, or at 2 s of wall time.
+  Then the reply has
   `truncated: true` and `truncatedBy` (`nodes` or `time`), and cut nodes are flagged `incomplete`:
   a check never reports a missing label for a node whose children were not read. Children the
   platform no longer had are counted in `unread`, which can be set without `truncated`; the CLI and
@@ -86,7 +90,7 @@ hopi a11y / viewer          app process (debug, API 34+)
 a11y.audit  --bridge-->     hopi-a11y
 a11y.tree                     | post to main thread
                               v
-                            walk focused decor view, 4 ms slices (2,000 nodes, 10 s)
+                            walk focused decor view, 4 ms slices (2,000 nodes, 2 s)
                               | checks run off the main thread
 <------- one JSON line -------+       (audit also writes one log line, tag HopiA11y)
 ```
@@ -124,12 +128,38 @@ An emulator on a Mac is not a phone: compare on a device before relying on these
 | Compose faults (6 runs) | 13 | 3 to 82 ms | 3.2 to 27.1 ms | 11.2 ms (first run), then 4.1 ms |
 | 2,500-row list | 698 to 1,616 | 10.0 s (cut by time) | 2.0 to 2.1 s | 9.4 to 30.5 ms |
 
+Android 14 (API 34) device, Wi-Fi ADB, the debug sample, 2026-12-11. The screens are the same as above:
+
+| Screen | Nodes | Wall | Main thread | Longest slice |
+|---|---|---|---|---|
+| Native faults (1 run) | 12 | 76 ms | 26 to 30 ms | 5.4 ms |
+| Compose faults, TalkBack on (1 run) | 13 | 290 ms | 86 ms | not recorded |
+| Long list (2 runs) | 325 to 344 | 10.0 s (cut by time) | 4.2 s | 17.7 to 19.2 ms |
+
+On the device the native and Compose screens gave the same findings as on the emulator, and with
+TalkBack on the Compose `focusOrder` warning went away, as the emulator showed. The long list is the
+problem: a device costs about 12 ms per node, against 1.3 to 3 ms on the emulator, so the time limit
+cuts the walk at about 330 nodes, and the main thread is busy for 4.2 s of the 10 s (slices up to
+19 ms). A screen that large will drop frames while it is audited.
+
+**Change after that run (2026-12-11):** the wall limit is 2 s, and the pause between slices is at
+least twice the slice before it. Same device, same sample, same long list: the walk stops at 46 to
+55 nodes in 2.0 s, the main thread is busy 0.64 s (32%), and the slowest slice is 17.5 to 18.3 ms
+(one node read, which cannot be split). The native screen still gives its four findings in 120 ms.
+The cost is coverage: a long list is audited only in part, and the reply says so (`truncated`). A
+higher wall limit (4 s, for example) would cover about 100 nodes at the same 32%.
+
+A regression found on the way: the Android walk passed `System.nanoTime()` as the slice start while
+the walker counts on `monotonicNanos()`. The two clocks have different origins, so no slice ever
+ended and one slice read the whole screen to the node cap. Introduced with the move of the walker to
+`commonMain` (commit `6386edb`); host tests did not catch it. Fixed by sharing the walker's clock.
+
 The first walk after launch is the slow one. The times in the table do not include reading the
 root, which `mainMs` and `maxSliceMs` now count. On the long list a node cost about 1.3 to 3 ms of
 main-thread time (the low end is from two later CLI runs: 1,559 nodes at 1.3 ms and 1,067 at
 2.1 ms), above the 0.6 to 0.9 ms the exploration estimated from one small screen, so the
-**10 s limit is reached long before the 2,000-node cap**: expect truncation from roughly 1,000
-nodes on large screens. The cap is covered by unit tests only. A
+**the time limit was reached long before the 2,000-node cap** (this table is from before the 2 s
+change; on the device the limit is now reached at about 50 nodes): expect truncation on large screens. The cap is covered by unit tests only. A
 single read can stretch a slice to about 30 ms, so a large screen can drop a frame while audited.
 Node counts for the same list varied widely between runs; the cause is not established (the
 main-thread time of the 1,616-node run, read from the viewer, was not recorded).
@@ -144,8 +174,10 @@ flagged the 24 dp Compose box (see "What the checks cannot see").
 - **Contrast.** Not in the accessibility tree. It needs the rendered pixels behind a text node.
 - **Font scaling.** Needs the text size and the system font scale per node.
 - **Below API 34.** Answers `UNSUPPORTED`. A Compose-only fallback would depend on `RootForTest`.
-- **iOS.** Same checks over `UIAccessibility`, after Android. Open question: Compose Multiplatform
-  may build its accessibility tree only while an accessibility service is active.
+- **iOS, the parts not yet run.** The checks and the walk are built over `UIAccessibility`. SwiftUI
+  publishes its nodes, some with a zero frame, only while VoiceOver runs. A zero-size node is not
+  judged as a touch target, and when VoiceOver is off the CLI says the tree may be partial. Open:
+  Compose Multiplatform may build its accessibility tree only while an accessibility service is active.
 - **Automatic fixes.** The audit reports; it does not change the app.
 
 ## Open
@@ -153,6 +185,7 @@ flagged the 24 dp Compose box (see "What the checks cannot see").
 - A TalkBack/VoiceOver toggle from the host.
 - The audit panel in the viewer.
 - Dialogs and popups.
-- API 34, and a right-to-left run on a device (unit tests only so far).
+- A right-to-left run on a device (unit tests only so far). API 34 is run (see "Measured"); its
+  long-list cost is the open problem above.
 - Whether findings should fail a CI check. Default: no, until there is a stable baseline.
 - The touch target bar: 48 dp on Android; the iOS check uses 44 pt when it is built.

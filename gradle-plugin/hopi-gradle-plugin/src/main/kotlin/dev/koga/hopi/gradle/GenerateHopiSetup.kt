@@ -46,6 +46,9 @@ public abstract class GenerateHopiSetup : DefaultTask() {
     /** `hopi-logs` declared and `logs { enabled = true }`: `HopiStartConfig.logs`. */
     @get:Input public abstract val logs: Property<Boolean>
 
+    /** `hopi-a11y` declared: `HopiStartConfig.a11y` (iOS; Android declares its own tool). */
+    @get:Input public abstract val a11y: Property<Boolean>
+
     /** `perf { remoteControl }`: `HopiStartConfig.perfRemoteControl`. */
     @get:Input public abstract val perfRemoteControl: Property<Boolean>
 
@@ -96,6 +99,7 @@ public abstract class GenerateHopiSetup : DefaultTask() {
         appendLine("            network = ${network.get()}")
         appendLine("            perf = ${perf.get()}")
         appendLine("            perfRemoteControl = ${perfRemoteControl.get()}")
+        appendLine("            a11y = ${a11y.get()}")
         appendLine("            analytics = ${analytics.get()}")
         appendLine("            logs = ${logs.get()}")
         redactedHeaders.get().takeIf { it.isNotEmpty() }?.let { appendLine("            redactHeaders(${kotlinStrings(it)})") }

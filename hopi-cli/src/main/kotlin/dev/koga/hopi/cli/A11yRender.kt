@@ -15,6 +15,7 @@ internal object A11yRender {
         val lines = ArrayList<String>()
         lines += "${screen(reply)}: ${count(findings.size, "finding")} in ${walk(reply)}"
         lines += partial(reply)
+        lines += voiceOverNote(reply)
         if (reply.bool("screenReader") == false && findings.any { it.str("check") == "focusOrder" }) {
             lines += "note: no screen reader is on, and Compose sets its reading order only while one is:" +
                 " check Compose focus order warnings with TalkBack on"
@@ -36,6 +37,7 @@ internal object A11yRender {
         val lines = ArrayList<String>()
         lines += "${screen(reply)}: ${walk(reply)}"
         lines += partial(reply)
+        lines += voiceOverNote(reply)
         for (node in objects(reply["tree"])) {
             val depth = (node.long("depth") ?: 0).coerceIn(0, MAX_INDENT)
             val flags = (node["flags"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
@@ -58,6 +60,18 @@ internal object A11yRender {
         return "${count((reply.long("nodes") ?: 0).toInt(), "node")} (${reply.long("ms") ?: 0} ms" +
             (main?.let { ", ${visible(it)} ms on the main thread" } ?: "") + ")"
     }
+
+    /**
+     * iOS only: SwiftUI publishes its nodes, some with no frame, only while VoiceOver runs. Without it the walk
+     * is a partial tree, so the reply says so instead of looking like the whole screen.
+     */
+    private fun voiceOverNote(reply: JsonObject): List<String> =
+        if (reply.str("scope") == "all-windows" && reply.bool("screenReader") == false) {
+            listOf("note: VoiceOver is off: SwiftUI may publish only some nodes, so this may not be the whole screen." +
+                " Turn VoiceOver on and read again.")
+        } else {
+            emptyList()
+        }
 
     /** A walk that stopped early or lost nodes is never shown as a whole screen: one line for each. */
     private fun partial(reply: JsonObject): List<String> = listOfNotNull(truncation(reply), unread(reply))
