@@ -73,6 +73,7 @@ struct ContentView: View {
                 case .logs:
                     if let logs = viewer.logs {
                         LogsView(viewer: viewer, logs: logs, session: session)
+                    }
                 case .audit:
                     if let audit = viewer.audit {
                         AuditView(session: audit) { viewer.showInTree($0) }
