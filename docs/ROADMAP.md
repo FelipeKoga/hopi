@@ -89,6 +89,13 @@ reads no traffic (the owner's decisions). Design and measurements in
 - **Output.** The macOS viewer, an NDJSON log line and `hopi events --json`, all with parameter
   values, which can contain personal data.
 
+### Log viewer
+Built, not released. The app's log lines next to its requests and analytics events, on one time
+line: `hopi-logs` (off by default), `HopiLogs.log` in `hopi-api`, `hopi logs` and the macOS
+viewer's Logs view. Design, measurements and what is left out of V1 (`os_log` on iOS, logging
+library adapters, other processes, persistence) in `docs/design/logs-viewer.md`. Open: physical
+devices, the cost on iOS and the JVM, the viewer against an iOS app.
+
 ### State tracker (UiState, actions, events)
 Explore. A Redux-DevTools-style timeline for MVI/MVVM screens: every action (user intent) a
 ViewModel receives, every UiState it emits, and every one-off event (navigation, toast, effect).
@@ -318,6 +325,5 @@ URLSession, and their tests) exists in git commit `a5d160b`; `docs/design/rules.
   cost on every request while no replay runs.
 
 ### Later candidates (from DebugSwift's feature set)
-- Console / log capture (app logs alongside HTTP).
 - WebSocket and SSE inspection for Ktor.
 - App info: build, device, environment, feature flags.
