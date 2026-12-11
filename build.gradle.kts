@@ -352,7 +352,8 @@ abstract class PublicationCheck : DefaultTask() {
 // hopi-start, the iOS entry a Debug framework exports and the JVM entry, brings hopi-network and
 // hopi-perf; hopi-network's JVM target holds the Ktor plugin's recorder. hopi-a11y is Android only,
 // added to the debug build types of an app that declares it, as is hopi-analytics (the analytics
-// debugger's runtime), which hopi-start also brings to Debug iOS frameworks and JVM apps.
+// debugger's runtime) and hopi-logs (the log viewer's), which hopi-start also brings to Debug iOS
+// frameworks and JVM apps.
 val allTargets = listOf("android", "jvm", "iosArm64", "iosSimulatorArm64")
 // Kotlin/Native builds the iOS targets on a Mac only (their Objective-C cinterop needs Xcode): on
 // another host, Linux say, :checkPublication expects the JVM and Android files alone, and a
@@ -366,6 +367,7 @@ val publishedModules = mapOf(
     "hopi-perf" to allTargets,
     "hopi-a11y" to listOf("android"),
     "hopi-analytics" to allTargets,
+    "hopi-logs" to allTargets,
     "hopi-network" to allTargets,
     "hopi-start" to listOf("jvm", "iosArm64", "iosSimulatorArm64"),
 )

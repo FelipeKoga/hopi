@@ -7,6 +7,7 @@ import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.api.variant.ApplicationVariant
 import dev.koga.hopi.gradle.HopiModules.A11Y
 import dev.koga.hopi.gradle.HopiModules.ANALYTICS
+import dev.koga.hopi.gradle.HopiModules.LOGS
 import dev.koga.hopi.gradle.HopiModules.API
 import dev.koga.hopi.gradle.HopiModules.CORE
 import dev.koga.hopi.gradle.HopiModules.GROUP
@@ -102,17 +103,19 @@ internal object HopiAndroid {
             val perf = declares(project, variant, PERF)
             val a11y = declares(project, variant, A11Y)
             val analyticsDeclared = declares(project, variant, ANALYTICS)
-            if (!network && !perf && !a11y && !analyticsDeclared) {
+            val logsDeclared = declares(project, variant, LOGS)
+            if (!network && !perf && !a11y && !analyticsDeclared && !logsDeclared) {
                 project.logger.warn(
                     "io.github.felipekoga.hopi: ${project.path} variant ${variant.name} declares no Hopi runtime, so Hopi does nothing " +
-                        "there: add debugImplementation(\"$GROUP:$NETWORK:$HOPI_VERSION\") (and $PERF for the monitors, $A11Y for the accessibility audit, $ANALYTICS for the analytics debugger)",
+                        "there: add debugImplementation(\"$GROUP:$NETWORK:$HOPI_VERSION\") (and $PERF for the monitors, $A11Y for the accessibility audit, $ANALYTICS for the analytics debugger, $LOGS for the logs)",
                 )
                 return@onVariants
             }
             if (network) instrument(extension.network, variant)
             // Off by default: declaring the runtime is not enough.
             val analytics = project.provider { analyticsDeclared }.zip(extension.analytics.enabled) { declared, on -> declared && on }
-            generateConfig(project, extension, variant, network, perf, a11y, analytics)
+            val logs = project.provider { logsDeclared }.zip(extension.logs.enabled) { declared, on -> declared && on }
+            generateConfig(project, extension, variant, network, perf, a11y, analytics, logs)
         }
     }
 
@@ -132,7 +135,7 @@ internal object HopiAndroid {
      * The generated start configuration, every debuggable variant: its tool list names the network
      * tool when `hopi-network` is declared and perf's when `hopi-perf` is.
      */
-    private fun generateConfig(project: Project, extension: HopiExtension, variant: ApplicationVariant, networkPresent: Boolean, perfPresent: Boolean, a11yPresent: Boolean, analyticsPresent: Provider<Boolean>) {
+    private fun generateConfig(project: Project, extension: HopiExtension, variant: ApplicationVariant, networkPresent: Boolean, perfPresent: Boolean, a11yPresent: Boolean, analyticsPresent: Provider<Boolean>, logsPresent: Provider<Boolean>) {
         val network = extension.network
         val name = variant.name.replaceFirstChar(Char::uppercaseChar)
         val generate = project.tasks.register("generate${name}HopiConfig", GenerateHopiConfig::class.java) { task ->
@@ -156,6 +159,7 @@ internal object HopiAndroid {
             task.perfPresent.set(perfPresent)
             task.a11yPresent.set(a11yPresent)
             task.analyticsPresent.set(analyticsPresent)
+            task.logsPresent.set(logsPresent)
             task.perfAutoStart.set(extension.perf.autoStart.map(HopiPerfExtension::bits))
             task.perfHangThresholdMs.set(
                 extension.perf.hangThresholdMs.map { ms ->
@@ -228,7 +232,7 @@ internal object HopiAndroid {
      */
     private fun alignVersions(project: Project, buildType: String) {
         val configuration = "${buildType}Implementation"
-        for (module in listOf(API, KTOR, CORE, NETWORK, PERF, A11Y, ANALYTICS)) {
+        for (module in listOf(API, KTOR, CORE, NETWORK, PERF, A11Y, ANALYTICS, LOGS)) {
             if (HopiModules.isProject(project, module)) continue
             project.dependencies.constraints.add(configuration, "$GROUP:$module") { constraint ->
                 constraint.version { it.strictly(HOPI_VERSION) }

@@ -29,7 +29,7 @@ class HopiPluginUnitTest {
         assertEquals(properties.getProperty("hopi.version"), HOPI_VERSION)
     }
 
-    private fun generateTask(network: Boolean, perf: Boolean, a11y: Boolean = false, analytics: Boolean = false): GenerateHopiConfig {
+    private fun generateTask(network: Boolean, perf: Boolean, a11y: Boolean = false, analytics: Boolean = false, logs: Boolean = false): GenerateHopiConfig {
         val project = ProjectBuilder.builder().build()
         return project.tasks.register("generate", GenerateHopiConfig::class.java) { task ->
             task.networkPresent.set(network)
@@ -48,6 +48,7 @@ class HopiPluginUnitTest {
             task.perfPresent.set(perf)
             task.a11yPresent.set(a11y)
             task.analyticsPresent.set(analytics)
+            task.logsPresent.set(logs)
             task.perfAutoStart.set(HopiPerfExtension.bits(setOf(HopiMonitor.Hangs, HopiMonitor.Frames)))
             task.perfHangThresholdMs.set(300L)
             task.perfHangHeartbeat.set(true)
@@ -110,6 +111,10 @@ class HopiPluginUnitTest {
         assertFalse("AnalyticsEntry" in all, all)
         val analytics = generateTask(network = true, perf = false, analytics = true).render()
         assertTrue("new dev.koga.hopi.analytics.internal.AnalyticsEntry() // analytics debugger\n        );" in analytics, analytics)
+        // The logs tool only when asked for, after the others.
+        assertFalse("LogsEntry" in analytics, analytics)
+        val logs = generateTask(network = true, perf = false, analytics = true, logs = true).render()
+        assertTrue("new dev.koga.hopi.logs.internal.LogsEntry() // logs\n        );" in logs, logs)
     }
 
     @Test
@@ -207,6 +212,7 @@ class HopiPluginUnitTest {
             task.perf.set(true)
             task.perfRemoteControl.set(false)
             task.analytics.set(true)
+            task.logs.set(true)
         }.get()
     }
 
@@ -218,7 +224,7 @@ class HopiPluginUnitTest {
         assertTrue("    public fun start() {\n        dev.koga.hopi.start.Hopi.start {\n" in source, source)
         for (line in listOf(
             "maxEntries = 42", "maxTotalBytes = 4096L", "maxBodyBytes = 1024L", "summaryLog = false", "agentBridge = true", "persistRules = false",
-            "rules = false", "perf = true", "perfRemoteControl = false", "analytics = true", "unsafeDisableRedaction()",
+            "rules = false", "perf = true", "perfRemoteControl = false", "analytics = true", "logs = true", "unsafeDisableRedaction()",
             """redactHeaders("X-Api-Key", "Quote\"d\\\${'$'}x")""", """redactQueryParameters("token")""",
         )) {
             assertTrue("            $line\n" in source, "$line in $source")
@@ -247,7 +253,7 @@ class HopiPluginUnitTest {
 
     @Test
     fun theReleaseGuardRefusesExactlyHopisRuntimes() {
-        for (path in listOf(":hopi-core", ":hopi-network", ":hopi-perf", ":hopi-a11y", ":hopi-analytics", ":hopi-start")) {
+        for (path in listOf(":hopi-core", ":hopi-network", ":hopi-perf", ":hopi-a11y", ":hopi-analytics", ":hopi-logs", ":hopi-start")) {
             assertTrue(HopiRuntimeGraph.isRuntime(ProjectId(path)), path)
         }
         // A runtime of another project path, and the modules that are no runtime (the `-noop`
@@ -256,7 +262,7 @@ class HopiPluginUnitTest {
             assertFalse(HopiRuntimeGraph.isRuntime(ProjectId(path)), path)
         }
         // A KMP root and the platform modules it redirects to.
-        for (module in listOf("hopi-core", "hopi-network-android", "hopi-start-iossimulatorarm64", "hopi-perf-jvm", "hopi-a11y-android", "hopi-analytics-android", "hopi-network-iosarm64")) {
+        for (module in listOf("hopi-core", "hopi-network-android", "hopi-start-iossimulatorarm64", "hopi-perf-jvm", "hopi-a11y-android", "hopi-analytics-android", "hopi-logs-android", "hopi-network-iosarm64")) {
             assertTrue(HopiRuntimeGraph.isRuntime(ModuleId(GROUP, module)), module)
         }
         // Exact names, not prefixes: the `-noop` modules the runtime-split plan deleted (2026-10-28

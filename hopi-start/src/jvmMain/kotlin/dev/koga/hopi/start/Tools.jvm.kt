@@ -2,6 +2,7 @@ package dev.koga.hopi.start
 
 import dev.koga.hopi.analytics.internal.AnalyticsEntry
 import dev.koga.hopi.core.start.HopiTool
+import dev.koga.hopi.logs.internal.LogsEntry
 import dev.koga.hopi.network.internal.NetworkTool
 import dev.koga.hopi.perf.internal.PerfEntry
 
@@ -15,5 +16,6 @@ internal actual fun tools(config: HopiStartConfig): List<HopiTool> {
         if (config.network) NetworkTool(rules = config.rules) else null,
         if (config.perf) PerfEntry(remoteControl = config.perfRemoteControl) else null,
         if (config.analytics) AnalyticsEntry() else null,
+        if (config.logs) LogsEntry() else null,
     )
 }

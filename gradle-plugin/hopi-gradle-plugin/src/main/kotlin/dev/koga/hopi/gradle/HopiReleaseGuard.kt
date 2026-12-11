@@ -64,7 +64,7 @@ public abstract class HopiReleaseGuard : DefaultTask() {
  */
 internal object HopiRuntimeGraph {
     private const val GROUP = "io.github.felipekoga.hopi"
-    private val RUNTIMES = setOf("hopi-core", "hopi-network", "hopi-perf", "hopi-a11y", "hopi-analytics", "hopi-start")
+    private val RUNTIMES = setOf("hopi-core", "hopi-network", "hopi-perf", "hopi-a11y", "hopi-analytics", "hopi-logs", "hopi-start")
 
     /** A KMP root's coordinates redirect to its platform module's (`hopi-network-android`). */
     private val PLATFORM_SUFFIXES = listOf("-android", "-jvm", "-iosarm64", "-iossimulatorarm64")
