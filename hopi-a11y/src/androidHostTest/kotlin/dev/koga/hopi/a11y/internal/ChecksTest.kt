@@ -60,6 +60,14 @@ class ChecksTest {
         assertEquals(listOf(Check.TouchTarget to 1), findings(node(width = 44, height = 44, text = "a", clickable = true)))
     }
 
+    /** iOS publishes some SwiftUI nodes with a zero frame until VoiceOver runs: not measured, so not a small target. */
+    @Test
+    fun aNodeWithNoFrameIsNotMeasuredSoItIsNoTarget() {
+        assertEquals(emptyList(), findings(node(width = 0, height = 0, text = "a", clickable = true)))
+        assertEquals(emptyList(), findings(node(width = 0, height = 60, text = "a", clickable = true)))
+        assertEquals(emptyList(), findings(node(width = 60, height = 0, text = "a", clickable = true)))
+    }
+
     @Test
     fun aTouchDelegateThatIsLargeEnoughCoversASmallTarget() {
         fun tree(region: Bounds) = node(touchRegions = listOf(region), children = listOf(node(left = 20, top = 20, width = 24, height = 24, text = "a", clickable = true)))

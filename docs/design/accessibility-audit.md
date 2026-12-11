@@ -1,8 +1,10 @@
 # Accessibility audit (design)
 
-Status: v1 built (Android, API 34+): `hopi-a11y`, `a11y.audit` and `a11y.tree` on the bridge,
-`hopi a11y` and `hopi a11y tree`, the log line, and the macOS viewer's Tree view. Verified on the
-API 35 emulator only (see "Measured"). API 34 is not run, and iOS is not built.
+Status: v1 built (Android, API 34+) and the same checks built for iOS: `hopi-a11y`, `a11y.audit` and
+`a11y.tree` on the bridge, `hopi a11y` and `hopi a11y tree`, the log line, and the macOS viewer's
+Tree view. Android verified on the API 35 emulator (see "Measured"); host tests 35/35. iOS verified
+on the iPhone 16 Pro simulator, iOS 18.2 only. API 34 is not run yet, and the iOS path has no
+physical device run and no VoiceOver run.
 
 ## Decision
 
@@ -144,8 +146,10 @@ flagged the 24 dp Compose box (see "What the checks cannot see").
 - **Contrast.** Not in the accessibility tree. It needs the rendered pixels behind a text node.
 - **Font scaling.** Needs the text size and the system font scale per node.
 - **Below API 34.** Answers `UNSUPPORTED`. A Compose-only fallback would depend on `RootForTest`.
-- **iOS.** Same checks over `UIAccessibility`, after Android. Open question: Compose Multiplatform
-  may build its accessibility tree only while an accessibility service is active.
+- **iOS, the parts not yet run.** The checks and the walk are built over `UIAccessibility`. SwiftUI
+  publishes its nodes, some with a zero frame, only while VoiceOver runs. A zero-size node is not
+  judged as a touch target, and when VoiceOver is off the CLI says the tree may be partial. Open:
+  Compose Multiplatform may build its accessibility tree only while an accessibility service is active.
 - **Automatic fixes.** The audit reports; it does not change the app.
 
 ## Open

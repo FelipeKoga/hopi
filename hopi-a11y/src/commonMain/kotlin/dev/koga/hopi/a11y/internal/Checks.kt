@@ -76,6 +76,8 @@ internal object Checks {
         unit: String,
     ): Finding? {
         val bounds = nodes[index].data.bounds
+        // Zero size is not a measured control: on iOS SwiftUI publishes some nodes with no frame until VoiceOver runs.
+        if (bounds.width <= 0 || bounds.height <= 0) return null
         var narrow = bounds.width < minTarget
         var short = bounds.height < minTarget
         if (!narrow && !short) return null
