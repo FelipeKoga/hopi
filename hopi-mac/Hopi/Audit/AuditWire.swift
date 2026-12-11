@@ -22,21 +22,24 @@ nonisolated enum AuditSeverity: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// One finding of `a11y.audit`. Its node is not in the JSON: a finding is matched to a tree node by
-/// [className] and [bounds] (see `A11yNode.matches`), because the audit and the tree are two walks.
+/// One finding of `a11y.audit`. [node] is the index of its node in the same reply's tree, when the
+/// app sends it; the audit and the tree are two walks, so [className] and [bounds] confirm the match
+/// (see `A11yNode.matches`). [resourceId] is the view's id, for finding the code.
 nonisolated struct A11yFinding: Decodable, Sendable, Hashable {
     let check: String
     let severity: String
     let message: String
+    let node: Int?
     let className: String
     let bounds: [Int]
+    let resourceId: String?
     let text: String?
     let description: String?
     let hint: String?
     let path: String
 
     enum CodingKeys: String, CodingKey {
-        case check, severity, message, bounds, text, description, hint, path
+        case check, severity, message, node, bounds, resourceId, text, description, hint, path
         case className = "class"
     }
 

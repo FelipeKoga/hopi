@@ -28,7 +28,8 @@ internal object A11yRender {
                 bounds(finding["bounds"]),
             ).joinToString("  ") { visible(it) }
             lines += "    ${visible(finding.str("message").orEmpty())}${label(finding)}"
-            lines += "    at ${visible(finding.str("path").orEmpty())}"
+            // The node number is its id in `hopi a11y tree`, so a finding can be found there.
+            lines += "    at ${visible(finding.str("path").orEmpty())} (node ${finding.long("node") ?: "?"})"
         }
         return lines
     }
@@ -47,6 +48,7 @@ internal object A11yRender {
                     append(label(node))
                     if (flags.isNotEmpty()) append(' ').append(flags.joinToString(" "))
                     append(' ').append(bounds(node["bounds"]))
+                    append(" node ").append(node.long("id") ?: "?")
                 },
             )
         }
@@ -100,11 +102,12 @@ internal object A11yRender {
         else -> wire.orEmpty()
     }
 
-    /** The node's text, content description and hint, each when it has one. */
+    /** The node's text, content description, hint and view id, each when it has one. */
     private fun label(node: JsonObject): String = buildString {
         node.str("text")?.let { append(" \"").append(visible(it)).append('"') }
         node.str("description")?.let { append(" description=\"").append(visible(it)).append('"') }
         node.str("hint")?.let { append(" hint=\"").append(visible(it)).append('"') }
+        node.str("resourceId")?.let { append(" id=").append(visible(it)) }
     }
 
     private fun simple(className: String?): String = className.orEmpty().substringAfterLast('.')

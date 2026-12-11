@@ -23,7 +23,7 @@ final class RulesPerfUITests: XCTestCase {
         let e2e = try E2E()
         try app.attach(to: e2e.appId)
 
-        app.typeKey("2", modifierFlags: .command)
+        openRules()
         let addRule = app.descendants(matching: .any)["add-rule"]
         XCTAssertTrue(addRule.waitForExistence(timeout: 10))
         try removeEveryRule()
@@ -51,7 +51,7 @@ final class RulesPerfUITests: XCTestCase {
         add(app.screenshotAttachment("failed-by-rule"))
 
         // Leave the app as it was.
-        app.typeKey("2", modifierFlags: .command)
+        openRules()
         XCTAssertTrue(removeAll.waitForExistence(timeout: 5))
         removeAll.click()
         XCTAssertTrue(app.staticTexts["No Rules"].waitForExistence(timeout: 10))
@@ -100,7 +100,7 @@ final class RulesPerfUITests: XCTestCase {
         XCTAssertTrue(app.outlines.staticTexts["5.0 KB"].waitForExistence(timeout: 5), "the mock's 5000-byte body was not served")
         add(app.screenshotAttachment("mocked"))
 
-        app.typeKey("2", modifierFlags: .command)
+        openRules()
         let removeAll = app.buttons["Remove All"]
         XCTAssertTrue(removeAll.waitForExistence(timeout: 5))
         removeAll.click()
@@ -144,7 +144,7 @@ final class RulesPerfUITests: XCTestCase {
         let e2e = try E2E()
         try app.attach(to: e2e.appId)
 
-        app.typeKey("3", modifierFlags: .command)
+        app.typeKey("2", modifierFlags: .command)
         let cpu = app.descendants(matching: .any)["monitor:cpu"]
         XCTAssertTrue(cpu.waitForExistence(timeout: 15), "the app lists no CPU monitor")
         let stopped = app.staticTexts["CPU is off"]
@@ -158,10 +158,19 @@ final class RulesPerfUITests: XCTestCase {
 
     /// Opens the rules and removes every one, so a test starts from none.
     private func removeEveryRule() throws {
-        app.typeKey("2", modifierFlags: .command)
+        openRules()
         let removeAll = app.buttons["Remove All"]
         XCTAssertTrue(removeAll.waitForExistence(timeout: 10))
         if removeAll.isEnabled { removeAll.click() }
         XCTAssertTrue(app.staticTexts["No Rules"].waitForExistence(timeout: 10))
+    }
+}
+
+extension RulesPerfUITests {
+    /// Rules are a choice inside Requests: ⌘1 for requests, then its Rules segment.
+    @MainActor
+    func openRules() {
+        app.typeKey("1", modifierFlags: .command)
+        app.segmentedControls["requests-pane"].buttons["Rules"].click()
     }
 }

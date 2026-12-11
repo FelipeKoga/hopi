@@ -24,6 +24,8 @@ internal data class NodeData(
     val scrollable: Boolean = false,
     /** Screen rectangles this node's `TouchDelegate` forwards touches from. */
     val touchRegions: List<Bounds> = emptyList(),
+    /** The developer's id for the view, as a test looks it up (`package:id/name` on Android). Null when none is set. */
+    val resourceId: String? = null,
 )
 
 /** A collected node. Nodes are listed in pre-order, so [parent] is always an earlier index. */

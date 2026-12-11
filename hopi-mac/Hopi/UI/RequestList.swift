@@ -181,7 +181,7 @@ struct RequestList: View {
             } else if ids.count == 1, let id = ids.first, let summary = session.transactions.last(where: { $0.id == id }) {
                 Button("Mock This Response…") {
                     viewer.draftMock = summary
-                    viewer.mode = .rules
+                    viewer.requestsPane = .rules
                 }
                 .disabled(summary.state != .complete)
                 Divider()
