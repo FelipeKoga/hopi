@@ -1,6 +1,7 @@
 package dev.koga.hopi.api
 
 import dev.koga.hopi.analytics.HopiAnalyticsRuntime
+import dev.koga.hopi.logs.HopiLogsRuntime
 import dev.koga.hopi.perf.HopiPerfRuntime
 import dev.koga.hopi.rules.HopiRulesRuntime
 import kotlin.concurrent.atomics.AtomicInt
@@ -34,6 +35,7 @@ public object HopiRuntimes {
     private val analyticsRuntime = AtomicReference<HopiAnalyticsRuntime?>(null)
 
     private val droppedAnalytics = AtomicInt(0)
+    private val logsRuntime = AtomicReference<HopiLogsRuntime?>(null)
 
     // The network status: 0 until a network tool registers, then NETWORK_STARTED, with
     // OKHTTP_INSTRUMENTED when the Android tool found this APK's OkHttp rewritten.
@@ -121,6 +123,13 @@ public object HopiRuntimes {
     /** Registers [runtime] as the analytics runtime; false, changing nothing, when one is registered. */
     public fun registerAnalytics(runtime: HopiAnalyticsRuntime): Boolean = analyticsRuntime.compareAndSet(null, runtime)
 
+    /** The logs runtime `HopiLogs` delegates to, or null: `hopi-logs`'s, which its tool registers when it starts. */
+    public val logs: HopiLogsRuntime?
+        get() = logsRuntime.load()
+
+    /** Registers [runtime] as the logs runtime; false, changing nothing, when one is registered. */
+    public fun registerLogs(runtime: HopiLogsRuntime): Boolean = logsRuntime.compareAndSet(null, runtime)
+
     /**
      * True once a network tool of `hopi-network` started capture in this process (Android's or
      * iOS's, from the start sequence), or on the JVM registered the Ktor recorder; false without a
@@ -154,6 +163,7 @@ public object HopiRuntimes {
         pendingPerfScreen.store(null)
         analyticsRuntime.store(null)
         droppedAnalytics.store(0)
+        logsRuntime.store(null)
         network.store(0)
     }
 

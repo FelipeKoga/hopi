@@ -21,6 +21,7 @@ native macOS viewer and a CLI built for AI agents.
 - **Accessibility audit** (Android 14+, not in 0.1.0): missing labels, small touch targets,
   unlabeled inputs and focus order, plus the screen's accessibility tree.
 - **Analytics events** (not in 0.1.0): what your analytics wrapper sends, live, with every value; off by default.
+- **Logs** (not in 0.1.0): your app's log lines next to its requests and events, on one time line; off by default.
 - **Safe by default**: credentials redacted everywhere, nothing leaves the device, no runtime in
   release builds, zero cost while idle.
 
@@ -85,6 +86,7 @@ hopi export --output session.har                  # HAR or NDJSON
 hopi perf start --frames --hangs && hopi hangs    # monitors
 hopi a11y                                         # audit the screen in front (hopi-a11y)
 hopi events tail                                  # analytics events as the app tracks them
+hopi logs tail --level warn                       # the app's log lines (hopi-logs)
 ```
 
 All commands: [Log stream and CLI](docs/GUIDE.md#log-stream-and-cli-for-ai-agents).

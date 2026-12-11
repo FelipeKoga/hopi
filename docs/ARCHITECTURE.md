@@ -75,6 +75,7 @@ each of its stages changed.)
 | `hopi-perf`      | core                                 | The performance monitors (frames, hangs, CPU, memory; docs/design/perf-monitors.md), each off by default, and the runtime behind `hopi-api`'s `HopiPerf` (`ApiPerf`), which perf's tool registers; Android and iOS monitors, CPU and memory on the JVM. The app names it as `debugImplementation`, optionally, in an Android app module (it brings core as `api` there) or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps |
 | `hopi-a11y`      | core                                 | The accessibility audit (docs/design/accessibility-audit.md): walks the platform accessibility tree of the focused Activity when the bridge asks, API 34+. The app names it as `debugImplementation`, optionally, in an Android app module. `android` only |
 | `hopi-analytics` | core                                 | The analytics debugger (docs/design/analytics-debugger.md): the runtime behind `hopi-api`'s `HopiAnalytics`, off by default. It copies a `track` call's values under bounds and queues them for core's pipeline. The app names it as `debugImplementation`, in an Android app module or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
+| `hopi-logs`      | core                                 | The log viewer (docs/design/logs-viewer.md): the platforms' log sources (logcat, the standard streams) and the runtime behind `hopi-api`'s `HopiLogs`, off by default. Named and brought as `hopi-analytics` is. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
 | `hopi-connect`   | core (JVM), kotlinx-serialization    | Host side of the bridge: targets (adb, simulators, iPhones over USB), `bridge.json`, bridge client, `BridgeDecoder`, `SessionExport` (HAR and NDJSON) (all `@HopiInternalApi`) |
 | `hopi-cli`       | connect, core (JVM)                  | Host CLI for developers and AI agents                      |
 | `hopi-mac`       | nothing of Hopi's (SwiftUI; an Xcode project, not a Gradle module) | The macOS viewer (`.dmg`), over the bridge protocol; unpublished, never a dependency of an app |
@@ -1795,6 +1796,8 @@ line is always valid UTF-8. The bridge's summaries have the same shape with `"ty
 in place of `"hopi":1` and the 3999-byte budget, plus `"reqHeld"`/`"resHeld"` after `state`
 when the app holds fewer bytes of that body than its size (truncated, or skipped: `0`): what a
 `get` would move, so a host viewer can budget its fetches. A body-free live copy keeps the number.
+They also carry `"startedAt"` (epoch milliseconds), which places a request on the same time line
+as log lines and analytics events; it is absent on an older app.
 
 ### 2. The bridge + CLI (full detail)
 
@@ -2001,6 +2004,17 @@ read as false). An event line holds every value; credentials are already `<redac
 {"cmd":"events.tail","since":0}              // → status, held events after `since`, then live events
 {"cmd":"events.get","seq":7}                 // → {"type":"event","seq":7,"time","provider","name","params":{…},"extras":{…}[,"partial":true]} | NOT_FOUND
 {"cmd":"events.clear"}                       // → {"type":"ok","cleared":N}
+```
+
+Log commands (docs/design/logs-viewer.md), accepted only after `hello`; `UNSUPPORTED` when no logs
+runtime started. `hello` carries `"logs":true|false` (absent on an older app, read as false). A tail
+pulls from the ring, so a slow client gets `{"type":"gap","skipped":N}` and is not disconnected:
+
+```json
+{"cmd":"logs.list","since":0,"limit":100,"level":"warn","tag":"Checkout"}  // → {"type":"logs","held","evicted","dropped","limit"}, {"type":"log",...}*, {"type":"end"}
+{"cmd":"logs.tail","since":0}                // → entries after `since`, then new ones
+{"cmd":"logs.get","seq":7}                   // → {"type":"log","seq","time","level","tag","message","source"[,"tid"][,"truncated":true]} | NOT_FOUND
+{"cmd":"logs.clear"}                         // → {"type":"ok","cleared":N}
 ```
 
 Accessibility commands (docs/design/accessibility-audit.md), accepted only after `hello`, as the
@@ -2323,12 +2337,14 @@ outside the spec unless it starts with `_`. It also covers the budget and the ND
 
 ## macOS viewer (`hopi-mac`)
 
-A native SwiftUI app for macOS 26 or later that shows one app's traffic, rules, performance and accessibility tree on
+A native SwiftUI app for macOS 26 or later that shows one app's traffic, rules, performance, accessibility tree,
+analytics events and logs on
 the developer's screen (`hopi-mac/README.md`). It is a host tool like the CLI and never a
 dependency of an app: it speaks the bridge protocol unchanged (see "Wire protocol"), so the app
 needs nothing new. It reaches apps on Android emulators and devices (`adb forward`, with the app's
-proof), booted iOS simulators and JVM apps (`bridge.json` plus token), in four views: Requests,
-Rules, Performance and Tree (the platform accessibility tree, read on opening and on Refresh). `hopi viewer [--app X --platform p --device d]` opens it and has it attach
+proof), booted iOS simulators and JVM apps (`bridge.json` plus token), in six views: Requests,
+Rules, Performance, Tree (the platform accessibility tree, read on opening and on Refresh), Events
+and Logs. `hopi viewer [--app X --platform p --device d]` opens it and has it attach
 that app as soon as a scan finds it. It is an Xcode project (`project.yml`, XcodeGen), not a
 Gradle module, and is not published to Maven Central.
 

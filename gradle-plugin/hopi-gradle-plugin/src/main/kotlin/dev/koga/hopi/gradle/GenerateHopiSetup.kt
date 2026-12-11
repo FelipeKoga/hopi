@@ -43,6 +43,9 @@ public abstract class GenerateHopiSetup : DefaultTask() {
     /** `hopi-analytics` declared and `analytics { enabled = true }`: `HopiStartConfig.analytics`. */
     @get:Input public abstract val analytics: Property<Boolean>
 
+    /** `hopi-logs` declared and `logs { enabled = true }`: `HopiStartConfig.logs`. */
+    @get:Input public abstract val logs: Property<Boolean>
+
     /** `perf { remoteControl }`: `HopiStartConfig.perfRemoteControl`. */
     @get:Input public abstract val perfRemoteControl: Property<Boolean>
 
@@ -94,6 +97,7 @@ public abstract class GenerateHopiSetup : DefaultTask() {
         appendLine("            perf = ${perf.get()}")
         appendLine("            perfRemoteControl = ${perfRemoteControl.get()}")
         appendLine("            analytics = ${analytics.get()}")
+        appendLine("            logs = ${logs.get()}")
         redactedHeaders.get().takeIf { it.isNotEmpty() }?.let { appendLine("            redactHeaders(${kotlinStrings(it)})") }
         redactedQueryParameters.get().takeIf { it.isNotEmpty() }?.let { appendLine("            redactQueryParameters(${kotlinStrings(it)})") }
         if (redactionDisabled.get()) appendLine("            unsafeDisableRedaction()")

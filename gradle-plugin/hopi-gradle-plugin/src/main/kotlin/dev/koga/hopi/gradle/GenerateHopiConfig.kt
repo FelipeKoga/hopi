@@ -15,7 +15,8 @@ import org.gradle.api.tasks.TaskAction
  * then the tool list, each tool constructed with its own settings: hopi-network's `NetworkTool`
  * when the variant declares `hopi-network`, hopi-perf's `PerfEntry` when it declares
  * `hopi-perf`, hopi-a11y's `A11yEntry` when it declares `hopi-a11y` and hopi-analytics' `AnalyticsEntry`
- * when it declares `hopi-analytics` with `analytics { enabled = true }`. The provider reads it once and hands the list to the
+ * when it declares `hopi-analytics` with `analytics { enabled = true }`, `hopi-logs`' `LogsEntry` likewise
+ * with `logs { enabled = true }`. The provider reads it once and hands the list to the
  * start sequence (docs/design/android-capture.md, "Auto-start"). Every debuggable variant gets it
  * (unless `hopi { enabled = false }`), and only they depend on hopi-core and the runtimes.
  */
@@ -56,6 +57,9 @@ public abstract class GenerateHopiConfig : DefaultTask() {
     /** `hopi-analytics` declared and `analytics { enabled = true }`: the tool list names its tool. */
     @get:Input public abstract val analyticsPresent: Property<Boolean>
 
+    /** `hopi-logs` declared and `logs { enabled = true }`: the tool list names its tool. */
+    @get:Input public abstract val logsPresent: Property<Boolean>
+
     @get:OutputDirectory
     public abstract val outputDirectory: DirectoryProperty
 
@@ -86,7 +90,7 @@ public abstract class GenerateHopiConfig : DefaultTask() {
         // The tool list (the constructor's varargs): a new tool is one more element, never a parameter.
         // Each tool is an expression and its comment; the list may be empty, and a comma follows an
         // argument only when another one does (javac refuses `, )`).
-        val tools = ArrayList<Pair<String, String>>(4)
+        val tools = ArrayList<Pair<String, String>>(5)
         if (networkPresent.get()) {
             tools += "new dev.koga.hopi.android.internal.NetworkTool(${okhttp.get()}, ${urlConnection.get()}, ${rules.get()})" to
                 "okhttp, urlConnection, rules"
@@ -100,6 +104,9 @@ public abstract class GenerateHopiConfig : DefaultTask() {
         }
         if (analyticsPresent.get()) {
             tools += "new dev.koga.hopi.analytics.internal.AnalyticsEntry()" to "analytics debugger"
+        }
+        if (logsPresent.get()) {
+            tools += "new dev.koga.hopi.logs.internal.LogsEntry()" to "logs"
         }
         appendLine("            new String[] ${javaStrings(redactedQueryParameters.get())}${if (tools.isEmpty()) "" else ","} // redactQueryParameters")
         for ((index, tool) in tools.withIndex()) {

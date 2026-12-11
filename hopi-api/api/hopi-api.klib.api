@@ -10,6 +10,21 @@ open annotation class dev.koga.hopi.api/HopiInternalApi : kotlin/Annotation { //
     constructor <init>() // dev.koga.hopi.api/HopiInternalApi.<init>|<init>(){}[0]
 }
 
+final enum class dev.koga.hopi.logs/HopiLogLevel : kotlin/Enum<dev.koga.hopi.logs/HopiLogLevel> { // dev.koga.hopi.logs/HopiLogLevel|null[0]
+    enum entry DEBUG // dev.koga.hopi.logs/HopiLogLevel.DEBUG|null[0]
+    enum entry ERROR // dev.koga.hopi.logs/HopiLogLevel.ERROR|null[0]
+    enum entry FATAL // dev.koga.hopi.logs/HopiLogLevel.FATAL|null[0]
+    enum entry INFO // dev.koga.hopi.logs/HopiLogLevel.INFO|null[0]
+    enum entry VERBOSE // dev.koga.hopi.logs/HopiLogLevel.VERBOSE|null[0]
+    enum entry WARN // dev.koga.hopi.logs/HopiLogLevel.WARN|null[0]
+
+    final val entries // dev.koga.hopi.logs/HopiLogLevel.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.koga.hopi.logs/HopiLogLevel> // dev.koga.hopi.logs/HopiLogLevel.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.koga.hopi.logs/HopiLogLevel // dev.koga.hopi.logs/HopiLogLevel.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.koga.hopi.logs/HopiLogLevel> // dev.koga.hopi.logs/HopiLogLevel.values|values#static(){}[0]
+}
+
 final enum class dev.koga.hopi.perf/HopiMonitor : kotlin/Enum<dev.koga.hopi.perf/HopiMonitor> { // dev.koga.hopi.perf/HopiMonitor|null[0]
     enum entry Cpu // dev.koga.hopi.perf/HopiMonitor.Cpu|null[0]
     enum entry Frames // dev.koga.hopi.perf/HopiMonitor.Frames|null[0]
@@ -187,6 +202,13 @@ final object dev.koga.hopi.analytics/HopiAnalytics { // dev.koga.hopi.analytics/
         final fun <get-isActive>(): kotlin/Boolean // dev.koga.hopi.analytics/HopiAnalytics.isActive.<get-isActive>|<get-isActive>(){}[0]
 
     final fun track(kotlin/String, kotlin/String, kotlin.collections/Map<kotlin/String, kotlin/Any?> = ..., kotlin.collections/Map<kotlin/String, kotlin/Any?> = ...) // dev.koga.hopi.analytics/HopiAnalytics.track|track(kotlin.String;kotlin.String;kotlin.collections.Map<kotlin.String,kotlin.Any?>;kotlin.collections.Map<kotlin.String,kotlin.Any?>){}[0]
+}
+
+final object dev.koga.hopi.logs/HopiLogs { // dev.koga.hopi.logs/HopiLogs|null[0]
+    final val isActive // dev.koga.hopi.logs/HopiLogs.isActive|{}isActive[0]
+        final fun <get-isActive>(): kotlin/Boolean // dev.koga.hopi.logs/HopiLogs.isActive.<get-isActive>|<get-isActive>(){}[0]
+
+    final fun log(dev.koga.hopi.logs/HopiLogLevel, kotlin/String, kotlin/String, kotlin/Throwable? = ...) // dev.koga.hopi.logs/HopiLogs.log|log(dev.koga.hopi.logs.HopiLogLevel;kotlin.String;kotlin.String;kotlin.Throwable?){}[0]
 }
 
 final object dev.koga.hopi.perf/HopiPerf { // dev.koga.hopi.perf/HopiPerf|null[0]

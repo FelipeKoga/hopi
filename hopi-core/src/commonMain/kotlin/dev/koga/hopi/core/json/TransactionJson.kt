@@ -232,6 +232,8 @@ public object TransactionJson {
         // 19-digit ids), so the cut below leaves room for them.
         writeRuleMarks(w, transaction)
         if (bridge) {
+            // Additive: when it started, so a host can line requests up with log lines and events.
+            w.field("startedAt", transaction.startedAtEpochMs)
             // What a `get` would transfer, when the app holds less than the size (a truncated or
             // skipped body): a host viewer budgets its fetches on it.
             heldBytes(transaction.requestBody)?.let { w.field("reqHeld", it) }

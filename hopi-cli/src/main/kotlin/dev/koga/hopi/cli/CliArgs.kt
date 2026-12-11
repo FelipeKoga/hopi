@@ -52,6 +52,10 @@ internal enum class Command(val wireName: String, val ids: Ids, val flags: Set<S
     EventsTail("events tail", Ids.NONE, TARGET_FLAGS + EVENT_FILTER_FLAGS + setOf("--json", "--since", "--max", "--duration")),
     EventsGet("events get", Ids.ONE, TARGET_FLAGS + "--json"),
     EventsClear("events clear", Ids.NONE, TARGET_FLAGS + "--json"),
+    Logs("logs", Ids.NONE, TARGET_FLAGS + LOG_FILTER_FLAGS + setOf("--json", "--since", "--limit")),
+    LogsTail("logs tail", Ids.NONE, TARGET_FLAGS + LOG_FILTER_FLAGS + setOf("--json", "--since", "--max", "--duration")),
+    LogsGet("logs get", Ids.ONE, TARGET_FLAGS + "--json"),
+    LogsClear("logs clear", Ids.NONE, TARGET_FLAGS + "--json"),
     ;
 
     val takesId: Boolean get() = ids != Ids.NONE
@@ -65,6 +69,9 @@ internal enum class Command(val wireName: String, val ids: Ids, val flags: Set<S
     /** An analytics command (`hopi events`): its ids are event seqs and its --since is one too. */
     val isEventCommand: Boolean get() = ordinal in Events.ordinal..EventsClear.ordinal
 
+    /** A log command (`hopi logs`): its ids are entry seqs and its --since is one too. */
+    val isLogCommand: Boolean get() = ordinal in Logs.ordinal..LogsClear.ordinal
+
     val isAdd: Boolean get() = this == MockAdd || this == FailAdd || this == DelayAdd || this == EditAdd
 }
 
@@ -73,6 +80,9 @@ private val NOUNS = setOf("mock", "fail", "delay", "edit", "rules", "perf")
 
 /** `hopi events tail|get|clear`; a bare `hopi events` lists. */
 private val EVENT_SUBCOMMANDS = setOf("tail", "get", "clear")
+
+/** `hopi logs tail|get|clear`; a bare `hopi logs` lists. */
+private val LOG_SUBCOMMANDS = setOf("tail", "get", "clear")
 
 /** Flags that may be given more than once; their values are kept in order. */
 internal val REPEATABLE: Set<String> = setOf(
@@ -100,6 +110,9 @@ private val TARGET_FLAGS: Set<String> get() = setOf("--app", "--platform", "--de
 
 /** `hopi events`: an exact provider and an exact event name (docs/design/analytics-debugger.md). */
 private val EVENT_FILTER_FLAGS: Set<String> get() = setOf("--provider", "--name")
+
+/** `hopi logs`: a lowest level, an exact tag, and text to find (docs/design/logs-viewer.md). */
+private val LOG_FILTER_FLAGS: Set<String> get() = setOf("--level", "--tag", "--grep")
 
 /** `list` and `tail`: see [TransactionFilter]. */
 private val FILTER_FLAGS: Set<String> get() = setOf("--url", "--method", "--status")
@@ -146,7 +159,8 @@ internal fun parseInvocation(argv: kotlin.collections.List<String>): Invocation 
     if (argv.isEmpty() || argv[0] in HELP || argv[0] == "help" && argv.size == 1) return Invocation.Help
     // `a11y` is a command on its own and the noun of `a11y tree`.
     val eventsSub = argv[0] == "events" && argv.getOrNull(1) in EVENT_SUBCOMMANDS
-    val twoWords = argv[0] in NOUNS || eventsSub || argv[0] == "a11y" && argv.getOrNull(1) == "tree"
+    val logsSub = argv[0] == "logs" && argv.getOrNull(1) in LOG_SUBCOMMANDS
+    val twoWords = argv[0] in NOUNS || eventsSub || logsSub || argv[0] == "a11y" && argv.getOrNull(1) == "tree"
     if (twoWords && argv.getOrNull(1) in HELP) return Invocation.Help
     val name = if (twoWords) argv[0] + " " + (argv.getOrNull(1) ?: throw usageError("${argv[0]} needs a subcommand")) else argv[0]
     val command = Command.entries.firstOrNull { it.wireName == name }
@@ -209,6 +223,7 @@ internal fun parseInvocation(argv: kotlin.collections.List<String>): Invocation 
             when {
                 command.isPerfCommand -> "--since must be a perf event seq ≥ 0"
                 command.isEventCommand -> "--since must be an event seq ≥ 0"
+                command.isLogCommand -> "--since must be a log seq ≥ 0"
                 else -> "--since must be a transaction id ≥ 0"
             },
         )
@@ -218,6 +233,7 @@ internal fun parseInvocation(argv: kotlin.collections.List<String>): Invocation 
             when {
                 command.isRuleCommand -> "rule id must be a number ≥ 1, not '$raw'"
                 command.isEventCommand -> "event seq must be a number ≥ 1, not '$raw'"
+                command.isLogCommand -> "log seq must be a number ≥ 1, not '$raw'"
                 else -> "transaction id must be a number ≥ 1, not '$raw'"
             },
         )
@@ -225,6 +241,7 @@ internal fun parseInvocation(argv: kotlin.collections.List<String>): Invocation 
     if (command.takesId && ids.isEmpty()) {
         throw usageError(
             if (command.isEventCommand) "${command.wireName} needs an event seq (hopi events lists them)"
+            else if (command.isLogCommand) "${command.wireName} needs a log seq (hopi logs lists them)"
             else "${command.wireName} needs a ${if (command.ids == Ids.MANY) "rule id" else "transaction id"}",
         )
     }
@@ -317,6 +334,16 @@ internal val USAGE_TEXT: String = """
     |  events clear  drop every held event
     |  --provider <p>, --name <n> on events and events tail: only events with that provider or name
     |
+    |Logs (the app needs hopi-logs in its debug build):
+    |  logs          the newest log lines (--limit, default $DEFAULT_LIMIT), oldest first: seq, time,
+    |                level, tag, message; credential values show as "<redacted>"
+    |  logs tail     lines as they are logged, until interrupted; --since N replays the held ones after N
+    |                first (0: all); --max N lines or --duration D
+    |  logs get <seq>     one line with every field and the whole message
+    |  logs clear    drop every held line
+    |  --level <l> (verbose, debug, info, warn, error, fatal: that one and above), --tag <t> (exact),
+    |  --grep <text> (in the tag or message, any case) on logs and logs tail
+    |
     |Options:
     |  --app <id>              applicationId (Android) or bundle id (iOS); when left out, the only
     |                          app hopi apps finds (with --platform and --device narrowing the search)
@@ -334,10 +361,11 @@ internal val USAGE_TEXT: String = """
     |                          list keeps the newest --limit that match
     |  --since <id>            list, tail, wait, export: only transactions with a greater id;
     |                          perf snapshot, perf tail, hangs: only events with a greater seq;
-    |                          events, events tail: only analytics events with a greater seq
+    |                          events, events tail: only analytics events with a greater seq;
+    |                          logs, logs tail: only log lines with a greater seq
     |  -h, --help              this help
     |
     |Exit codes: 0 ok, 1 usage, 2 not reachable (no device, app not running or suspended, bridge
     |off), 3 not found, 4 unsupported (rules off or absent, no perf monitors in the app, a monitor
-    |the platform lacks, no accessibility audit, no analytics, or Android older than 14), 5 rejected by the app, 6 timeout (wait).
+    |the platform lacks, no accessibility audit, no analytics, no logs, or Android older than 14), 5 rejected by the app, 6 timeout (wait).
 """.trimMargin()

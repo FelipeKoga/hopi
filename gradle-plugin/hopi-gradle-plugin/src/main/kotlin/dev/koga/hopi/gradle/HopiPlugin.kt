@@ -70,6 +70,7 @@ internal object HopiModules {
     const val PERF = "hopi-perf"
     const val A11Y = "hopi-a11y"
     const val ANALYTICS = "hopi-analytics"
+    const val LOGS = "hopi-logs"
     const val START = "hopi-start"
 
     /** This repository's project when it exists (Gradle substitutes only included builds' projects), else the coordinates. */

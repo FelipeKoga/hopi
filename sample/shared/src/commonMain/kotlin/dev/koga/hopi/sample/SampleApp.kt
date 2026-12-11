@@ -383,7 +383,7 @@ private fun DiagnosticsScreen(platformActions: List<PlatformAction>, results: Mu
                 scope.launch { results.add(runGiant(SampleHttp.client, GiantSpec.parse("mb=8;runs=1"))) }
             })
             SampleButton("Perf lab (jank, hangs, CPU, memory)", primary = false, modifier = Modifier.fillMaxWidth(), onClick = onPerfLab)
-            (listOf(analyticsSamplesAction) + platformActions).forEach { action ->
+            (listOf(analyticsSamplesAction, logSamplesAction) + platformActions).forEach { action ->
                 SampleButton(action.label, primary = false, modifier = Modifier.fillMaxWidth(), onClick = {
                     results.clear()
                     scope.launch { results.add(action.run()) }

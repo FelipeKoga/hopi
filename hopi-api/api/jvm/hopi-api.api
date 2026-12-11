@@ -8,6 +8,25 @@ public final class dev/koga/hopi/analytics/HopiAnalytics {
 public abstract interface annotation class dev/koga/hopi/api/HopiInternalApi : java/lang/annotation/Annotation {
 }
 
+public final class dev/koga/hopi/logs/HopiLogLevel : java/lang/Enum {
+	public static final field DEBUG Ldev/koga/hopi/logs/HopiLogLevel;
+	public static final field ERROR Ldev/koga/hopi/logs/HopiLogLevel;
+	public static final field FATAL Ldev/koga/hopi/logs/HopiLogLevel;
+	public static final field INFO Ldev/koga/hopi/logs/HopiLogLevel;
+	public static final field VERBOSE Ldev/koga/hopi/logs/HopiLogLevel;
+	public static final field WARN Ldev/koga/hopi/logs/HopiLogLevel;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/koga/hopi/logs/HopiLogLevel;
+	public static fun values ()[Ldev/koga/hopi/logs/HopiLogLevel;
+}
+
+public final class dev/koga/hopi/logs/HopiLogs {
+	public static final field INSTANCE Ldev/koga/hopi/logs/HopiLogs;
+	public final fun isActive ()Z
+	public final fun log (Ldev/koga/hopi/logs/HopiLogLevel;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)V
+	public static synthetic fun log$default (Ldev/koga/hopi/logs/HopiLogs;Ldev/koga/hopi/logs/HopiLogLevel;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;ILjava/lang/Object;)V
+}
+
 public final class dev/koga/hopi/perf/HopiMonitor : java/lang/Enum {
 	public static final field Cpu Ldev/koga/hopi/perf/HopiMonitor;
 	public static final field Frames Ldev/koga/hopi/perf/HopiMonitor;

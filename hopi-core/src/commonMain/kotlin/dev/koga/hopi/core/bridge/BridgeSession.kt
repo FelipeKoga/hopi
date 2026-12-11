@@ -26,6 +26,10 @@ import dev.koga.hopi.core.analytics.AnalyticsEvent
 import dev.koga.hopi.core.analytics.AnalyticsHook
 import dev.koga.hopi.core.analytics.AnalyticsJson
 import dev.koga.hopi.core.analytics.AnalyticsLimits
+import dev.koga.hopi.core.logs.LogFilter
+import dev.koga.hopi.core.logs.LogJson
+import dev.koga.hopi.core.logs.LogStore
+import dev.koga.hopi.core.logs.LogsHook
 import dev.koga.hopi.core.perf.perfWallClockMs
 import dev.koga.hopi.core.rules.RuleEngine
 import dev.koga.hopi.core.rules.RuleError
@@ -264,14 +268,16 @@ public class BridgeSession(
                         reply(JsonWriter().beginObject().field("type", "ok").field("through", through).endObject().toString())
                     }
                     command is BridgeCommand.EventsClear -> reply(clearEvents())
+                    command is BridgeCommand.LogsClear -> reply(clearLogs())
                     !RuleEngine.rulesAvailable -> reply(error(BridgeError.UNSUPPORTED, "rules are off in this app (rules = false)"))
                     else -> serveRules(command)
                 }
                 continue
             }
-            // The analytics reads carry values: only after hello, unlike the HTTP reads.
-            val eventsRead = command is BridgeCommand.EventsList || command is BridgeCommand.EventsGet || command is BridgeCommand.EventsTail
-            if (eventsRead && !helloSeen) {
+            // The analytics and log reads carry values: only after hello, unlike the HTTP reads.
+            val valuesRead = command is BridgeCommand.EventsList || command is BridgeCommand.EventsGet || command is BridgeCommand.EventsTail ||
+                command is BridgeCommand.LogsList || command is BridgeCommand.LogsGet || command is BridgeCommand.LogsTail
+            if (valuesRead && !helloSeen) {
                 reply(error(BridgeError.BAD_REQUEST, "hello first"))
                 continue
             }
@@ -311,6 +317,15 @@ public class BridgeSession(
                 is BridgeCommand.EventsGet -> getEvent(command.seq)
                 is BridgeCommand.EventsTail -> {
                     if (!startEventsTail(command)) continue
+                    // The stream runs until disconnect; later input is read only to notice that.
+                    while (true) {
+                        if (reader.readLine() == BridgeLine.End) return
+                    }
+                }
+                is BridgeCommand.LogsList -> listLogs(command)
+                is BridgeCommand.LogsGet -> getLog(command.seq)
+                is BridgeCommand.LogsTail -> {
+                    if (!startLogsTail(command)) continue
                     // The stream runs until disconnect; later input is read only to notice that.
                     while (true) {
                         if (reader.readLine() == BridgeLine.End) return
@@ -674,6 +689,75 @@ public class BridgeSession(
         return JsonWriter().beginObject().field("type", "ok").field("cleared", cleared.toLong()).endObject().toString()
     }
 
+    /**
+     * `logs.tail`: the writer pulls from the ring ([streamLogs]), so a burst queues nothing here and
+     * a slow client is never cut; one that falls a whole ring behind is told how many it missed.
+     * False, after an UNSUPPORTED reply, when logs are off here.
+     */
+    private suspend fun startLogsTail(command: BridgeCommand.LogsTail): Boolean {
+        val pipeline = LogsHook.pipeline
+        if (pipeline == null) {
+            reply(error(BridgeError.UNSUPPORTED, NO_LOGS))
+            return false
+        }
+        // As `tail`: a client that goes away ends the stream although nothing more is logged.
+        tailing.store(true)
+        val subscription = pipeline.store.subscribe { writerSignal.wake() }
+        tailJob.invokeOnCompletion { subscription.cancel() }
+        enqueue(Outgoing.StartLogsLive(pipeline.store, command.since, LogFilter(command.level, command.tag)))
+        return true
+    }
+
+    private suspend fun listLogs(command: BridgeCommand.LogsList) {
+        val pipeline = LogsHook.pipeline
+        if (pipeline == null) {
+            reply(error(BridgeError.UNSUPPORTED, NO_LOGS))
+            return
+        }
+        val store = pipeline.store
+        reply(LogJson.statusLine(store.size, store.evictedCount, pipeline.dropped, store.maxEntries))
+        for (entry in store.since(command.since, command.limit, LogFilter(command.level, command.tag)).entries) {
+            reply(LogJson.entryLine(entry))
+        }
+        reply(END_LINE)
+    }
+
+    private suspend fun getLog(seq: Long) {
+        val pipeline = LogsHook.pipeline
+        if (pipeline == null) {
+            reply(error(BridgeError.UNSUPPORTED, NO_LOGS))
+            return
+        }
+        val entry = pipeline.store.get(seq)
+        reply(if (entry == null) error(BridgeError.NOT_FOUND, "no log entry $seq") else LogJson.entryLine(entry))
+    }
+
+    private fun clearLogs(): String {
+        val pipeline = LogsHook.pipeline ?: return error(BridgeError.UNSUPPORTED, NO_LOGS)
+        val cleared = pipeline.store.clear()
+        return JsonWriter().beginObject().field("type", "ok").field("cleared", cleared.toLong()).endObject().toString()
+    }
+
+    /** The log stream: every entry after [since], then new ones as they are stored. Writer thread only. */
+    private fun streamLogs(logs: LogStore, since: Long, filter: LogFilter) {
+        var seen = since
+        var first = true
+        // Set once the client half-closed: what was stored by then is still sent.
+        var last = Long.MAX_VALUE
+        while (true) {
+            if (last == Long.MAX_VALUE && live.tryReceive().isClosed) last = logs.lastSeq
+            val page = logs.since(seen, LOG_PAGE, filter)
+            // Before the first line, what the ring dropped is the backlog's own limit, not a gap.
+            if (page.skipped > 0 && !first) send(LogJson.gapLine(page.skipped))
+            first = false
+            val moved = page.next > seen
+            seen = page.next
+            for (entry in page.entries) send(LogJson.entryLine(entry))
+            if (seen >= last || (!moved && last != Long.MAX_VALUE)) return
+            if (!moved) writerSignal.await()
+        }
+    }
+
     private fun matchesEvent(event: AnalyticsEvent, provider: String?, name: String?): Boolean =
         (provider == null || event.provider == provider) && (name == null || event.name == name)
 
@@ -753,6 +837,10 @@ public class BridgeSession(
                 }
                 is Outgoing.StartPerfLive -> {
                     streamPerfLive(item.shown, item.threads)
+                    return
+                }
+                is Outgoing.StartLogsLive -> {
+                    streamLogs(item.logs, item.since, item.filter)
                     return
                 }
                 is Outgoing.StartAnalyticsLive -> {
@@ -965,6 +1053,8 @@ public class BridgeSession(
         .field("a11y", A11yHook.controller != null)
         // Whether the analytics commands work here (hopi-analytics, docs/design/analytics-debugger.md).
         .field("analytics", AnalyticsHook.pipeline != null)
+            // Whether the log commands work here (hopi-logs, docs/design/logs-viewer.md).
+            .field("logs", LogsHook.pipeline != null)
         .also { writer -> info.proof?.let { writer.field("proof", it) } }
         .endObject()
         .toString()
@@ -974,6 +1064,9 @@ public class BridgeSession(
 
         /** The same for `events.tail`: [since] is the backlog's last seq, below which live events are skipped. */
         class StartAnalyticsLive(val since: Long) : Outgoing
+
+        /** `logs.tail`: the writer pulls the entries of [logs] after [since] from here on. */
+        class StartLogsLive(val logs: LogStore, val since: Long, val filter: LogFilter) : Outgoing
 
         /** A `get` reply, encoded only when written. */
         class Detail(val transaction: HttpTransaction) : Outgoing
@@ -1007,6 +1100,8 @@ public class BridgeSession(
         public const val PROTOCOL_VERSION: Int = 1
 
         private val nextPerfSession = AtomicLong(0)
+        private const val NO_LOGS = "logs are absent from this app (no hopi-logs in this build, or logs left out of Hopi's start)"
+        private const val LOG_PAGE = 256
         private const val NO_ANALYTICS = "analytics is absent from this app (no hopi-analytics in this build, or analytics left out of Hopi's start)"
         private const val NO_A11Y = "the accessibility audit is absent from this app (no hopi-a11y in this build; it is Android only)"
         private const val NO_PERF = "perf monitors are absent from this app (no hopi-perf in this build, or perf left out of Hopi's start)"

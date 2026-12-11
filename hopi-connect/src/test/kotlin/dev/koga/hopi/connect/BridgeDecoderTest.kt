@@ -140,7 +140,10 @@ class BridgeDecoderTest {
             assertEquals(tx.id, decoded.id)
             assertEquals(tx.state, decoded.state)
             assertEquals(tx.url, decoded.url)
-            assertEquals(42, decoded.startedAtEpochMs)
+            assertEquals(tx.startedAtEpochMs, decoded.startedAtEpochMs)
+            // A line from an app with an older Hopi has no start time.
+            val old = JsonObject(parse(line) - "startedAt")
+            assertEquals(42, assertNotNull(BridgeDecoder.summary(old, startedAtFallback = 42)).startedAtEpochMs)
             assertEquals(emptyList(), decoded.requestHeaders)
             val request = assertNotNull(decoded.requestBody)
             assertTrue(request.isNotFetched)

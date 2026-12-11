@@ -10,6 +10,7 @@ public final class dev/koga/hopi/start/HopiStartConfig {
 	public final fun getAgentBridge ()Z
 	public final fun getAnalytics ()Z
 	public final fun getEnabled ()Z
+	public final fun getLogs ()Z
 	public final fun getMaxBodyBytes ()J
 	public final fun getMaxEntries ()I
 	public final fun getMaxTotalBytes ()J
@@ -24,6 +25,7 @@ public final class dev/koga/hopi/start/HopiStartConfig {
 	public final fun setAgentBridge (Z)V
 	public final fun setAnalytics (Z)V
 	public final fun setEnabled (Z)V
+	public final fun setLogs (Z)V
 	public final fun setMaxBodyBytes (J)V
 	public final fun setMaxEntries (I)V
 	public final fun setMaxTotalBytes (J)V

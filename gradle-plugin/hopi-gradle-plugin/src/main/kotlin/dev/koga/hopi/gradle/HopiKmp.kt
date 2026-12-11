@@ -1,6 +1,7 @@
 package dev.koga.hopi.gradle
 
 import dev.koga.hopi.gradle.HopiModules.ANALYTICS
+import dev.koga.hopi.gradle.HopiModules.LOGS
 import dev.koga.hopi.gradle.HopiModules.API
 import dev.koga.hopi.gradle.HopiModules.NETWORK
 import dev.koga.hopi.gradle.HopiModules.PERF
@@ -35,7 +36,7 @@ import org.jetbrains.kotlin.konan.target.Family
  *   every iOS framework, so Swift and shared code call it in every configuration (without a
  *   runtime they return `-1`, `false` or an empty list, or do nothing);
  * - a Debug build ([HopiExtension.iosRuntime]) of a module that declares a runtime as
- *   `debugImplementation` (`hopi-network`, `hopi-perf`, `hopi-analytics`, as an Android app does; the plugin creates
+ *   `debugImplementation` (`hopi-network`, `hopi-perf`, `hopi-analytics`, `hopi-logs`, as an Android app does; the plugin creates
  *   that configuration in a module without an Android target): `hopi-start` as `api` of `iosMain`,
  *   exported from every iOS framework; it brings the runtimes and core, and the generated
  *   `Hopi` starts the tools of the declared ones;
@@ -77,7 +78,10 @@ internal object HopiKmp {
         val analyticsDeclared = declares(ANALYTICS)
         // Off by default: declaring the runtime is not enough.
         val analytics = analyticsDeclared.zip(extension.analytics.enabled) { declared, on -> declared && on }
+        val logsDeclared = declares(LOGS)
+        val logs = logsDeclared.zip(extension.logs.enabled) { declared, on -> declared && on }
         extension.iosDeclared = network.zip(perf) { n, p -> n || p }.zip(analyticsDeclared) { any, a -> any || a }
+            .zip(logsDeclared) { any, l -> any || l }
         val start: Provider<List<Dependency>> = extension.iosRuntime.map { on ->
             if (on) listOf(HopiModules.dependency(project, START)) else emptyList()
         }
@@ -97,6 +101,7 @@ internal object HopiKmp {
             task.network.set(network)
             task.perf.set(perf)
             task.analytics.set(analytics)
+            task.logs.set(logs)
             task.perfRemoteControl.set(extension.perf.remoteControl)
             task.outputDirectory.set(project.layout.buildDirectory.dir("generated/hopi/iosMain/kotlin"))
         }

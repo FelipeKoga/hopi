@@ -41,7 +41,7 @@ struct EventsView: View {
         return ScrollViewReader { proxy in
             Table(rows, selection: $selection) {
                 TableColumn("Time") { event in
-                    Text(Self.time(event.time))
+                    Text(Format.clock(event.time))
                         .font(.callout.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -126,16 +126,10 @@ struct EventsView: View {
             }
         }
     }
-
-    private static func time(_ ms: Int64) -> String {
-        Date(timeIntervalSince1970: Double(ms) / 1000)
-            .formatted(.verbatim("\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits).\(secondFraction: .fractional(3))",
-                                 timeZone: .current, calendar: .current))
-    }
 }
 
 /// One event: its params and its extras in two columns.
-private struct AnalyticsEventDetail: View {
+struct AnalyticsEventDetail: View {
     let event: AnalyticsEvent
 
     var body: some View {

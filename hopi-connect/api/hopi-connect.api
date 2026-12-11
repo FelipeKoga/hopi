@@ -164,6 +164,22 @@ public final class dev/koga/hopi/connect/HostEnvironment$Companion {
 	public final fun getUSBMUXD_SOCKET ()Ljava/nio/file/Path;
 }
 
+public final class dev/koga/hopi/connect/LogsClient {
+	public static final field Companion Ldev/koga/hopi/connect/LogsClient$Companion;
+	public static final field LOGS_UNSUPPORTED Ljava/lang/String;
+	public fun <init> (Ldev/koga/hopi/connect/BridgeClient;)V
+	public final fun clear ()Ldev/koga/hopi/connect/Reply;
+	public final fun get (J)Ldev/koga/hopi/connect/Reply;
+	public final fun list (JILjava/lang/String;Ljava/lang/String;)Ljava/util/List;
+	public static synthetic fun list$default (Ldev/koga/hopi/connect/LogsClient;JILjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Ljava/util/List;
+	public final fun next (Ljava/lang/String;)Ldev/koga/hopi/connect/Reply;
+	public final fun tail (JLjava/lang/String;Ljava/lang/String;)V
+	public static synthetic fun tail$default (Ldev/koga/hopi/connect/LogsClient;JLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+}
+
+public final class dev/koga/hopi/connect/LogsClient$Companion {
+}
+
 public final class dev/koga/hopi/connect/PerfClient {
 	public static final field Companion Ldev/koga/hopi/connect/PerfClient$Companion;
 	public static final field DEFAULT_POINTS I
@@ -263,6 +279,36 @@ public final class dev/koga/hopi/connect/RemoteFrameSecond {
 
 public final class dev/koga/hopi/connect/RemoteFrameSecond$Companion {
 	public final fun decode (Lkotlinx/serialization/json/JsonObject;)Ldev/koga/hopi/connect/RemoteFrameSecond;
+}
+
+public final class dev/koga/hopi/connect/RemoteLogEntry {
+	public static final field Companion Ldev/koga/hopi/connect/RemoteLogEntry$Companion;
+	public fun <init> (JJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Long;Z)V
+	public final fun getLevel ()Ljava/lang/String;
+	public final fun getMessage ()Ljava/lang/String;
+	public final fun getSeq ()J
+	public final fun getSource ()Ljava/lang/String;
+	public final fun getTag ()Ljava/lang/String;
+	public final fun getTid ()Ljava/lang/Long;
+	public final fun getTimeMs ()J
+	public final fun getTruncated ()Z
+}
+
+public final class dev/koga/hopi/connect/RemoteLogEntry$Companion {
+	public final fun decode (Lkotlinx/serialization/json/JsonObject;)Ldev/koga/hopi/connect/RemoteLogEntry;
+}
+
+public final class dev/koga/hopi/connect/RemoteLogsStatus {
+	public static final field Companion Ldev/koga/hopi/connect/RemoteLogsStatus$Companion;
+	public fun <init> (IJJJ)V
+	public final fun getDropped ()J
+	public final fun getEvicted ()J
+	public final fun getHeld ()I
+	public final fun getLimit ()J
+}
+
+public final class dev/koga/hopi/connect/RemoteLogsStatus$Companion {
+	public final fun decode (Lkotlinx/serialization/json/JsonObject;)Ldev/koga/hopi/connect/RemoteLogsStatus;
 }
 
 public final class dev/koga/hopi/connect/RemotePerf {

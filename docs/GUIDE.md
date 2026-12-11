@@ -24,6 +24,7 @@ troubleshooting and building from source. The design contract is
 - [Performance monitors: frames, hangs, CPU, memory](#performance-monitors-frames-hangs-cpu-memory)
 - [Accessibility audit (Android)](#accessibility-audit-android)
 - [Analytics events](#analytics-events)
+- [Logs](#logs)
 - [Measured performance](#measured-performance)
 - [Sample app](#sample-app)
 - [Troubleshooting](#troubleshooting)
@@ -199,6 +200,7 @@ records Ktor's engines without it, and it is what records on the JVM (see
 | `hopi-network` | The network runtime: automatic OkHttp and `HttpURLConnection` capture on Android, URLSession capture on iOS, and their rules, plus the Ktor plugin's recorder on Android and the JVM: named by the app as `debugImplementation` (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM |
 | `hopi-perf` | The performance monitors (frames, hangs, CPU, memory) behind `HopiPerf`, each off until started: named by the app as `debugImplementation`, optionally (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM (CPU and memory there) |
 | `hopi-analytics` | The analytics debugger ([Analytics events](#analytics-events)): shows the app's `HopiAnalytics.track` calls on the log line, the bridge and the macOS viewer, off until enabled: named by the app as `debugImplementation`, optionally (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM |
+| `hopi-logs` | The log viewer ([Logs](#logs)): the app's log lines on the bridge and the macOS viewer, off until enabled: named by the app as `debugImplementation`, optionally (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM |
 
 `hopi-core` (shared by the runtimes, and the runtime behind `HopiRules`; it comes with them) and
 `hopi-instrument` (the plugin's rewriter) are published too. You never name `hopi-core`; you name
@@ -206,7 +208,7 @@ records Ktor's engines without it, and it is what records on the JVM (see
 iOS), and not at all on the JVM, where `hopi-start` brings them. The
 release guards refuse a build that links a runtime where it does not belong, whoever named it (your
 module or a library): the plugin fails an Android release
-variant whose runtime classpath holds `hopi-core`, `hopi-network`, `hopi-perf`, `hopi-analytics` or `hopi-start`, and
+variant whose runtime classpath holds `hopi-core`, `hopi-network`, `hopi-perf`, `hopi-analytics`, `hopi-logs` or `hopi-start`, and
 the iOS release guard a Release framework link whose classpath does. Each KMP artifact has its
 Android, JVM, `iosArm64` and `iosSimulatorArm64` publications with sources and Gradle module
 metadata (`hopi-start` has the JVM and the two iOS ones), so `io.github.felipekoga.hopi:hopi-ktor:0.1.0` in
@@ -265,7 +267,7 @@ runtimes.
 
 Every release variant also gets the release guard, `hopiReleaseGuard<Variant>`, which runs before
 the variant's build (before any compile or dex task of the variant) and fails it when its runtime
-classpath holds `hopi-core`, `hopi-network`, `hopi-perf`, `hopi-analytics` or `hopi-start`, as a project or by its
+classpath holds `hopi-core`, `hopi-network`, `hopi-perf`, `hopi-analytics`, `hopi-logs` or `hopi-start`, as a project or by its
 coordinates, naming each with what brings it (`io.github.felipekoga.hopi:hopi-network:0.1.0 (via project ':sdk')`)
 and saying which to declare as `debugImplementation` instead of `implementation` or
 `<buildType>Implementation` (those something other than a runtime brings, not the `hopi-core` a
@@ -370,8 +372,8 @@ of the module's Kotlin/Native targets (Xcode's Release configuration, a custom o
 `KOTLIN_FRAMEWORK_BUILD_TYPE=release`, the Release half of `assemble<Name>XCFramework`, which one
 invocation links together with the Debug half, so that invocation fails with
 `-Phopi.enabled=true`, while `assemble<Name>DebugXCFramework` links Debug only, and CocoaPods' pod
-frameworks): it fails when the binary's classpath holds `hopi-core`, `hopi-network`, `hopi-perf`, `hopi-analytics`
-or `hopi-start`, as the Android guard does, and names the fixes (`hopi-api` and the thin
+frameworks): it fails when the binary's classpath holds `hopi-core`, `hopi-network`, `hopi-perf`, `hopi-analytics`,
+`hopi-logs` or `hopi-start`, as the Android guard does, and names the fixes (`hopi-api` and the thin
 `hopi-ktor` pass). A module that names a runtime itself fails there in every build. Dead-code
 elimination is no substitute (see [What reaches a release build](#what-reaches-a-release-build)).
 The guard cannot see a custom Xcode configuration you map to `debug`: that links a Debug framework.
@@ -684,9 +686,10 @@ The viewer is a native SwiftUI app for macOS 26 or later
 ([`hopi-mac/README.md`](../hopi-mac/README.md)). It reads a running app over the same bridge as
 the CLI (`agentBridge`, on by default in debug builds), so the app needs nothing new. It reaches
 apps on Android emulators and devices, booted iOS simulators and JVM processes with a bridge, and
-has four views, ⌘1 to ⌘4: Requests (the live list, filtered by search and status, the selected
-request in the inspector; right-click one to mock its response), Rules, Performance and Tree (the
-[accessibility tree](#accessibility-audit-android) of the screen in front).
+has six views, ⌘1 to ⌘6: Requests (the live list, filtered by search and status, the selected
+request in the inspector; right-click one to mock its response), Rules, Performance, Tree (the
+[accessibility tree](#accessibility-audit-android) of the screen in front), Events
+([analytics](#analytics-events)) and [Logs](#logs).
 
 Download the `.dmg` from the GitHub Releases page. It is not signed yet, so the first time,
 right-click the app and choose Open. Or build it with `scripts/mac-dmg.sh` (Xcode 26 or later, on
@@ -1018,6 +1021,52 @@ category `analytics`).
 
 Limits and measured cost: [analytics-debugger.md](design/analytics-debugger.md).
 
+## Logs
+
+Your app's log lines next to its requests and analytics events, in debug builds only. Off by default
+(not in 0.1.0; it comes with the next release, or build from source). Add the runtime and turn it on:
+
+```kotlin
+hopi {
+    logs { enabled.set(true) }
+}
+
+dependencies {
+    debugImplementation("io.github.felipekoga.hopi:hopi-logs:<version>")
+}
+```
+
+A JVM app turns it on with `logs = true` in `Hopi.start { }`.
+
+What Hopi reads by itself: this process's logcat on Android (`Log`, `println`, uncaught
+exceptions), standard output and error on the JVM, standard output on iOS (`println`, `print`).
+Not `os_log` or `NSLog`. For those, or a logging library's writer, call `HopiLogs.log`
+(`hopi-api`, linked in every build, does nothing without the runtime):
+
+```kotlin
+HopiLogs.log(HopiLogLevel.WARN, "Checkout", "payment retry", error)
+```
+
+On Android, do not pass to it what you also write to logcat: it would show twice.
+
+```bash
+hopi logs --app <id> --level warn          # the newest lines; --tag, --grep, --json
+hopi logs tail --app <id> --duration 30s   # what is logged from now on
+hopi logs get 12 --app <id>                # one line whole
+hopi logs clear --app <id>
+```
+
+In the macOS viewer (Logs, ⌘6) each level has its colour, requests and analytics events sit between
+the lines by time, and you can filter, search, follow, read the JSON inside a message and export
+what is shown.
+
+> [!WARNING]
+> Redaction of free text is a best effort. Values after a credential key with `=` or `:`, bearer
+> tokens and JWTs show as `<redacted>`; anything else you log is shown as it is. Logcat and the
+> console keep the line as your app wrote it.
+
+Limits and measured cost: [logs-viewer.md](design/logs-viewer.md).
+
 ## Measured performance
 
 Measured so far (the methods and caveats are in the architecture doc). Physical devices have not
@@ -1135,7 +1184,7 @@ Each symptom points at the section that covers it.
 - **A rule command exits with 4**: rules are off or absent in the app's Hopi (`rules = false`). See
   [Rules](#rules-mock-fail-delay-edit).
 - **A release build fails in `hopiReleaseGuard<Variant>` or the iOS release guard**: its classpath
-  holds `hopi-core`, `hopi-network`, `hopi-perf`, `hopi-analytics` or `hopi-start`, named by a module, yours or a
+  holds `hopi-core`, `hopi-network`, `hopi-perf`, `hopi-analytics`, `hopi-logs` or `hopi-start`, named by a module, yours or a
   library's (on Android, other than as `debugImplementation`); the message names each with what
   brings it and the fix. There is no opt-out. See
   [Android](#android-every-okhttp-and-httpurlconnection-request-automatically),

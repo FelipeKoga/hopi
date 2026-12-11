@@ -57,3 +57,17 @@ static inline os_log_t hopi_os_log_analytics_handle(void) {
 static inline void hopi_os_log_analytics_line(const char *line) {
     os_log(hopi_os_log_analytics_handle(), "%{public}s", line);
 }
+
+// Logs lines (docs/design/logs-viewer.md, "Log line"): the same subsystem, category `logs`.
+static inline os_log_t hopi_os_log_logs_handle(void) {
+    static os_log_t handle;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        handle = os_log_create("dev.koga.hopi", "logs");
+    });
+    return handle;
+}
+
+static inline void hopi_os_log_logs_line(const char *line) {
+    os_log(hopi_os_log_logs_handle(), "%{public}s", line);
+}

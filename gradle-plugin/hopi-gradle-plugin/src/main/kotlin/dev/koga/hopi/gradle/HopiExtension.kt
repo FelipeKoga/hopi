@@ -94,6 +94,14 @@ public abstract class HopiExtension {
         action.execute(analytics)
     }
 
+    /** The log viewer (docs/design/logs-viewer.md); off unless `logs { enabled = true }`. */
+    @get:Nested
+    public abstract val logs: HopiLogsExtension
+
+    public fun logs(action: Action<HopiLogsExtension>) {
+        action.execute(logs)
+    }
+
     /** Adds header names (case-insensitive) to the default redaction list. */
     public fun redactHeaders(vararg names: String) {
         redactedHeaders.addAll(*names)
@@ -121,5 +129,6 @@ public abstract class HopiExtension {
         network.applyDefaults()
         perf.applyDefaults()
         analytics.applyDefaults()
+        logs.applyDefaults()
     }
 }
