@@ -243,6 +243,23 @@ class BridgeSessionTest {
     }
 
     @Test
+    fun eventsCommandsBeforeHelloAreRefused() {
+        val client = serve(store())
+        val requests = listOf(
+            """{"cmd":"events.list"}""",
+            """{"cmd":"events.get","seq":1}""",
+            """{"cmd":"events.tail"}""",
+            """{"cmd":"events.clear"}""",
+        )
+        for (request in requests) {
+            val reply = client.request(request)
+            assertError(BridgeError.BAD_REQUEST, reply)
+            assertEquals("hello first", fields(reply)["message"], request)
+        }
+        assertEquals("hello", fields(client.request("{\"cmd\":\"hello\"}"))["type"])
+    }
+
+    @Test
     fun theRightTokenOpensTheSession() {
         val token = BridgeToken.generate()
         val line = StringBuilder().also(token::writeTo).toString()
