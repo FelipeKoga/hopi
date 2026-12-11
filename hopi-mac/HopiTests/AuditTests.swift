@@ -89,6 +89,18 @@ final class AuditTests: XCTestCase {
         XCTAssertEqual(try audit(ios).warnings, [])
     }
 
+    func testAnIosAuditWithVoiceOverOffSaysTheTreeMayBePartial() throws {
+        let off = Data("""
+        {"type":"a11y","status":"ok","screen":"S","nodes":0,"truncated":false,"ms":1,"scope":"all-windows","screenReader":false,"findings":[]}
+        """.utf8)
+        XCTAssertEqual(try audit(off).warnings,
+                       ["VoiceOver is off: SwiftUI may publish only some nodes, so this may not be the whole screen."])
+        let on = Data("""
+        {"type":"a11y","status":"ok","screen":"S","nodes":0,"truncated":false,"ms":1,"scope":"all-windows","screenReader":true,"findings":[]}
+        """.utf8)
+        XCTAssertEqual(try audit(on).warnings, [])
+    }
+
     func testAnAuditOlderThanScopeStillDecodes() throws {
         let old = Data("""
         {"type":"a11y","status":"ok","screen":"S","nodes":0,"truncated":true,"ms":1,"findings":[]}

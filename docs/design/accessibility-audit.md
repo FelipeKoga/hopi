@@ -1,10 +1,11 @@
 # Accessibility audit (design)
 
-Status: v1 built (Android, API 34+) and the same checks built for iOS: `hopi-a11y`, `a11y.audit` and
-`a11y.tree` on the bridge, `hopi a11y` and `hopi a11y tree`, the log line, and the macOS viewer's
-Tree view. Android verified on the API 35 emulator (see "Measured"); host tests 35/35. iOS verified
-on the iPhone 16 Pro simulator, iOS 18.2 only. Android 14 (API 34) verified on a physical device
-(see "Measured"); the iOS path has no physical device run and no VoiceOver run.
+Status: v1 built for Android (API 34+) and iOS: `hopi-a11y`, `a11y.audit` and `a11y.tree` on the
+bridge, `hopi a11y` and `hopi a11y tree`, the log line, and the macOS viewer's Accessibility view
+(findings and tree). Android verified on the API 35 emulator and an Android 14 (API 34) device (see
+"Measured"). iOS verified on simulators only (iPhone 16 Pro, iOS 18.2; iPhone 17, iOS 27.0, see "iOS"),
+with UIKit, SwiftUI and Compose Multiplatform screens; no physical iPhone and no VoiceOver run (the
+simulator has no VoiceOver).
 
 ## Decision
 
@@ -35,14 +36,66 @@ So **v1 requires API 34+**. Below that, `a11y.audit` and `a11y.tree` answer `UNS
 reason, never a partial report that looks complete. Compose's nodes come out of the decor view's
 tree with no accessibility service on (API 35; API 34 is not run).
 
+## iOS mechanism
+
+`hopi-a11y` has iOS targets. `Hopi.shared.start()` starts its tool when the KMP module declares
+`hopi-a11y` (`debugImplementation`), through `HopiStartConfig.a11y`, which the Gradle plugin sets.
+The walk reads `UIAccessibility` in the app's own process, on the main queue, in the same slices and
+limits as Android:
+
+- The root is the application; its children are every window of its scenes, frontmost first, so an
+  alert or a sheet is read with the screen under it (`scope: "all-windows"`).
+- A view's children are its `accessibilityElements` when set (the order VoiceOver takes), else its
+  subviews. A hidden or fully transparent view, and one with `accessibilityElementsHidden`, has no
+  children: VoiceOver reaches nothing inside it, so nothing there is judged.
+- `clickable` is a button or link trait, or an enabled `UIControl`; `editable` is a `UITextField`
+  or `UITextView`; a field's placeholder is its hint. There are no traversal hints on iOS.
+- Positions are device pixels (points times the screen scale); the touch-target bar is 44 pt.
+- `screenReader` is `UIAccessibilityIsVoiceOverRunning()`. When it is false the CLI and the viewer
+  say SwiftUI may have published only some nodes.
+
+### Acceptance (iOS)
+
+Each is proven by a test or by a run of the sample with its `-a11y uikit|swiftui` launch argument
+and the commands in `docs/GUIDE.md`:
+
+1. On the sample's UIKit screen, `hopi a11y` reports exactly one finding per check: the unlabeled
+   image button, the 24 pt button, the field with no placeholder, the row whose
+   `accessibilityElements` run right to left; and nothing for the labeled, 44 pt and placeholder
+   controls (recorded run).
+2. Nothing inside a hidden, transparent or `accessibilityElementsHidden` view is read or reported
+   (`IosNodeSourceTest`, on the simulator, fails without the change; recorded run).
+3. A window on screen reads as visible (`IosNodeSourceTest`).
+4. The sample's Compose screen gives no `focusOrder` warning for its top bar, a title centred beside
+   a taller button (`ChecksTest`; recorded run).
+5. The CLI gives an iOS walk the VoiceOver note and not the TalkBack one (`A11yCliTest`); the viewer
+   shows the VoiceOver note (`AuditTests`).
+
+### Measured (iOS)
+
+iPhone 17 simulator, iOS 27.0, debug sample, 2026-12-11. A simulator runs on the Mac's CPU: these
+are not a phone's figures.
+
+| Screen | Nodes | Wall | Main thread | Findings |
+|---|---|---|---|---|
+| UIKit (`-a11y uikit`) | 33 | 683 ms | 98 ms | 4, one per check (8 before the hidden-view fix) |
+| SwiftUI (`-a11y swiftui`) | 22 | 176 to 404 ms | 54 to 129 ms | 10, see below |
+| Compose (the sample's own screen) | 25 | 44 to 105 ms | 10 to 33 ms | none (1 `focusOrder` before the row fix) |
+
+With VoiceOver off, SwiftUI and Compose Multiplatform both published their nodes with frames on
+iOS 27.0, unlike the iOS 18.2 run above, where SwiftUI published 5 nodes with zero frames. SwiftUI
+reports what is actually tappable: a `Button` whose label is a 24 pt image is a 24 pt target even
+inside a larger `.frame`, and a rounded-border `TextField` is 34 pt tall, so the SwiftUI screen
+gives more `touchTarget` warnings than the UIKit one, all of them real.
+
 ## Checks
 
 | Check (`check`) | Severity | Flag when |
 |---|---|---|
 | `missingLabel` | error | A visible, important node that is clickable (or has `ACTION_CLICK`), not editable, with no `text` and no `contentDescription` on itself or on a descendant that is not focusable, clickable or editable. The message says "image" for `ImageView` and `ImageButton` |
-| `touchTarget` | warning | Clickable and under 48 dp on either side. Not flagged when a `TouchDelegate` rectangle of an ancestor is at least 48 x 48 dp and contains it. A side cut at a scrolling parent's edge is not judged. One pixel of rounding is allowed |
+| `touchTarget` | warning | Clickable and under 48 dp on either side (44 pt on iOS). Not flagged when a `TouchDelegate` rectangle of an ancestor is at least 48 x 48 dp and contains it. A side cut at a scrolling parent's edge is not judged. One pixel of rounding is allowed |
 | `unlabeledInput` | error | Editable, with no `hintText`, no `contentDescription`, no `getLabeledBy()` node and no label in a child node (Compose puts a field's label there). The typed text is not a label |
-| `focusOrder` | warning | Two neighbouring focusable siblings, in reading order, run against their screen order. Tops within 8 dp are one row. In a row, left to right (right to left in an RTL layout) |
+| `focusOrder` | warning | Two neighbouring focusable siblings, in reading order, run against their screen order. Tops, or vertical centres, within 8 dp are one row (a title centred beside a taller button shares its row). In a row, left to right (right to left in an RTL layout) |
 
 Reading order is child order, moved where `traversalBefore` and `traversalAfter` chains lead from
 one sibling to another; a cycle keeps child order. Android's `ViewGroup` already hands native
@@ -65,7 +118,8 @@ Each finding carries: `check`, `severity`, `message`, `class`, `bounds` (screen 
   `traversalAfter` only while an accessibility service is on. Without one the walk sees declaration
   order, so a `focusOrder` warning on a Compose screen can be false. Every reply carries
   `screenReader`, and the CLI's human output says to check with TalkBack when it is `false`.
-- **Dialogs and popups** are separate windows whose list is hidden API: not walked.
+- **Dialogs and popups** on Android are separate windows whose list is hidden API: not walked. iOS
+  reads every window of the app's scenes, frontmost first.
 
 ## How it runs
 
@@ -105,13 +159,16 @@ a11y.tree                     | post to main thread
 - **CLI:** `hopi a11y` and `hopi a11y tree`; `--json` prints the one line. Findings do not change
   the exit code.
 - **Log:** one line per audit under `HopiA11y` with counts, classes and bounds, no screen text.
-- **macOS viewer:** the Tree view (⌘4) lists the platform tree of the screen in front, with fold
-  and Refresh. There is no audit panel yet.
+- **macOS viewer:** the Accessibility view (⌘5): the findings on the left, the tree on the right
+  with a mark on each node that has findings, and the same notes as the CLI (partial walk, focused
+  window only on Android, VoiceOver off on iOS).
 
 ## Module
 
-`hopi-a11y`, its own Gradle module and runtime (Android only), debug only, kept out of release
-builds by `verifyReleaseHasNoRuntime`. It adds no public app API.
+`hopi-a11y`, its own Gradle module and runtime (Android and iOS), debug only, kept out of release
+builds by `verifyReleaseHasNoRuntime` and, on iOS, by the release guard and
+`verifyIosReleaseExcludesCapture`. It adds no public app API; on iOS the Gradle plugin sets
+`HopiStartConfig.a11y` (in `hopi-start`) when the KMP module declares `hopi-a11y`.
 
 ## Cost
 
@@ -174,18 +231,21 @@ flagged the 24 dp Compose box (see "What the checks cannot see").
 - **Contrast.** Not in the accessibility tree. It needs the rendered pixels behind a text node.
 - **Font scaling.** Needs the text size and the system font scale per node.
 - **Below API 34.** Answers `UNSUPPORTED`. A Compose-only fallback would depend on `RootForTest`.
-- **iOS, the parts not yet run.** The checks and the walk are built over `UIAccessibility`. SwiftUI
-  publishes its nodes, some with a zero frame, only while VoiceOver runs. A zero-size node is not
-  judged as a touch target, and when VoiceOver is off the CLI says the tree may be partial. Open:
-  Compose Multiplatform may build its accessibility tree only while an accessibility service is active.
+- **iOS without VoiceOver.** On iOS 18.2 SwiftUI published 5 nodes with zero frames while
+  VoiceOver was off; on iOS 27.0 SwiftUI and Compose Multiplatform published their whole tree with
+  frames (see "Measured (iOS)"). A zero-size node is not judged as a touch target, and when
+  VoiceOver is off the CLI and the viewer say the tree may be partial. A run with VoiceOver on needs
+  a physical iPhone.
 - **Automatic fixes.** The audit reports; it does not change the app.
 
 ## Open
 
 - A TalkBack/VoiceOver toggle from the host.
-- The audit panel in the viewer.
-- Dialogs and popups.
+- Dialogs and popups on Android.
+- iOS: a physical iPhone, VoiceOver on (`screenReader: true`), `accessibilityViewIsModal` (the
+  siblings of a modal view are still read), and containers that publish their elements only through
+  `accessibilityElementCount` and `accessibilityElement(at:)` (none seen in the sample's screens).
 - A right-to-left run on a device (unit tests only so far). API 34 is run (see "Measured"); its
   long-list cost is the open problem above.
 - Whether findings should fail a CI check. Default: no, until there is a stable baseline.
-- The touch target bar: 48 dp on Android; the iOS check uses 44 pt when it is built.
+- The touch target bar: 48 dp on Android, 44 pt on iOS.

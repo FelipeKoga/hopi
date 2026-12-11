@@ -126,6 +126,29 @@ class ChecksTest {
     }
 
     @Test
+    fun aTitleCentredBesideATallerButtonSharesItsRow() {
+        // The sample's top bar on iOS: a 26 px title centred beside a 48 px button whose top is 11 px higher.
+        val title = node(left = 20, top = 77, width = 284, height = 26, text = "Items", focusable = true)
+        val button = node(left = 308, top = 66, width = 86, height = 48, text = "Reload", clickable = true)
+        assertEquals(emptyList(), findings(title, button))
+        // Centres 9 dp apart are two rows: the later one, higher up, is out of order.
+        val lower = node(left = 20, top = 86, width = 284, height = 26, text = "Items", focusable = true)
+        assertEquals(listOf(Check.FocusOrder to 2), findings(lower, button))
+    }
+
+    @Test
+    fun aTallPanelAndAControlCentredBesideItAreOneRow() {
+        // A 400 px panel on the left, a 48 px control centred beside it: one row, read left to right.
+        val panel = node(left = 0, top = 0, width = 200, height = 400, text = "Panel", focusable = true)
+        val control = node(left = 220, top = 176, width = 80, height = 48, text = "Go", clickable = true)
+        assertEquals(emptyList(), findings(panel, control))
+        assertEquals(listOf(Check.FocusOrder to 2), findings(control, panel))
+        // In a right-to-left layout the same row reads from the right.
+        assertEquals(listOf(Check.FocusOrder to 2), findings(panel, control, rtl = true))
+        assertEquals(emptyList(), findings(control, panel, rtl = true))
+    }
+
+    @Test
     fun withinARowTheOrderFollowsTheLayoutDirection() {
         assertEquals(listOf(Check.FocusOrder to 2), findings(*pair(200 to 100, 0 to 104)))
         assertEquals(emptyList(), findings(*pair(0 to 100, 200 to 104)))

@@ -498,7 +498,7 @@ class HopiPluginFunctionalTest {
         assertEquals("true", debugReport["iosMain generated"], "Hopi's directory is an iosMain source directory")
         val debugSetup = setup.readText()
         assertTrue("        dev.koga.hopi.start.Hopi.start {\n" in debugSetup, debugSetup)
-        for (line in listOf("agentBridge = true", "persistRules = false", "maxBodyBytes = 1024L", "redactHeaders(\"X-Api-Key\")", "network = true", "perf = true", "rules = true", "analytics = false", "logs = false")) {
+        for (line in listOf("agentBridge = true", "persistRules = false", "maxBodyBytes = 1024L", "redactHeaders(\"X-Api-Key\")", "network = true", "perf = true", "rules = true", "analytics = false", "logs = false", "a11y = true")) {
             assertTrue("            $line\n" in debugSetup, "$line in $debugSetup")
         }
 
@@ -987,6 +987,7 @@ class HopiPluginFunctionalTest {
             dependencies {
                 debugImplementation("io.github.felipekoga.hopi:hopi-network:0.0.0")
                 debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.0.0")
+                debugImplementation("io.github.felipekoga.hopi:hopi-a11y:0.0.0")
             }
 
             // A release check's positive control: the guard of its link passes while it is requested by name.

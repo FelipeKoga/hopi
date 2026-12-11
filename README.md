@@ -18,7 +18,7 @@ native macOS viewer and a CLI built for AI agents.
   included), Ktor on the JVM. No per-client code.
 - **Rules**: mock, fail, delay or edit requests and responses; kept across restarts in debug builds, bodies included (they can hold tokens and personal data; turn it off with `persistRules = false`).
 - **Performance**: frames, hangs (with main-thread stacks), CPU and memory, off until started.
-- **Accessibility audit** (Android 14+, not in 0.1.0): missing labels, small touch targets,
+- **Accessibility audit** (Android 14+ and iOS, not in 0.1.0): missing labels, small touch targets,
   unlabeled inputs and focus order, plus the screen's accessibility tree.
 - **Analytics events** (not in 0.1.0): what your analytics wrapper sends, live, with every value; off by default.
 - **Logs** (not in 0.1.0): your app's log lines next to its requests and events, on one time line; off by default.

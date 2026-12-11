@@ -22,7 +22,12 @@ struct IOSApp: App {
 
     var body: some Scene {
         WindowGroup {
-            SampleView().ignoresSafeArea()
+            // -a11y uikit|swiftui: a screen with one accessibility fault per check (A11yFaults).
+            if let screen = A11yFaults.screen {
+                A11yFaultsView(screen: screen)
+            } else {
+                SampleView().ignoresSafeArea()
+            }
         }
     }
 }

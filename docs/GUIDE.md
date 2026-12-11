@@ -22,7 +22,7 @@ troubleshooting and building from source. The design contract is
 - [macOS viewer](#macos-viewer)
 - [Rules: mock, fail, delay, edit](#rules-mock-fail-delay-edit)
 - [Performance monitors: frames, hangs, CPU, memory](#performance-monitors-frames-hangs-cpu-memory)
-- [Accessibility audit (Android)](#accessibility-audit-android)
+- [Accessibility audit](#accessibility-audit)
 - [Analytics events](#analytics-events)
 - [Logs](#logs)
 - [Measured performance](#measured-performance)
@@ -686,10 +686,10 @@ The viewer is a native SwiftUI app for macOS 26 or later
 ([`hopi-mac/README.md`](../hopi-mac/README.md)). It reads a running app over the same bridge as
 the CLI (`agentBridge`, on by default in debug builds), so the app needs nothing new. It reaches
 apps on Android emulators and devices, booted iOS simulators and JVM processes with a bridge, and
-has six views, ⌘1 to ⌘6: Requests (the live list, filtered by search and status, the selected
-request in the inspector; right-click one to mock its response), Rules, Performance, Tree (the
-[accessibility tree](#accessibility-audit-android) of the screen in front), Events
-([analytics](#analytics-events)) and [Logs](#logs).
+has five views, ⌘1 to ⌘5: Requests (the live list, filtered by search and status, the selected
+request in the inspector; right-click one to mock its response; Rules is a choice inside it),
+Performance, Events ([analytics](#analytics-events)), [Logs](#logs) and Accessibility (the
+[audit](#accessibility-audit) of the screen in front, beside its accessibility tree).
 
 Download the `.dmg` from the GitHub Releases page. It is not signed yet, so the first time,
 right-click the app and choose Open. Or build it with `scripts/mac-dmg.sh` (Xcode 26 or later, on
@@ -934,17 +934,20 @@ stacks. Monitors started there stop when the viewer leaves.
 The sample's perf lab injects known jank, hangs, CPU burn and allocations and checks Hopi's record
 against them; see [Sample app](#sample-app) and `benchmark/perf/`.
 
-## Accessibility audit (Android)
+## Accessibility audit
 
 Checks the screen in front against what a screen reader would get. Android 14 (API 34) or newer,
-debug builds only. Add the runtime beside `hopi-network` (not in 0.1.0; it comes with the next
-release, or build from source):
+and iOS; debug builds only. Add the runtime beside `hopi-network`, in the Android app module or in
+the KMP module that builds the iOS framework (not in 0.1.0; it comes with the next release, or
+build from source):
 
 ```kotlin
 dependencies {
     debugImplementation("io.github.felipekoga.hopi:hopi-a11y:<version>")
 }
 ```
+
+On iOS, `Hopi.shared.start()` starts it; nothing else changes in Swift.
 
 Then, with the app in the foreground:
 
@@ -957,21 +960,26 @@ hopi a11y tree --app <id>       # the platform accessibility tree
 | --- | --- |
 | `missingLabel` | something clickable has no text and no content description |
 | `unlabeledInput` | a text field has no hint, description or label |
-| `touchTarget` | clickable and under 48 x 48 dp (a warning; a `TouchDelegate` counts) |
+| `touchTarget` | clickable and under 48 x 48 dp, 44 x 44 pt on iOS (a warning; a `TouchDelegate` counts) |
 | `focusOrder` | a screen reader reaches controls in an order that runs against the screen (a warning) |
 
-The macOS viewer shows the tree (⌘4), not the findings yet.
+The macOS viewer's Accessibility view (⌘5) shows the findings next to the tree.
 
 Keep in mind:
-- A large screen is cut at 10 s or 2,000 nodes and says `truncated`; expect that from roughly
-  1,000 nodes. Treat it as a partial audit: `focusOrder` is not judged where the walk was cut.
+- A large screen is cut at 2 s or 2,000 nodes and says `truncated`; on a phone expect that from
+  roughly 50 nodes. Treat it as a partial audit: `focusOrder` is not judged where the walk was cut.
 - A reply with `unread` is partial too: the screen changed while it was read. Run it again.
-- Dialogs and popups are not read.
-- Compose reports small clickables as 48 dp, so it rarely shows a `touchTarget` finding.
-- On Compose screens, turn TalkBack on before trusting a `focusOrder` warning.
+- Android: dialogs and popups are not read. iOS reads every window, alerts included.
+- Compose on Android reports small clickables as 48 dp, so it rarely shows a `touchTarget` finding.
+- On Android Compose screens, turn TalkBack on before trusting a `focusOrder` warning.
+- iOS: nothing inside a hidden view, or one with `accessibilityElementsHidden`, is read. With
+  VoiceOver off, SwiftUI may publish only part of its tree (seen on iOS 18.2, not on 27.0); the CLI
+  and the viewer say so. SwiftUI reports a button's tappable size, which is its label's, not its
+  `.frame`'s.
 
 The sample app has screens with known faults:
-`adb shell am start -S -n dev.koga.hopi.sample/.MainActivity --es a11y native` (or `compose`, `large`).
+`adb shell am start -S -n dev.koga.hopi.sample/.MainActivity --es a11y native` (or `compose`, `large`);
+on iOS, `xcrun simctl launch booted dev.koga.hopi.sample -a11y uikit` (or `swiftui`).
 Design and measured cost: [accessibility-audit.md](design/accessibility-audit.md).
 
 ## Analytics events
@@ -1011,7 +1019,7 @@ hopi events get 12 --app <id>          # one event, a param per line
 hopi events clear --app <id>
 ```
 
-The same events are in the macOS viewer (Events, ⌘5) and on the log line (tag `HopiAnalytics`, iOS
+The same events are in the macOS viewer (Events, ⌘3) and on the log line (tag `HopiAnalytics`, iOS
 category `analytics`).
 
 > [!WARNING]
@@ -1056,7 +1064,7 @@ hopi logs get 12 --app <id>                # one line whole
 hopi logs clear --app <id>
 ```
 
-In the macOS viewer (Logs, ⌘6) each level has its colour, requests and analytics events sit between
+In the macOS viewer (Logs, ⌘4) each level has its colour, requests and analytics events sit between
 the lines by time, and you can filter, search, follow, read the JSON inside a message and export
 what is shown.
 

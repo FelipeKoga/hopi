@@ -4,24 +4,27 @@ Hopi's viewer: a native SwiftUI app (macOS 26 or later, Liquid Glass). It talks 
 bridge over the same NDJSON protocol as the CLI (docs/ARCHITECTURE.md, "Wire protocol").
 
 Reaches apps on Android emulators and devices (`adb forward`, with the app's proof), booted iOS
-simulators and JVM apps (`bridge.json` plus token). Six views, ⌘1 to ⌘6:
+simulators and JVM apps (`bridge.json` plus token). Five views, ⌘1 to ⌘5 (Rules is a choice inside
+Requests):
 
 - **Requests**: the live list, filtered by search and status, the selected one in the inspector.
   Right-click a request to mock its response. Select two (⌘-click or ⇧-click) to compare them:
   method, URL, status, headers and bodies, with what differs marked. "Open in Editor" in the Body
   section opens the captured body in the default app for its type, from a private temporary file
   (`$TMPDIR/hopi-bodies/<pid>`, one folder per viewer, removed when that viewer quits).
-- **Rules**: mock, fail, delay or edit matching requests; hits, limits, enable and remove.
+- **Rules** (inside Requests): mock, fail, delay or edit matching requests; hits, limits, enable
+  and remove.
 - **Performance**: CPU, memory, frames per second and janky frames as live charts, and hangs,
   janky frames, stalls and memory signals with their stacks. Monitors started here stop when the
   viewer leaves.
-- **Tree**: the platform accessibility tree of the app's screen in front (Android apps with
-  `hopi-a11y`, API 34+), indented, with folding. Read when the view opens and on Refresh.
 - **Events**: the analytics events the app tracked (`hopi-analytics`), with their parameters.
 - **Logs**: the app's log lines (`hopi-logs`), a colour per level, with requests and analytics
   events between them by time. Level, HTTP, Events and tag filters, search, Follow; the inspector
   shows the whole message, the JSON inside it and what happened within 2 seconds. Copy, export as
   text or NDJSON, Clear. It holds the newest 5,000 lines.
+- **Accessibility**: the audit of the app's screen in front (apps with `hopi-a11y`: Android
+  API 34+ and iOS): the findings, and the platform accessibility tree with a mark on each node that
+  has one, with folding. Read when the view opens and on Refresh.
 
 Launched with `--app <id>` (and optionally `--platform android|ios|jvm`, `--device <serial or
 UDID>`), as `hopi viewer --app <id>` does, it attaches that app as soon as a scan finds it, and

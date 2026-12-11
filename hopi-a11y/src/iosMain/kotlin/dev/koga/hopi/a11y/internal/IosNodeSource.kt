@@ -4,7 +4,6 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
 import platform.darwin.NSObject
 import platform.Foundation.NSStringFromClass
-import platform.Foundation.NSLock
 import platform.UIKit.UIAccessibilityTraitButton
 import platform.UIKit.accessibilityElements
 import platform.UIKit.accessibilityElementsHidden
@@ -29,7 +28,9 @@ import kotlin.math.roundToInt
  * The UIAccessibility tree, read in the app's own process. The root is the application: its children are
  * every window of its scenes, the frontmost first, so an alert or a popup is read with the screen under it.
  * A view's children are its `accessibilityElements` when it sets them (the order VoiceOver takes), else its
- * subviews. Positions are device pixels (points times the screen scale), so the checks use [scale].
+ * subviews. A hidden or fully transparent view, and one with `accessibilityElementsHidden`, has none: VoiceOver
+ * reaches nothing inside it, so nothing there is judged. Positions are device pixels (points times the screen
+ * scale), so the checks use [scale].
  */
 @OptIn(ExperimentalForeignApi::class)
 internal class IosNodeSource(private val scale: Float) : NodeSource<NSObject> {
@@ -65,7 +66,8 @@ internal class IosNodeSource(private val scale: Float) : NodeSource<NSObject> {
             focusable = handle.isAccessibilityElement(),
             editable = editable,
             password = (handle as? UITextField)?.secureTextEntry == true,
-            visible = view?.let { !it.hidden && it.alpha > 0.0 && it.window != null } ?: true,
+            // A window's own `window` is nil; it is on screen when it is not hidden.
+            visible = view?.let { !it.hidden && it.alpha > 0.0 && (it is UIWindow || it.window != null) } ?: true,
             important = !handle.accessibilityElementsHidden(),
             scrollable = handle is UIScrollView,
         )
@@ -85,8 +87,16 @@ internal class IosNodeSource(private val scale: Float) : NodeSource<NSObject> {
 
     private fun childrenOf(handle: NSObject): List<NSObject> = children.getOrPut(handle) {
         if (handle is UIApplication) return@getOrPut windowsInFront()
+        if (!reachable(handle)) return@getOrPut emptyList()
         val elements = handle.accessibilityElements ?: (handle as? UIView)?.subviews
         elements.orEmpty().filterIsInstance<NSObject>()
+    }
+
+    /** Whether VoiceOver can reach anything inside [handle]: UIKit hides a hidden view's subviews with it. */
+    private fun reachable(handle: NSObject): Boolean {
+        if (handle.accessibilityElementsHidden()) return false
+        val view = handle as? UIView ?: return true
+        return !view.hidden && view.alpha > 0.0
     }
 
     private fun windowsInFront(): List<NSObject> {

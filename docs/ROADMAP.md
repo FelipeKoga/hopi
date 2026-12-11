@@ -1,7 +1,7 @@
 # Roadmap
 
 Hopi is a set of devtools for KMP and CMP apps. Built so far: the network inspector, rules, the
-performance monitors and, on Android, the accessibility audit (see `ARCHITECTURE.md`). Everything below not marked built is backlog, to be
+performance monitors and the accessibility audit (see `ARCHITECTURE.md`). Everything below not marked built is backlog, to be
 explored and designed before it is built.
 
 ## Rule for every new tool
@@ -22,11 +22,14 @@ the plan's stage 5).
 ## Backlog
 
 ### Accessibility audit
-Built for Android (API 34+), design in `docs/design/accessibility-audit.md`: `hopi-a11y` reads the
-platform accessibility tree on demand and reports missing labels, touch targets under 48 dp,
-unlabeled inputs and focus order, through `hopi a11y`, the log line and the macOS viewer's Tree
-view. Left: iOS (UIAccessibility), API 34 verification, dialogs and popups, an audit panel in the
-viewer, a TalkBack/VoiceOver toggle. Contrast and font scaling are not planned for v1 (the tree has
+Built for Android (API 34+) and iOS, design in `docs/design/accessibility-audit.md`: `hopi-a11y`
+reads the platform accessibility tree (UIAccessibility on iOS) on demand and reports missing
+labels, touch targets under 48 dp (44 pt on iOS), unlabeled inputs and focus order, through
+`hopi a11y`, the log line and the macOS viewer's Accessibility view (findings beside the tree).
+Verified on the API 35 emulator, an Android 14 device and the iOS 18.2 and 27.0 simulators (the
+hidden-view rule and the row rule on 27.0 only). Left:
+dialogs and popups on Android, a TalkBack/VoiceOver toggle, a physical iPhone and a VoiceOver run,
+`accessibilityViewIsModal` on iOS. Contrast and font scaling are not planned for v1 (the tree has
 no colours or font scale).
 
 ### Performance monitors (built)
