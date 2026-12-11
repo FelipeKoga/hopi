@@ -14,6 +14,19 @@ struct ContentView: View {
                 ToolbarItem(placement: .navigation) {
                     AppPicker(viewer: viewer)
                 }
+                if viewer.mode == .requests, viewer.session != nil {
+                    ToolbarItem(placement: .navigation) {
+                        Picker("Requests or rules", selection: $viewer.requestsPane) {
+                            ForEach(Viewer.RequestsPane.allCases) { pane in
+                                Text(pane.rawValue).tag(pane)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 180)
+                        .accessibilityIdentifier("requests-pane")
+                    }
+                }
                 ToolbarItem(placement: .principal) {
                     Picker("View", selection: $viewer.mode) {
                         ForEach(Viewer.Mode.allCases) { mode in
@@ -49,31 +62,19 @@ struct ContentView: View {
             } else {
                 switch viewer.mode {
                 case .requests:
-                    VStack(spacing: 0) {
-                        Picker("Requests or rules", selection: $viewer.requestsPane) {
-                            ForEach(Viewer.RequestsPane.allCases) { pane in
-                                Text(pane.rawValue).tag(pane)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(maxWidth: 220)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 6)
-                        .accessibilityIdentifier("requests-pane")
-                        Divider()
-                        switch viewer.requestsPane {
-                        case .traffic:
-                            RequestList(viewer: viewer, session: session)
-                                .inspector(isPresented: inspectorShown) {
-                                    Group {
-                                        inspectorContent(session)
-                                    }
-                                    .inspectorColumnWidth(min: 360, ideal: 440, max: 760)
+                    // The list stays the root of the tab, as on main. The Requests | Rules picker
+                    // lives in the toolbar: inside the content it squeezed the table.
+                    switch viewer.requestsPane {
+                    case .traffic:
+                        RequestList(viewer: viewer, session: session)
+                            .inspector(isPresented: inspectorShown) {
+                                Group {
+                                    inspectorContent(session)
                                 }
-                        case .rules:
-                            RulesView(viewer: viewer, session: session)
-                        }
+                                .inspectorColumnWidth(min: 360, ideal: 440, max: 760)
+                            }
+                    case .rules:
+                        RulesView(viewer: viewer, session: session)
                     }
                 case .performance:
                     if let perf = viewer.perf {
