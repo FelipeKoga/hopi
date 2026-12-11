@@ -8,7 +8,7 @@ import dev.koga.hopi.core.redact.bodyFieldKey
  * Redacts the credential keys of analytics events before they are stored, so no surface has them
  * (docs/design/analytics-debugger.md, "Privacy"). The keys are [Redactor.DEFAULT_BODY_FIELDS]
  * without `sessionid` (a session ID is shown), plus `api_secret` and [extraKeys] (the start's
- * redacted query parameters). A key matches when, ignoring case, `_` and `-`, it equals one of them
+ * redacted query parameters; a session ID the app lists there is redacted like any other). A key matches when, ignoring case, `_` and `-`, it equals one of them
  * as a whole, at any depth: in params, in extras, in nested maps and in the maps inside lists. The
  * value of such a key shows as [AnalyticsLimits.REDACTED], whatever its type. Every other value is
  * shown as it is. [enabled] is false only after `unsafeDisableRedaction()`.
@@ -19,7 +19,12 @@ public class AnalyticsRedaction(
     private val enabled: Boolean = true,
 ) {
     private val keys: Set<String> =
-        (Redactor.DEFAULT_BODY_FIELDS + "api_secret" + extraKeys).mapTo(HashSet()) { bodyFieldKey(it.trim()) } - SESSION_ID
+        HashSet<String>().apply {
+            (Redactor.DEFAULT_BODY_FIELDS + "api_secret").mapTo(this) { bodyFieldKey(it) }
+            // The default list holds it for HTTP bodies; here only the app's own list hides it.
+            remove(SESSION_ID)
+            extraKeys.mapTo(this) { bodyFieldKey(it.trim()) }
+        }
 
     /** True for a key that names a credential: case, `_` and `-` do not count. */
     public fun isCredential(key: String): Boolean = enabled && bodyFieldKey(key) in keys

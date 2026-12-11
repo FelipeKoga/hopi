@@ -29,10 +29,16 @@ class AnalyticsRedactionTest {
     }
 
     @Test
-    fun configuredKeysCountButNeverHideTheSessionId() {
-        val redaction = AnalyticsRedaction(listOf("My_Key", "session_id"))
-        assertTrue(redaction.isCredential("myKey"))
-        assertFalse(redaction.isCredential("session_id"))
+    fun configuredKeysCount() {
+        assertTrue(AnalyticsRedaction(listOf("My_Key")).isCredential("myKey"))
+    }
+
+    @Test
+    fun aConfiguredSessionIdIsRedacted() {
+        val redaction = AnalyticsRedaction(listOf("Session_ID"))
+        val out = redaction.redact(mapOf("session_id" to "s1", "nested" to listOf(mapOf("sessionId" to "s2"))))
+        assertEquals("<redacted>", out["session_id"])
+        assertEquals("<redacted>", ((out["nested"] as List<*>)[0] as Map<*, *>)["sessionId"])
     }
 
     @Test

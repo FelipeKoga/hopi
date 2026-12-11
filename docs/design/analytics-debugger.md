@@ -133,8 +133,8 @@ personal data, and device logs can be read by anyone with access to the device's
   exception is for analytics events only; HTTP records redact it as before.
 - Mixpanel's `token` property is the project token and **stays redacted**: the same key often holds
   a login token.
-- Configured `redactedQueryParameters` count too, as they do for HTTP bodies. There is no separate
-  analytics key list.
+- Configured `redactedQueryParameters` count too, as they do for HTTP bodies, `session_id` included
+  when the app lists it. There is no separate analytics key list.
 - `unsafeDisableRedaction()` applies here too.
 - Redaction is by key and covers credentials, not personal data in general. A secret under an
   innocent key, or inside a value, a provider or an event name, is not caught.
