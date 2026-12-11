@@ -106,6 +106,12 @@ final class Session {
         return (try? JSONDecoder().decode(EventsCleared.self, from: data))?.cleared != nil
     }
 
+    /// `logs.clear`: drops the app's log lines; false when it did not say it did.
+    func clearLogs() async -> Bool {
+        guard let data = await request(["cmd": "logs.clear"]) else { return false }
+        return (try? JSONDecoder().decode(LogsCleared.self, from: data))?.cleared != nil
+    }
+
     // MARK: Rules
 
     func rules() async throws -> [Rule] {

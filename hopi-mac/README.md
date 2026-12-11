@@ -4,7 +4,7 @@ Hopi's viewer: a native SwiftUI app (macOS 26 or later, Liquid Glass). It talks 
 bridge over the same NDJSON protocol as the CLI (docs/ARCHITECTURE.md, "Wire protocol").
 
 Reaches apps on Android emulators and devices (`adb forward`, with the app's proof), booted iOS
-simulators and JVM apps (`bridge.json` plus token). Four views, ⌘1 to ⌘4:
+simulators and JVM apps (`bridge.json` plus token). Six views, ⌘1 to ⌘6:
 
 - **Requests**: the live list, filtered by search and status, the selected one in the inspector.
   Right-click a request to mock its response. Select two (⌘-click or ⇧-click) to compare them:
@@ -17,6 +17,11 @@ simulators and JVM apps (`bridge.json` plus token). Four views, ⌘1 to ⌘4:
   viewer leaves.
 - **Tree**: the platform accessibility tree of the app's screen in front (Android apps with
   `hopi-a11y`, API 34+), indented, with folding. Read when the view opens and on Refresh.
+- **Events**: the analytics events the app tracked (`hopi-analytics`), with their parameters.
+- **Logs**: the app's log lines (`hopi-logs`), a colour per level, with requests and analytics
+  events between them by time. Level, HTTP, Events and tag filters, search, Follow; the inspector
+  shows the whole message, the JSON inside it and what happened within 2 seconds. Copy, export as
+  text or NDJSON, Clear. It holds the newest 5,000 lines.
 
 Launched with `--app <id>` (and optionally `--platform android|ios|jvm`, `--device <serial or
 UDID>`), as `hopi viewer --app <id>` does, it attaches that app as soon as a scan finds it, and

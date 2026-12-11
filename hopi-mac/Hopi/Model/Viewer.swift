@@ -21,7 +21,7 @@ final class Viewer {
     }
 
     enum Mode: String, CaseIterable, Identifiable {
-        case requests = "Requests", rules = "Rules", performance = "Performance", tree = "Tree", events = "Events"
+        case requests = "Requests", rules = "Rules", performance = "Performance", tree = "Tree", events = "Events", logs = "Logs"
         var id: String { rawValue }
 
         var symbol: String {
@@ -31,6 +31,7 @@ final class Viewer {
             case .performance: "gauge.with.dots.needle.33percent"
             case .tree: "accessibility"
             case .events: "chart.bar.doc.horizontal"
+            case .logs: "text.alignleft"
             }
         }
     }
@@ -42,8 +43,10 @@ final class Viewer {
     private(set) var perf: PerfSession?
     /// Open while the tree view shows; the screen is read when it opens and on Refresh.
     private(set) var tree: TreeSession?
-    /// Open while the events view shows.
+    /// Open while the events view shows, and the logs view, which lines events up with its lines.
     private(set) var events: EventsSession?
+    /// Open while the logs view shows.
+    private(set) var logs: LogsSession?
     /// A mock to make from a request: set by "Mock This Response", read by the rules view.
     var draftMock: Summary?
     /// "Only differences" in the comparison: kept while the viewer is open, whatever pair is shown.
@@ -135,6 +138,8 @@ final class Viewer {
         tree = nil
         events?.stop()
         events = nil
+        logs?.stop()
+        logs = nil
         selectedTransactions = []
         guard let target = targets.first(where: { $0.id == selectedTarget }) else { return }
         let session = Session(target: target)
@@ -156,7 +161,7 @@ final class Viewer {
     }
 
     private func followEvents() {
-        guard mode == .events, let session else {
+        guard mode == .events || mode == .logs, let session else {
             events?.stop()
             events = nil
             return
@@ -167,10 +172,23 @@ final class Viewer {
         events.start()
     }
 
+    private func followLogs() {
+        guard mode == .logs, let session else {
+            logs?.stop()
+            logs = nil
+            return
+        }
+        guard logs == nil else { return }
+        let logs = LogsSession(target: session.target)
+        self.logs = logs
+        logs.start()
+    }
+
     /// Opens the perf tail when the performance view shows, and closes it otherwise.
     private func followMode() {
         followTree()
         followEvents()
+        followLogs()
         guard mode == .performance, let session else {
             perf?.stop()
             perf = nil

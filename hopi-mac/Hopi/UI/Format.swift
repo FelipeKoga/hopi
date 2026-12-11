@@ -12,6 +12,13 @@ nonisolated enum Format {
         return components.percentEncodedQuery.map { "\(path)?\($0)" } ?? path
     }
 
+    /// An epoch in ms as the local time of day, `14:03:09.120`.
+    static func clock(_ ms: Int64) -> String {
+        Date(timeIntervalSince1970: Double(ms) / 1000)
+            .formatted(.verbatim("\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits).\(secondFraction: .fractional(3))",
+                                 timeZone: .current, calendar: .current))
+    }
+
     static func duration(_ ms: Int64) -> String {
         ms < 1000 ? "\(ms) ms" : String(format: "%.2f s", Double(ms) / 1000)
     }

@@ -24,6 +24,8 @@ nonisolated struct Hello: Decodable, Sendable {
     let a11y: Bool?
     /// Whether `events.*` work here (`hopi-analytics`).
     let analytics: Bool?
+    /// Whether `logs.*` work here (`hopi-logs`).
+    let logs: Bool?
     /// Android only: what the app wrote to its private storage.
     let proof: String?
 }
@@ -102,6 +104,8 @@ nonisolated struct Summary: Decodable, Sendable, Identifiable, Hashable {
     let error: String?
     let rule: Int64?
     let applied: String?
+    /// Epoch ms; absent from an app with an older Hopi. A `var` so it may be left out of `init`.
+    var startedAt: Int64? = nil
 }
 
 nonisolated struct WireBody: Decodable, Sendable, Hashable {
@@ -390,6 +394,46 @@ nonisolated struct AnalyticsEvent: Decodable, Sendable, Hashable, Identifiable {
 
 /// The reply to `events.clear`.
 nonisolated struct EventsCleared: Decodable, Sendable {
+    let cleared: Int64?
+}
+
+// MARK: - Logs
+
+/// How severe a log line is, least first: the wire's `level`.
+nonisolated enum LogLevel: String, CaseIterable, Identifiable, Codable, Sendable, Comparable {
+    case verbose, debug, info, warn, error, fatal
+
+    var id: String { rawValue }
+    var letter: String { String(rawValue.prefix(1)).uppercased() }
+    var title: String { rawValue.capitalized }
+
+    static func < (a: LogLevel, b: LogLevel) -> Bool {
+        allCases.firstIndex(of: a)! < allCases.firstIndex(of: b)!
+    }
+}
+
+/// One `{"type":"log",…}` line of `logs.tail`.
+nonisolated struct LogLine: Codable, Sendable, Hashable, Identifiable {
+    let seq: Int64
+    let time: Int64
+    let level: LogLevel
+    let tag: String
+    let message: String
+    let source: String
+    var tid: Int64? = nil
+    /// The app cut the message to its size cap.
+    var truncated: Bool? = nil
+
+    var id: Int64 { seq }
+}
+
+/// `{"type":"gap",…}`: lines that left the app's ring before this viewer read them.
+nonisolated struct LogGap: Decodable, Sendable {
+    let skipped: Int64
+}
+
+/// The reply to `logs.clear`.
+nonisolated struct LogsCleared: Decodable, Sendable {
     let cleared: Int64?
 }
 
