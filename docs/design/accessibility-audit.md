@@ -3,8 +3,8 @@
 Status: v1 built (Android, API 34+) and the same checks built for iOS: `hopi-a11y`, `a11y.audit` and
 `a11y.tree` on the bridge, `hopi a11y` and `hopi a11y tree`, the log line, and the macOS viewer's
 Tree view. Android verified on the API 35 emulator (see "Measured"); host tests 35/35. iOS verified
-on the iPhone 16 Pro simulator, iOS 18.2 only. API 34 is not run yet, and the iOS path has no
-physical device run and no VoiceOver run.
+on the iPhone 16 Pro simulator, iOS 18.2 only. Android 14 (API 34) verified on a physical device
+(see "Measured"); the iOS path has no physical device run and no VoiceOver run.
 
 ## Decision
 
@@ -126,6 +126,21 @@ An emulator on a Mac is not a phone: compare on a device before relying on these
 | Compose faults (6 runs) | 13 | 3 to 82 ms | 3.2 to 27.1 ms | 11.2 ms (first run), then 4.1 ms |
 | 2,500-row list | 698 to 1,616 | 10.0 s (cut by time) | 2.0 to 2.1 s | 9.4 to 30.5 ms |
 
+Android 14 (API 34) device, Wi-Fi ADB, the debug sample, 2026-12-11. The screens are the same as above:
+
+| Screen | Nodes | Wall | Main thread | Longest slice |
+|---|---|---|---|---|
+| Native faults (1 run) | 12 | 76 ms | 26 to 30 ms | 5.4 ms |
+| Compose faults, TalkBack on (1 run) | 13 | 290 ms | 86 ms | not recorded |
+| Long list (2 runs) | 325 to 344 | 10.0 s (cut by time) | 4.2 s | 17.7 to 19.2 ms |
+
+On the device the native and Compose screens gave the same findings as on the emulator, and with
+TalkBack on the Compose `focusOrder` warning went away, as the emulator showed. The long list is the
+problem: a device costs about 12 ms per node, against 1.3 to 3 ms on the emulator, so the time limit
+cuts the walk at about 330 nodes, and the main thread is busy for 4.2 s of the 10 s (slices up to
+19 ms). A screen that large will drop frames while it is audited. The next step is a smaller
+per-slice budget or a node cap set by the measured cost, not more time. Not done yet.
+
 The first walk after launch is the slow one. The times in the table do not include reading the
 root, which `mainMs` and `maxSliceMs` now count. On the long list a node cost about 1.3 to 3 ms of
 main-thread time (the low end is from two later CLI runs: 1,559 nodes at 1.3 ms and 1,067 at
@@ -157,6 +172,7 @@ flagged the 24 dp Compose box (see "What the checks cannot see").
 - A TalkBack/VoiceOver toggle from the host.
 - The audit panel in the viewer.
 - Dialogs and popups.
-- API 34, and a right-to-left run on a device (unit tests only so far).
+- A right-to-left run on a device (unit tests only so far). API 34 is run (see "Measured"); its
+  long-list cost is the open problem above.
 - Whether findings should fail a CI check. Default: no, until there is a stable baseline.
 - The touch target bar: 48 dp on Android; the iOS check uses 44 pt when it is built.
