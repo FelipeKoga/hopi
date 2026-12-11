@@ -303,9 +303,9 @@ internal val USAGE_TEXT: String = """
     |  hangs         [--since SEQ] [--limit N] [--stack-frames N]   the newest hangs (5), each with its
     |                main-thread stacks cut to 20 frames (0: all)
     |
-    |Accessibility (the app needs hopi-a11y in its debug build; Android 14, API 34, or newer):
-    |  a11y          check the screen in front: missing labels, touch targets under 48 dp,
-    |                unlabeled inputs, focus order
+    |Accessibility (the app needs hopi-a11y in its debug build; Android 14, API 34, or newer, or iOS):
+    |  a11y          check the screen in front: missing labels, touch targets (48 dp Android, 44 pt iOS),
+    |                unlabeled inputs, focus order; Android checks the focused Activity, iOS every window
     |  a11y tree     that screen's accessibility tree, as a screen reader gets it
     |
     |Analytics (the app needs hopi-analytics in its debug build; events come from HopiAnalytics.track):

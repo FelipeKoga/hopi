@@ -29,11 +29,12 @@ hopi {
 }
 
 // The runtimes, Debug frameworks only (the plugin applies them there), declared as the Android app
-// declares them: the URLSession capture, the performance monitors, none started, and the analytics
-// debugger.
+// declares them: the URLSession capture, the performance monitors, the accessibility audit, none
+// started, and the analytics debugger.
 dependencies {
     debugImplementation(project(":hopi-network"))
     debugImplementation(project(":hopi-perf"))
+    debugImplementation(project(":hopi-a11y"))
     debugImplementation(project(":hopi-analytics"))
 }
 

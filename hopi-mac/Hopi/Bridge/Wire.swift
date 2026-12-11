@@ -20,7 +20,7 @@ nonisolated struct Hello: Decodable, Sendable {
     let perfControl: Bool?
     /// Whether `capture.set` works here: bodies kept whole while this viewer is attached.
     let fullBodies: Bool?
-    /// Whether `a11y.audit` and `a11y.tree` work here (`hopi-a11y`, Android).
+    /// Whether `a11y.audit` and `a11y.tree` work here (`hopi-a11y`, on Android and iOS).
     let a11y: Bool?
     /// Whether `events.*` work here (`hopi-analytics`).
     let analytics: Bool?

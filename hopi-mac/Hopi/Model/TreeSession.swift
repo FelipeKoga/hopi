@@ -18,8 +18,18 @@ final class TreeSession {
     private(set) var tree: A11yTree?
     /// Nodes whose subtree is folded away, by id.
     private(set) var collapsed: Set<Int> = []
+    /// The node a finding pointed at ("Show in Tree"), once the tree is read.
+    private(set) var selected: Int?
+    /// Why the finding's node could not be selected; nil when it was, or when nothing was asked.
+    private(set) var notice: String?
 
     @ObservationIgnored private var connection: LineConnection?
+    @ObservationIgnored private var pendingFinding: A11yFinding?
+
+    /// Selects, once the tree is read, the node the finding points at.
+    func focus(_ finding: A11yFinding) {
+        pendingFinding = finding
+    }
 
     init(target: Target) {
         self.target = target
@@ -70,7 +80,7 @@ final class TreeSession {
                         return
                     }
                     guard hello.a11y == true else {
-                        self.finish(.unavailable("This build of \(self.target.app) has no accessibility audit. Add hopi-a11y to its debug build (Android only)."))
+                        self.finish(.unavailable("This build of \(self.target.app) has no accessibility audit. Add hopi-a11y to its debug build."))
                         return
                     }
                     connection.send(["cmd": "a11y.tree"])
@@ -91,6 +101,16 @@ final class TreeSession {
             // Ids are positions in one walk: a folded node of the last tree is not one of this tree.
             collapsed = []
             self.tree = tree
+            selected = nil
+            notice = nil
+            if let finding = pendingFinding {
+                pendingFinding = nil
+                if let node = tree.tree.first(where: { $0.matches(finding) }) {
+                    selected = node.id
+                } else {
+                    notice = "The node of \"\(finding.checkTitle)\" is not on the screen now: the screen changed since the check."
+                }
+            }
             finish(.ready)
         } else if type == "error" {
             finish(.failed((try? decoder.decode(WireError.self, from: data))?.message ?? "The app refused a11y.tree."))

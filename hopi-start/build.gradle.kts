@@ -31,6 +31,10 @@ kotlin {
     iosSimulatorArm64()
 
     sourceSets {
+        iosMain.dependencies {
+            // The accessibility audit (iOS only here; Android declares hopi-a11y itself). Off unless the config says so.
+            implementation(project(":hopi-a11y"))
+        }
         commonMain.dependencies {
             // implementation, not api: the framework exports this module alone, so none of their
             // types reach Swift. hopi-api comes through core; the network tool is the network

@@ -1,5 +1,6 @@
 package dev.koga.hopi.gradle
 
+import dev.koga.hopi.gradle.HopiModules.A11Y
 import dev.koga.hopi.gradle.HopiModules.ANALYTICS
 import dev.koga.hopi.gradle.HopiModules.API
 import dev.koga.hopi.gradle.HopiModules.NETWORK
@@ -74,10 +75,11 @@ internal object HopiKmp {
         }
         val network = declares(NETWORK)
         val perf = declares(PERF)
+        val a11y = declares(A11Y)
         val analyticsDeclared = declares(ANALYTICS)
         // Off by default: declaring the runtime is not enough.
         val analytics = analyticsDeclared.zip(extension.analytics.enabled) { declared, on -> declared && on }
-        extension.iosDeclared = network.zip(perf) { n, p -> n || p }.zip(analyticsDeclared) { any, a -> any || a }
+        extension.iosDeclared = network.zip(perf) { n, p -> n || p }.zip(a11y) { any, a -> any || a }.zip(analyticsDeclared) { any, a -> any || a }
         val start: Provider<List<Dependency>> = extension.iosRuntime.map { on ->
             if (on) listOf(HopiModules.dependency(project, START)) else emptyList()
         }
@@ -96,6 +98,7 @@ internal object HopiKmp {
             task.redactionDisabled.set(extension.redactionDisabled)
             task.network.set(network)
             task.perf.set(perf)
+            task.a11y.set(a11y)
             task.analytics.set(analytics)
             task.perfRemoteControl.set(extension.perf.remoteControl)
             task.outputDirectory.set(project.layout.buildDirectory.dir("generated/hopi/iosMain/kotlin"))

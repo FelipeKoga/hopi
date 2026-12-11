@@ -1,0 +1,72 @@
+import XCTest
+@testable import Hopi
+
+final class AuditTests: XCTestCase {
+    private let line = Data("""
+    {"type":"a11y","status":"ok","screen":"MainActivity","nodes":5,"truncated":false,"ms":4,"mainMs":1.2,
+    "scope":"activity-window","screenReader":false,"findings":[
+    {"check":"missingLabel","severity":"error","message":"image has no label","class":"android.widget.ImageView","bounds":[0,0,100,100],"path":"FrameLayout/ImageView[0]"},
+    {"check":"touchTarget","severity":"warning","message":"touch target is 30x30, below 48 x 48 dp","class":"android.widget.Button","bounds":[0,200,30,230],"text":"OK","path":"FrameLayout/Button[1]"},
+    {"check":"unlabeledInput","severity":"error","message":"input has no label","class":"android.widget.EditText","bounds":[0,300,500,340],"hint":"Name","path":"FrameLayout/EditText[2]"}]}
+    """.utf8)
+
+    private func audit(_ json: Data = Data()) throws -> A11yAudit {
+        try JSONDecoder().decode(A11yAudit.self, from: json.isEmpty ? line : json)
+    }
+
+    func testDecodesTheFindingsWithTheirSeverityAndCounts() throws {
+        let audit = try audit()
+        XCTAssertEqual(audit.screen, "MainActivity")
+        XCTAssertEqual(audit.findings.map(\.check), ["missingLabel", "touchTarget", "unlabeledInput"])
+        XCTAssertEqual(audit.count(.error), 2)
+        XCTAssertEqual(audit.count(.warning), 1)
+        XCTAssertEqual(audit.findings[1].checkTitle, "Small touch target")
+        XCTAssertEqual(audit.findings[2].simpleName, "EditText")
+        XCTAssertEqual(audit.findings[2].hint, "Name")
+    }
+
+    func testTheFilterKeepsTheSeverityAsked() throws {
+        let findings = try audit().findings
+        XCTAssertEqual(AuditSession.visible(findings, .all).count, 3)
+        XCTAssertEqual(AuditSession.visible(findings, .errors).map(\.check), ["missingLabel", "unlabeledInput"])
+        XCTAssertEqual(AuditSession.visible(findings, .warnings).map(\.check), ["touchTarget"])
+    }
+
+    func testAnUnknownSeverityShowsAsAWarning() throws {
+        let other = Data("""
+        {"type":"a11y","status":"ok","screen":"S","nodes":1,"truncated":false,"ms":1,"findings":[
+        {"check":"newCheck","severity":"notice","message":"m","class":"C","bounds":[0,0,1,1],"path":"C"}]}
+        """.utf8)
+        let finding = try audit(other).findings[0]
+        XCTAssertEqual(finding.level, .warning)
+        XCTAssertEqual(finding.checkTitle, "newCheck")
+    }
+
+    func testAFindingMatchesTheTreeNodeAtTheSameBoundsAndClass() throws {
+        let node = try JSONDecoder().decode(A11yNode.self, from: Data("""
+        {"id":4,"parent":0,"depth":1,"class":"android.widget.Button","bounds":[0,200,30,230],"text":"OK","flags":["clickable"]}
+        """.utf8))
+        let finding = try audit().findings[1]
+        XCTAssertTrue(node.matches(finding))
+        let moved = try audit().findings[0]
+        XCTAssertFalse(node.matches(moved))
+    }
+
+    func testAnAuditFromAnActivityWindowSaysOnlyTheFocusedWindowWasChecked() throws {
+        XCTAssertEqual(try audit().warnings,
+                       ["Only the focused window was checked: dialogs and popups above it are not."])
+        let ios = Data("""
+        {"type":"a11y","status":"ok","screen":"S","nodes":0,"truncated":false,"ms":1,"scope":"all-windows","findings":[]}
+        """.utf8)
+        XCTAssertEqual(try audit(ios).warnings, [])
+    }
+
+    func testAnAuditOlderThanScopeStillDecodes() throws {
+        let old = Data("""
+        {"type":"a11y","status":"ok","screen":"S","nodes":0,"truncated":true,"ms":1,"findings":[]}
+        """.utf8)
+        let audit = try audit(old)
+        XCTAssertNil(audit.scope)
+        XCTAssertEqual(audit.warnings, ["The walk stopped at a limit, so this is not the whole screen."])
+    }
+}

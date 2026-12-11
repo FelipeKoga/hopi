@@ -16,6 +16,8 @@ internal class Walk(
     val screen: String,
     /** An accessibility service was on. Compose publishes its reading order only then. */
     val screenReader: Boolean = false,
+    /// Which windows were read: `activity-window` (Android: the focused Activity's window, dialogs and popups are not) or `all-windows` (iOS: every window of the scenes).
+    val scope: String = "activity-window",
 )
 
 /** The JSON of `a11y.audit`, `a11y.tree` and the log line. A password field's text is never written. */
@@ -106,6 +108,7 @@ internal object Report {
         w.name("maxSliceMs").value(walk.longestSliceNanos / 100_000 / 10.0)
         w.name("density").value(walk.density.toDouble())
         w.field("rtl", walk.rtl)
+        w.field("scope", walk.scope)
         w.field("screenReader", walk.screenReader)
         return w
     }

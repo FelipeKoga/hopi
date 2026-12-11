@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The attached app, chosen in the toolbar, seen five ways: its requests (the selected one in an
-/// inspector on the right), its rules, its performance, its screen's accessibility tree, its analytics events. Glass is the system's: toolbar, popover
-/// and inspector. Rows and bodies stay solid.
+/// The attached app, chosen in the toolbar, seen six ways: its requests (the selected one in an
+/// inspector on the right), its rules, its performance, its screen's accessibility tree and audit,
+/// its analytics events. Glass is the system's: toolbar, popover and inspector. Rows and bodies stay solid.
 struct ContentView: View {
     @Bindable var viewer: Viewer
     @Environment(\.scenePhase) private var phase
@@ -22,7 +22,7 @@ struct ContentView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .accessibilityIdentifier("mode-picker")
-                    .help("Requests, rules, performance, accessibility tree or analytics events (⌘1 to ⌘5)")
+                    .help("Requests, rules, performance, accessibility tree, accessibility audit or analytics events (⌘1 to ⌘6)")
                 }
             }
             .toolbar(removing: .title)
@@ -68,6 +68,10 @@ struct ContentView: View {
                 case .events:
                     if let events = viewer.events {
                         EventsView(events: events, session: session)
+                    }
+                case .audit:
+                    if let audit = viewer.audit {
+                        AuditView(session: audit) { viewer.showInTree($0) }
                     }
                 }
             }

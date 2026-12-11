@@ -16,6 +16,8 @@ kotlin {
 
     compilerOptions {
         optIn.add("dev.koga.hopi.api.HopiInternalApi")
+        optIn.add("kotlinx.cinterop.ExperimentalForeignApi")
+        optIn.add("kotlinx.cinterop.BetaInteropApi")
     }
 
     android {
@@ -33,8 +35,11 @@ kotlin {
         }
     }
 
+    // The checks and the walk are shared (commonMain); Android reads the platform tree, iOS UIAccessibility.
+    listOf(iosArm64(), iosSimulatorArm64())
+
     sourceSets {
-        androidMain.dependencies {
+        commonMain.dependencies {
             // An app names this runtime itself (debugImplementation): core comes with it.
             api(project(":hopi-core"))
         }

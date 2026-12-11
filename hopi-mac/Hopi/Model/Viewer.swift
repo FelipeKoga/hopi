@@ -21,7 +21,8 @@ final class Viewer {
     }
 
     enum Mode: String, CaseIterable, Identifiable {
-        case requests = "Requests", rules = "Rules", performance = "Performance", tree = "Tree", events = "Events"
+        // Audit is last so that ⌘1 to ⌘5 keep their modes.
+        case requests = "Requests", rules = "Rules", performance = "Performance", tree = "Tree", events = "Events", audit = "Audit"
         var id: String { rawValue }
 
         var symbol: String {
@@ -31,6 +32,7 @@ final class Viewer {
             case .performance: "gauge.with.dots.needle.33percent"
             case .tree: "accessibility"
             case .events: "chart.bar.doc.horizontal"
+            case .audit: "checklist"
             }
         }
     }
@@ -42,6 +44,10 @@ final class Viewer {
     private(set) var perf: PerfSession?
     /// Open while the tree view shows; the screen is read when it opens and on Refresh.
     private(set) var tree: TreeSession?
+    /// Open while the audit view shows; the screen is checked when it opens and on Check Again.
+    private(set) var audit: AuditSession?
+    /// A finding whose node the tree view should select when it opens ("Show in Tree").
+    @ObservationIgnored private var pendingFinding: A11yFinding?
     /// Open while the events view shows.
     private(set) var events: EventsSession?
     /// A mock to make from a request: set by "Mock This Response", read by the rules view.
@@ -133,6 +139,8 @@ final class Viewer {
         perf = nil
         tree?.stop()
         tree = nil
+        audit?.stop()
+        audit = nil
         events?.stop()
         events = nil
         selectedTransactions = []
@@ -152,7 +160,29 @@ final class Viewer {
         guard tree == nil else { return }
         let tree = TreeSession(target: session.target)
         self.tree = tree
+        if let finding = pendingFinding {
+            tree.focus(finding)
+            pendingFinding = nil
+        }
         tree.read()
+    }
+
+    private func followAudit() {
+        guard mode == .audit, let session else {
+            audit?.stop()
+            audit = nil
+            return
+        }
+        guard audit == nil else { return }
+        let audit = AuditSession(target: session.target)
+        self.audit = audit
+        audit.read()
+    }
+
+    /// "Show in Tree": the tree view opens on the node the finding points at.
+    func showInTree(_ finding: A11yFinding) {
+        pendingFinding = finding
+        mode = .tree
     }
 
     private func followEvents() {
@@ -170,6 +200,7 @@ final class Viewer {
     /// Opens the perf tail when the performance view shows, and closes it otherwise.
     private func followMode() {
         followTree()
+        followAudit()
         followEvents()
         guard mode == .performance, let session else {
             perf?.stop()

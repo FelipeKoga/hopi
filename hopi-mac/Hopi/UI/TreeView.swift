@@ -49,14 +49,26 @@ struct TreeView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
             Divider()
-            List(session.rows) { node in
-                TreeRow(node: node, folded: session.collapsed.contains(node.id),
-                        hasChildren: parents.contains(node.id)) { session.toggle(node.id) }
+            ScrollViewReader { proxy in
+                List(session.rows) { node in
+                    TreeRow(node: node, folded: session.collapsed.contains(node.id),
+                            hasChildren: parents.contains(node.id)) { session.toggle(node.id) }
+                        .id(node.id)
+                        .listRowBackground(node.id == session.selected ? Color.accentColor.opacity(0.18) : nil)
+                }
+                .listStyle(.plain)
+                .environment(\.defaultMinListRowHeight, 22)
+                .accessibilityIdentifier("a11y-tree")
+                .onAppear { scroll(proxy) }
+                .onChange(of: session.selected) { _, _ in scroll(proxy) }
             }
-            .listStyle(.plain)
-            .environment(\.defaultMinListRowHeight, 22)
-            .accessibilityIdentifier("a11y-tree")
         }
+    }
+
+    /// Brings the selected node into view, when there is one.
+    private func scroll(_ proxy: ScrollViewProxy) {
+        guard let selected = session.selected else { return }
+        proxy.scrollTo(selected, anchor: .center)
     }
 
     private func header(_ tree: A11yTree) -> some View {
@@ -71,6 +83,11 @@ struct TreeView: View {
             ForEach(tree.warnings, id: \.self) { warning in
                 Label(warning, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
+            }
+            if let notice = session.notice {
+                Label(notice, systemImage: "questionmark.circle")
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("a11y-tree-notice")
             }
         }
     }

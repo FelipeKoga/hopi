@@ -1008,7 +1008,7 @@ public class BridgeSession(
 
         private val nextPerfSession = AtomicLong(0)
         private const val NO_ANALYTICS = "analytics is absent from this app (no hopi-analytics in this build, or analytics left out of Hopi's start)"
-        private const val NO_A11Y = "the accessibility audit is absent from this app (no hopi-a11y in this build; it is Android only)"
+        private const val NO_A11Y = "the accessibility audit is absent from this app (no hopi-a11y in this build, or a11y left out of Hopi's start)"
         private const val NO_PERF = "perf monitors are absent from this app (no hopi-perf in this build, or perf left out of Hopi's start)"
         private const val NO_REMOTE_CONTROL =
             "perf monitors are not remotely controllable in this app: remote control is off in its Hopi configuration " +

@@ -2,6 +2,7 @@ package dev.koga.hopi.a11y.internal
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class ChecksTest {
     private fun findings(vararg children: Fake, density: Float = 1f, rtl: Boolean = false): List<Pair<Check, Int>> =
@@ -42,6 +43,21 @@ class ChecksTest {
         // 48 dp at density 2.625 is 126 px.
         assertEquals(emptyList(), findings(node(width = 126, height = 126, text = "a", clickable = true), density = 2.625f))
         assertEquals(listOf(Check.TouchTarget to 1), findings(node(width = 125, height = 126, text = "a", clickable = true), density = 2.625f))
+    }
+
+    /** iOS: UIKit points, Apple's 44 pt minimum, the message in pt. Same check, other threshold. */
+    @Test
+    fun onIosTheTargetIsFortyFourPointsAndTheMessageSaysPt() {
+        fun ios(width: Int, height: Int) = Checks.run(
+            walk(node(width = 1000, height = 2000, children = listOf(node(width = width, height = height, text = "a", clickable = true)))),
+            density = 1f, rtl = false, minTargetDp = 44, unit = "pt",
+        )
+        assertEquals(emptyList(), ios(44, 44).map { it.check })
+        assertEquals(listOf(Check.TouchTarget), ios(43, 44).map { it.check })
+        assertEquals(listOf(Check.TouchTarget), ios(44, 43).map { it.check })
+        assertTrue(ios(43, 44).single().message.endsWith("below 44 x 44 pt"), ios(43, 44).single().message)
+        // Android's default stays 48 dp: 44 is still under it.
+        assertEquals(listOf(Check.TouchTarget to 1), findings(node(width = 44, height = 44, text = "a", clickable = true)))
     }
 
     @Test
