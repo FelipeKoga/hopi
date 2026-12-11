@@ -77,11 +77,18 @@ public object AnalyticsCopy {
                     partial = true
                     break
                 }
+                // With the text spent, every later key would be cut to "" and overwrite the one before.
+                if (chars >= AnalyticsLimits.MAX_EVENT_CHARS) {
+                    partial = true
+                    break
+                }
                 if (!take()) break
                 entries++
+                // The key first: at the cap the value is what gets cut, not its name.
+                val name = text(key.toString())
                 val copied = value(value, depth + 1)
                 if (copied === Cut) continue
-                out[text(key.toString())] = copied
+                out[name] = copied
             }
             return out
         }

@@ -49,6 +49,31 @@ class AnalyticsCopyTest {
     }
 
     @Test
+    fun cutsValuesOverTheEventCap() {
+        // Three lists of 200: each under the entry cap, together over the event's value cap.
+        val params = (0 until 3).associate { "list$it" to List(200) { n -> n } }
+        val event = AnalyticsCopy.event("p", "n", params, mapOf("after" to 1), 1)
+        val kept = event.params.size + event.params.values.sumOf { (it as List<*>).size }
+        assertEquals(AnalyticsLimits.MAX_NESTED_VALUES, kept)
+        assertTrue(event.extras.isEmpty())
+        assertTrue(event.partial)
+    }
+
+    @Test
+    fun cutsTextOverTheEventCap() {
+        // 20 strings at the string cap: 80 KiB of values, over the event's 64 KiB of text.
+        val params = (0 until 20).associate { "k$it" to "x".repeat(AnalyticsLimits.MAX_STRING_CHARS) }
+        val event = AnalyticsCopy.event("provider", "name", params, mapOf("after" to "y"), 1)
+        val chars = event.provider.length + event.name.length +
+            (event.params.entries + event.extras.entries).sumOf { it.key.length + (it.value as String).length }
+        assertEquals(AnalyticsLimits.MAX_EVENT_CHARS, chars)
+        // The entry that reaches the cap keeps its name and a cut value; none follows it.
+        assertEquals((0..15).map { "k$it" }, event.params.keys.toList())
+        assertTrue(event.extras.isEmpty())
+        assertTrue(event.partial)
+    }
+
+    @Test
     fun cutsNestingDeeperThanTheLimit() {
         var nested: Any? = "leaf"
         repeat(AnalyticsLimits.MAX_DEPTH + 2) { nested = mapOf("d" to nested) }
