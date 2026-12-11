@@ -26,8 +26,7 @@ Built for Android (API 34+) and iOS, design in `docs/design/accessibility-audit.
 reads the platform accessibility tree (UIAccessibility on iOS) on demand and reports missing
 labels, touch targets under 48 dp (44 pt on iOS), unlabeled inputs and focus order, through
 `hopi a11y`, the log line and the macOS viewer's Accessibility view (findings beside the tree).
-Verified on the API 35 emulator, an Android 14 device and the iOS 18.2 and 27.0 simulators (the
-hidden-view rule and the row rule on 27.0 only). Left:
+Verified on the API 35 emulator, an Android 14 device and the iOS 18.2 and 27.0 simulators. Left:
 dialogs and popups on Android, a TalkBack/VoiceOver toggle, a physical iPhone and a VoiceOver run,
 `accessibilityViewIsModal` on iOS. Contrast and font scaling are not planned for v1 (the tree has
 no colours or font scale).

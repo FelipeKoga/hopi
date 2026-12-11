@@ -973,7 +973,8 @@ Keep in mind:
 - Compose on Android reports small clickables as 48 dp, so it rarely shows a `touchTarget` finding.
 - On Android Compose screens, turn TalkBack on before trusting a `focusOrder` warning.
 - iOS: nothing inside a hidden view, or one with `accessibilityElementsHidden`, is read. With
-  VoiceOver off, SwiftUI may publish only part of its tree (seen on iOS 18.2, not on 27.0); the CLI
+  VoiceOver off, SwiftUI may publish only part of its tree (iOS 18.2 shows none of SwiftUI's own
+  controls; 27.0 shows them all; UIKit and Compose are read on both); the CLI
   and the viewer say so. SwiftUI reports a button's tappable size, which is its label's, not its
   `.frame`'s.
 

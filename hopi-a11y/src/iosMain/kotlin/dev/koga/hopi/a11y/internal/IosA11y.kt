@@ -108,7 +108,7 @@ internal class IosA11y(private val summaryLog: Boolean) : A11yController {
             screen = (window.rootViewController ?: window).`class`()?.let { NSStringFromClass(it) }.orEmpty()
             screenReader = UIAccessibilityIsVoiceOverRunning()
             started = monotonicNanos()
-            return Walker(IosNodeSource(density), UIApplication.sharedApplication).also { walker = it }
+            return Walker(IosNodeSource(density, runtimeLoaded(window)), UIApplication.sharedApplication).also { walker = it }
         }
 
         private fun keyWindow(): UIWindow? {

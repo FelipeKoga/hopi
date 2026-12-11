@@ -1,7 +1,9 @@
 package dev.koga.hopi.a11y.internal
 
+import kotlinx.cinterop.CValue
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
+import platform.CoreGraphics.CGRect
 import platform.darwin.NSObject
 import platform.Foundation.NSStringFromClass
 import platform.UIKit.UIAccessibilityTraitButton
@@ -33,22 +35,28 @@ import kotlin.math.roundToInt
  * scale), so the checks use [scale].
  */
 @OptIn(ExperimentalForeignApi::class)
-internal class IosNodeSource(private val scale: Float) : NodeSource<NSObject> {
+internal class IosNodeSource(
+    private val scale: Float,
+    /**
+     * Whether UIKit's accessibility runtime answers in this process (see [runtimeLoaded]). Without it,
+     * `isAccessibilityElement` is false even for a button, so an enabled control or a field counts as focusable.
+     */
+    private val runtime: Boolean = true,
+) : NodeSource<NSObject> {
     /** Children read once per node, so the walk's per-child reads do not copy the list again. */
     private val children = HashMap<NSObject, List<NSObject>>()
 
     override fun data(handle: NSObject): NodeData {
         val view = handle as? UIView
-        val frame = handle.accessibilityFrame.useContents {
-            Bounds(
-                (origin.x * scale).roundToInt(),
-                (origin.y * scale).roundToInt(),
-                ((origin.x + size.width) * scale).roundToInt(),
-                ((origin.y + size.height) * scale).roundToInt(),
-            )
-        }
+        val published = pixels(handle.accessibilityFrame)
+        // Without an assistive technology, UIKit's accessibility runtime may not be loaded (seen on iOS 18.2):
+        // every accessibilityFrame is then zero. A view's own geometry gives the same screen rectangle.
+        // Only then: with the runtime loaded, a zero frame is what the app published, and is kept.
+        val frame = if (!runtime && (published.width <= 0 || published.height <= 0)) view?.let(::screenFrame) ?: published else published
         val traits = handle.accessibilityTraits
         val editable = handle is UITextField || handle is UITextView
+        val clickable = traits and UIAccessibilityTraitButton != 0uL || traits and UIAccessibilityTraitLink != 0uL ||
+            (handle is UIControl && handle.isEnabled())
         val text = when (handle) {
             is UITextField -> handle.text
             is UITextView -> handle.text
@@ -61,9 +69,8 @@ internal class IosNodeSource(private val scale: Float) : NodeSource<NSObject> {
             text = text,
             description = handle.accessibilityLabel,
             hint = handle.accessibilityHint ?: (handle as? UITextField)?.placeholder,
-            clickable = traits and UIAccessibilityTraitButton != 0uL || traits and UIAccessibilityTraitLink != 0uL ||
-                (handle is UIControl && handle.isEnabled()),
-            focusable = handle.isAccessibilityElement(),
+            clickable = clickable,
+            focusable = handle.isAccessibilityElement() || (!runtime && (clickable || editable)),
             editable = editable,
             password = (handle as? UITextField)?.secureTextEntry == true,
             // A window's own `window` is nil; it is on screen when it is not hidden.
@@ -88,8 +95,27 @@ internal class IosNodeSource(private val scale: Float) : NodeSource<NSObject> {
     private fun childrenOf(handle: NSObject): List<NSObject> = children.getOrPut(handle) {
         if (handle is UIApplication) return@getOrPut windowsInFront()
         if (!reachable(handle)) return@getOrPut emptyList()
-        val elements = handle.accessibilityElements ?: (handle as? UIView)?.subviews
-        elements.orEmpty().filterIsInstance<NSObject>()
+        val elements = handle.accessibilityElements?.filterIsInstance<NSObject>()
+        // An empty list is what a SwiftUI hosting view answers while the accessibility runtime is not loaded
+        // (iOS 18.2 without VoiceOver); its subviews, such as a hosted UIKit screen, are still there to read.
+        // With the runtime loaded, an empty list hides the children, as it does from VoiceOver.
+        if (elements != null && (elements.isNotEmpty() || runtime)) return@getOrPut elements
+        (handle as? UIView)?.subviews.orEmpty().filterIsInstance<NSObject>()
+    }
+
+    private fun pixels(rect: CValue<CGRect>): Bounds = rect.useContents {
+        Bounds(
+            (origin.x * scale).roundToInt(),
+            (origin.y * scale).roundToInt(),
+            ((origin.x + size.width) * scale).roundToInt(),
+            ((origin.y + size.height) * scale).roundToInt(),
+        )
+    }
+
+    /** [view]'s bounds in screen coordinates, as accessibilityFrame gives them; null when it is in no window. */
+    private fun screenFrame(view: UIView): Bounds? {
+        val window = view as? UIWindow ?: view.window ?: return null
+        return pixels(view.convertRect(view.bounds, toCoordinateSpace = window.screen.coordinateSpace))
     }
 
     /** Whether VoiceOver can reach anything inside [handle]: UIKit hides a hidden view's subviews with it. */
@@ -106,3 +132,13 @@ internal class IosNodeSource(private val scale: Float) : NodeSource<NSObject> {
         return windows.sortedByDescending { it.windowLevel }
     }
 }
+
+/**
+ * Whether UIKit's accessibility runtime answers: a window on screen has an accessibility frame. Without an
+ * assistive technology some iOS versions (18.2 on the simulator) do not load it, and then every frame is
+ * zero and no view is an accessibility element.
+ */
+@OptIn(ExperimentalForeignApi::class)
+internal fun runtimeLoaded(window: UIWindow): Boolean =
+    window.accessibilityFrame.useContents { size.width > 0.0 && size.height > 0.0 } ||
+        window.bounds.useContents { size.width <= 0.0 || size.height <= 0.0 }

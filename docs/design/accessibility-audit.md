@@ -3,7 +3,7 @@
 Status: v1 built for Android (API 34+) and iOS: `hopi-a11y`, `a11y.audit` and `a11y.tree` on the
 bridge, `hopi a11y` and `hopi a11y tree`, the log line, and the macOS viewer's Accessibility view
 (findings and tree). Android verified on the API 35 emulator and an Android 14 (API 34) device (see
-"Measured"). iOS verified on simulators only (iPhone 16 Pro, iOS 18.2; iPhone 17, iOS 27.0, see "iOS"),
+"Measured"). iOS verified on simulators only (iPhone 16 Pro Max, iOS 18.2; iPhone 17, iOS 27.0, see "iOS"),
 with UIKit, SwiftUI and Compose Multiplatform screens; no physical iPhone and no VoiceOver run (the
 simulator has no VoiceOver).
 
@@ -51,6 +51,18 @@ limits as Android:
 - `clickable` is a button or link trait, or an enabled `UIControl`; `editable` is a `UITextField`
   or `UITextView`; a field's placeholder is its hint. There are no traversal hints on iOS.
 - Positions are device pixels (points times the screen scale); the touch-target bar is 44 pt.
+- **Without the accessibility runtime.** With no assistive technology on, some iOS versions do not
+  load UIKit's accessibility runtime in the app (iOS 18.2 on the simulator; iOS 27.0 does). Then
+  every `accessibilityFrame` is zero, no view is an accessibility element, and a SwiftUI hosting
+  view answers an empty `accessibilityElements`. The walk detects it (the key window has no
+  accessibility frame) and, only then, falls back on public UIKit: a view's frame is its bounds
+  converted to screen coordinates, an empty element list means the subviews, and an enabled
+  control or a field counts as focusable. The app's own choices cannot be told from the defaults
+  then: a control it set `isAccessibilityElement = false`, or a container it emptied with
+  `accessibilityElements = []`, is still read and can be reported, and a disabled control is not
+  judged. With the runtime loaded, a zero frame and an empty element list are
+  kept as the app published them (an empty list hides the children, as from VoiceOver). UIKit and Compose Multiplatform screens are then read in full; SwiftUI's own controls
+  are not (they exist only as accessibility nodes), which the VoiceOver note covers.
 - `screenReader` is `UIAccessibilityIsVoiceOverRunning()`. When it is false the CLI and the viewer
   say SwiftUI may have published only some nodes.
 
@@ -70,20 +82,26 @@ and the commands in `docs/GUIDE.md`:
    a taller button (`ChecksTest`; recorded run).
 5. The CLI gives an iOS walk the VoiceOver note and not the TalkBack one (`A11yCliTest`); the viewer
    shows the VoiceOver note (`AuditTests`).
+6. Without the accessibility runtime (iOS 18.2), the UIKit screen gives the same four findings as on
+   iOS 27.0 and the Compose screen its whole tree (`IosNodeSourceTest`, whose test binary loads no
+   runtime; recorded runs on both versions).
 
 ### Measured (iOS)
 
-iPhone 17 simulator, iOS 27.0, debug sample, 2026-12-11. A simulator runs on the Mac's CPU: these
-are not a phone's figures.
+Debug sample, 2026-12-11, VoiceOver off. A simulator runs on the Mac's CPU: these are not a
+phone's figures.
 
-| Screen | Nodes | Wall | Main thread | Findings |
-|---|---|---|---|---|
-| UIKit (`-a11y uikit`) | 33 | 683 ms | 98 ms | 4, one per check (8 before the hidden-view fix) |
-| SwiftUI (`-a11y swiftui`) | 22 | 176 to 404 ms | 54 to 129 ms | 10, see below |
-| Compose (the sample's own screen) | 25 | 44 to 105 ms | 10 to 33 ms | none (1 `focusOrder` before the row fix) |
+| Screen | iOS | Nodes | Wall | Main thread | Findings |
+|---|---|---|---|---|---|
+| UIKit (`-a11y uikit`) | 27.0 | 33 | 364 to 948 ms | 75 to 122 ms | 4, one per check (8 before the hidden-view fix) |
+| UIKit | 18.2 | 34 | 45 to 98 ms | 13 to 30 ms | 4, one per check (5 nodes, none, before the runtime fallback) |
+| SwiftUI (`-a11y swiftui`) | 27.0 | 22 | 176 to 1,995 ms | 54 to 685 ms | 10, see below |
+| SwiftUI | 18.2 | 24 | 21 to 42 ms | 7 to 8 ms | 3, on the UIKit-backed text fields only |
+| Compose (the sample's own screen) | 27.0 | 25 | 44 to 146 ms | 10 to 46 ms | none (1 `focusOrder` before the row fix) |
+| Compose | 18.2 | 26 | 44 to 49 ms | 16 to 18 ms | none |
 
-With VoiceOver off, SwiftUI and Compose Multiplatform both published their nodes with frames on
-iOS 27.0, unlike the iOS 18.2 run above, where SwiftUI published 5 nodes with zero frames. SwiftUI
+With VoiceOver off, iOS 27.0 loads the accessibility runtime, and SwiftUI and Compose Multiplatform
+publish their nodes with frames. iOS 18.2 does not (see "Without the accessibility runtime"). SwiftUI
 reports what is actually tappable: a `Button` whose label is a 24 pt image is a 24 pt target even
 inside a larger `.frame`, and a rounded-border `TextField` is 34 pt tall, so the SwiftUI screen
 gives more `touchTarget` warnings than the UIKit one, all of them real.
@@ -231,9 +249,9 @@ flagged the 24 dp Compose box (see "What the checks cannot see").
 - **Contrast.** Not in the accessibility tree. It needs the rendered pixels behind a text node.
 - **Font scaling.** Needs the text size and the system font scale per node.
 - **Below API 34.** Answers `UNSUPPORTED`. A Compose-only fallback would depend on `RootForTest`.
-- **iOS without VoiceOver.** On iOS 18.2 SwiftUI published 5 nodes with zero frames while
-  VoiceOver was off; on iOS 27.0 SwiftUI and Compose Multiplatform published their whole tree with
-  frames (see "Measured (iOS)"). A zero-size node is not judged as a touch target, and when
+- **iOS without VoiceOver.** On iOS 18.2 the accessibility runtime is not loaded, so SwiftUI's
+  own controls are not read; UIKit and Compose Multiplatform are, through the fallback (see "iOS
+  mechanism"). On iOS 27.0 everything is published (see "Measured (iOS)"). A zero-size node is not judged as a touch target, and when
   VoiceOver is off the CLI and the viewer say the tree may be partial. A run with VoiceOver on needs
   a physical iPhone.
 - **Automatic fixes.** The audit reports; it does not change the app.
