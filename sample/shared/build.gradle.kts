@@ -24,17 +24,19 @@ plugins {
 hopi {
     agentBridge.set(true)
     analytics { enabled.set(true) }
+    logs { enabled.set(true) }
     maxBodyBytes.set(providers.gradleProperty("sample.maxBodyBytes").map { it.toLong() }.orElse(256L * 1024))
     maxTotalBytes.set(providers.gradleProperty("sample.maxTotalBytes").map { it.toLong() }.orElse(16L * 1024 * 1024))
 }
 
 // The runtimes, Debug frameworks only (the plugin applies them there), declared as the Android app
-// declares them: the URLSession capture, the performance monitors, none started, and the analytics
-// debugger.
+// declares them: the URLSession capture, the performance monitors, none started, the analytics
+// debugger and the log viewer.
 dependencies {
     debugImplementation(project(":hopi-network"))
     debugImplementation(project(":hopi-perf"))
     debugImplementation(project(":hopi-analytics"))
+    debugImplementation(project(":hopi-logs"))
 }
 
 /** The plugin's choice for this invocation: a Debug build, whose iOS framework links Hopi's runtimes. */
@@ -146,7 +148,8 @@ kotlin {
  * functions `_hopi_us_rule…` included), no `HopiUS` capture or rule-protocol Objective-C class, no
  * `_hopi_hits_` symbol (core's hit counter), no `_hopi_perf_` symbol and no `HopiPerfCadence` class
  * (perf's C library), no Kotlin symbol of any kind (`_kfun:`, `_kclass:`, …) in `dev.koga.hopi.core`,
- * `.network`, `.urlsession`, `.android`, `.ui`, `.perf.internal`, `.start` or `.analytics.internal`; in its bytes,
+ * `.network`, `.urlsession`, `.android`, `.ui`, `.perf.internal`, `.start`, `.analytics.internal` or
+ * `.logs.internal`; in its bytes,
  * neither the capture and rule queues' labels nor the private selector names (C strings) nor the
  * hang watchdog's and the sampler's thread names (Kotlin strings, UTF-16); in its header, no
  * declaration of `HopiStartConfig` or the sample's capture probe. The generated `Hopi` entry
@@ -203,6 +206,7 @@ abstract class VerifyIosCaptureSelection : DefaultTask() {
             "perf classes" to symbols.count { "HopiPerfCadence" in it },
             // Its own family: `dev.koga.hopi.analytics` alone is hopi-api's HopiAnalytics, in every build.
             "analytics Kotlin symbols" to symbols.count { ANALYTICS_KOTLIN.containsMatchIn(it) },
+            "logs Kotlin symbols" to symbols.count { LOGS_KOTLIN.containsMatchIn(it) },
             "HopiStartConfig declarations" to declared.count { it == "SharedHopiStartConfig" },
             "capture probe declarations" to declared.count { it == "SharedSampleCaptureProbe" },
         )
@@ -269,6 +273,7 @@ abstract class VerifyIosCaptureSelection : DefaultTask() {
         /** Every Kotlin/Native symbol kind (`_kfun:`, `_kclass:`, `_ktypew:`, …) of a runtime's package. */
         val RUNTIME_KOTLIN = Regex("""_k[a-z]+:dev\.koga\.hopi\.(core|network|urlsession|android|ui|perf\.internal|start)[.#]""")
         val ANALYTICS_KOTLIN = Regex("""_k[a-z]+:dev\.koga\.hopi\.analytics\.internal[.#]""")
+        val LOGS_KOTLIN = Regex("""_k[a-z]+:dev\.koga\.hopi\.logs\.internal[.#]""")
         const val HOPI_CLASS = "_OBJC_CLASS_\$_SharedHopi"
         val NAME = Regex("""^[A-Za-z_][A-Za-z0-9_]*""")
         val C_STRINGS = listOf("dev.koga.hopi.urlsession-capture", "dev.koga.hopi.urlsession-rules", "_didReceiveData:", "_didFinishWithError:")

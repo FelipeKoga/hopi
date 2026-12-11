@@ -18,7 +18,8 @@ import platform.UIKit.UIViewController
  * act on. Both rules actions are also buttons in the diagnostics tab. `-verifyPerf [steps]` opens the
  * perf lab and runs its injections once ([PerfLabRun]; `all`, or a comma list of
  * `jank,hang,dialog,cpu,alloc,memory`), and `-perfBench <spec>` runs [runPerfBench], the perf
- * monitors' overhead workload (benchmark/perf/). `-analyticsBench <spec>` runs [runAnalyticsBench].
+ * monitors' overhead workload (benchmark/perf/). `-analyticsBench <spec>` runs [runAnalyticsBench], `-logsBench <n>`
+ * [runLogsBench].
  */
 public fun MainViewController(): UIViewController {
     val arguments = NSProcessInfo.processInfo.arguments.map { it.toString() }
@@ -34,6 +35,7 @@ public fun MainViewController(): UIViewController {
     val rulesTargets = PlatformAction("Rules targets (for host rules)") { runRulesTargets(targets) }
     val launchAction = argument("-giant")?.let(::giantJsonAction)
         ?: argument("-analyticsBench")?.let { spec -> PlatformAction("Analytics bench") { runAnalyticsBench(spec) } }
+        ?: argument("-logsBench")?.toIntOrNull()?.let { n -> PlatformAction("Logs bench") { runLogsBench(n) } }
         ?: argument("-perfBench")?.let { spec -> PlatformAction("Perf bench") { runPerfBench(spec) } }
         ?: ktorVerifyAction().takeIf { "-ktorVerify" in arguments }
         ?: rulesVerify.takeIf { "-verifyRules" in arguments }

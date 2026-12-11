@@ -64,6 +64,8 @@ hopi {
     agentBridge.set(true)
     // The analytics debugger (docs/design/analytics-debugger.md), off by default in the plugin.
     analytics { enabled.set(true) }
+    // The log viewer (docs/design/logs-viewer.md), off by default in the plugin.
+    logs { enabled.set(true) }
     // Capture's caps, read at build time and preset for the store at start: the giant-body
     // measurements and DeviceViewerUiTest's 5 MB body install the debug build with
     // `-Psample.maxBodyBytes=8388608` (a body cap is clamped to half the store's,
@@ -76,8 +78,9 @@ dependencies {
     // Hopi's runtimes, debug only, as an app declares them: the network capture (whose tool also
     // registers the Ktor plugin's recorder), the performance monitors (registered for `hopi perf
     // start`, the Perf panel and the perf lab's HopiPerf calls, none started until asked), the
-    // accessibility audit (`hopi a11y`, which walks a screen only when asked) and the analytics
-    // debugger (the events the sample passes to HopiAnalytics.track, `hopi events`). Release
+    // accessibility audit (`hopi a11y`, which walks a screen only when asked), the analytics
+    // debugger (the events the sample passes to HopiAnalytics.track, `hopi events`) and the log
+    // viewer (this process's logcat and the HopiLogs.log calls, `hopi logs`). Release
     // gets no runtime (its release guard fails a build that resolves one), only hopi-api and the
     // thin hopi-ktor, which the shared module names in every build.
     if (hopiCapture) {
@@ -85,6 +88,7 @@ dependencies {
         debugImplementation(project(":hopi-perf"))
         debugImplementation(project(":hopi-a11y"))
         debugImplementation(project(":hopi-analytics"))
+        debugImplementation(project(":hopi-logs"))
     }
     implementation(project(":sample:shared"))
     // The third-party stand-in: its own OkHttp and HttpURLConnection, no Hopi.
@@ -220,6 +224,8 @@ abstract class VerifyReleaseHasNoRuntime : DefaultTask() {
             "dev/koga/hopi/network/", "dev/koga/hopi/urlsession/", "dev/koga/hopi/start/", "dev/koga/hopi/a11y/",
             // Not all of analytics/: HopiAnalytics, which the app calls in every build, is hopi-api's.
             "dev/koga/hopi/analytics/internal/",
+            // Likewise HopiLogs.
+            "dev/koga/hopi/logs/internal/",
         )
         val MANIFEST_COMPONENTS = listOf("provider", "activity", "service", "receiver")
         val INTERCEPTORS = MethodRef(HookDescriptors.OKHTTP_CLIENT, HookDescriptors.INTERCEPTORS, HookDescriptors.INTERCEPTORS_DESCRIPTOR)
@@ -270,7 +276,7 @@ abstract class VerifyDebugCapture : DefaultTask() {
         val dex = DexReader.ofApk(apk)
         val problems = mutableListOf<String>()
         val projects = hopiComponents.get()
-        val required = setOf(":hopi-a11y", ":hopi-analytics", ":hopi-api", ":hopi-core", ":hopi-ktor", ":hopi-network", ":hopi-perf")
+        val required = setOf(":hopi-a11y", ":hopi-analytics", ":hopi-api", ":hopi-core", ":hopi-ktor", ":hopi-logs", ":hopi-network", ":hopi-perf")
         if (!projects.containsAll(required)) problems += "the debug runtime classpath holds ${projects.sorted()}, expected $required"
 
         val hookCallers = dex.callersOf(OKHTTP_HOOK)
@@ -297,6 +303,8 @@ abstract class VerifyDebugCapture : DefaultTask() {
         if (!a11yEntry) problems += "the debug APK holds no $A11Y_ENTRY"
         val analyticsEntry = ANALYTICS_ENTRY in dex.definedClasses
         if (!analyticsEntry) problems += "the debug APK holds no $ANALYTICS_ENTRY"
+        val logsEntry = LOGS_ENTRY in dex.definedClasses
+        if (!logsEntry) problems += "the debug APK holds no $LOGS_ENTRY"
         // The perf monitors: the tool the generated configuration lists, and the calls they are built on.
         val perfEntry = PERF_ENTRY in dex.definedClasses
         if (!perfEntry) problems += "the debug APK holds no $PERF_ENTRY"
@@ -313,6 +321,7 @@ abstract class VerifyDebugCapture : DefaultTask() {
             appendLine("ktor recorder packaged: $ktorRecorder")
             appendLine("accessibility entry packaged: $a11yEntry")
             appendLine("analytics entry packaged: $analyticsEntry")
+            appendLine("logs entry packaged: $logsEntry")
         }
         if (problems.isNotEmpty()) throw GradleException("The debug APK is not instrumented as expected:\n- " + problems.joinToString("\n- ") + "\n" + summary)
         report.get().asFile.writeText(summary)
@@ -327,6 +336,7 @@ abstract class VerifyDebugCapture : DefaultTask() {
         const val PERF_ENTRY = "dev/koga/hopi/perf/internal/PerfEntry"
         const val A11Y_ENTRY = "dev/koga/hopi/a11y/internal/A11yEntry"
         const val ANALYTICS_ENTRY = "dev/koga/hopi/analytics/internal/AnalyticsEntry"
+        const val LOGS_ENTRY = "dev/koga/hopi/logs/internal/LogsEntry"
         const val KTOR_HOOKS = "dev/koga/hopi/network/internal/ktor/KtorHooks"
     }
 }
