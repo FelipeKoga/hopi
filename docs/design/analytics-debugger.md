@@ -20,7 +20,7 @@ validation: no provider limits, no rules, no violations.
 | App code | one line in the analytics wrapper | none |
 | Providers | any | Amplitude, Mixpanel, GA4 Measurement Protocol |
 | Firebase Analytics | yes | no |
-| When it shows | at once | when the SDK uploads: Amplitude's default is every 30 s or 30 events [2], Mixpanel's every 60 s [3][4] |
+| When it shows | at once | when the SDK uploads: Amplitude's default is every 30 s or 30 events [2], Mixpanel's every 60 s [3][4], on Android also at 40 queued events [3] |
 | Events the SDK logs itself | no | yes, those in the upload |
 | Proves it left the app | no | yes, with the HTTP result |
 | Extras | yes | no |
@@ -77,11 +77,14 @@ into events, each linked to its request. It needs `hopi-network` capture on, and
 | Firebase Analytics, Android | protobuf. The app's SDK usually hands events to Google Play services, which uploads from its own process; the SDK also has an in-app upload path over `HttpURLConnection` [9] | **no** |
 | Firebase Analytics, iOS | protobuf. Its network library uploads from a file on a background session when background networking is on [10][11], and Hopi records only metadata for those | **no** |
 
-- **gzip is not a blocker.** The capture holds the compressed bytes and the runtime inflates them
-  (`java.util.zip` on Android and the JVM, zlib on iOS).
+- **gzip is not a blocker, with a bound.** The capture holds the compressed bytes and the runtime
+  inflates them, stopping at **1 MiB of inflated bytes** per body (the capture's 256 KiB cap is on
+  the compressed bytes, so it does not bound this). Android and the JVM: `hopi-core`'s `decodeBody`
+  already stops at a given size (it is `internal` today and has to be shared). iOS: `decodeBody`
+  returns null, so bounded inflation through `platform.zlib` is **new work**.
 - **protobuf is.** No schema is published for the Firebase upload, so v1 does not guess one.
-- A body cut at the capture cap (`maxBodyBytes`, 256 KiB), another encoding (br, zstd) or an
-  unknown shape produces one "could not decode" entry with the reason and the request. Never
+- A body cut at the capture cap (`maxBodyBytes`, 256 KiB) or inflating past 1 MiB, another
+  encoding (br, zstd) or an unknown shape produces one "could not decode" entry with the reason and the request. Never
   silence.
 - Known hosts are built in. An app behind its own proxy adds the host in the configuration.
 
@@ -98,7 +101,8 @@ body to the host.
 Extra context a developer wants to read next to an event (screen, feature flag, A/B variant, where
 in the code). Hopi shows them; they are never part of what the vendor SDK sends.
 
-**Recommendation: per call only, the `extras` argument of `track`.**
+**Decided (the owner): per call only, the `extras` argument of `track`.** There is no
+session-level `setExtra`.
 
 - An extra belongs to exactly that event. There is no stored state to go stale, and no question of
   which value was in force.
@@ -109,8 +113,8 @@ HopiAnalytics.track("firebase", name, params, extras = commonExtras() + ("screen
 ```
 
 The cost: events decoded from the network have no extras. A session-level map would not fix that
-cleanly, since an upload arrives up to a minute after the events in it, so Hopi would have to keep
-a history and match by time. Add `setExtra(key, value)` later if that is missed.
+cleanly: an upload usually follows its events within the SDK's flush interval, but offline or on a
+retry it can arrive much later, so Hopi would have to keep a history and match by time.
 
 ## What an event holds
 
@@ -168,12 +172,30 @@ complete. Exit 4 when the app has no analytics runtime.
 **Parameter values are shown on every surface: log lines, bridge, CLI and viewer. They can contain
 personal data, and device logs can be read by anyone with access to the device's debug tools.**
 
-- Values under a key matching `Redactor.DEFAULT_BODY_FIELDS` (ignoring case, `_` and `-`), or a
-  list in the analytics configuration, are redacted at any depth, in params, extras and decoded
-  payloads, before they are stored. So "as sent" means as sent apart from those keys.
+- Analytics has its own list of credential keys: `Redactor.DEFAULT_BODY_FIELDS` **without
+  `sessionid`**. Matching is on the whole key, ignoring case, `_` and `-`, at any depth, in params,
+  extras and decoded payloads, before they are stored. So "as sent" means as sent apart from these
+  keys.
+
+  | Redacted | Shown |
+  | --- | --- |
+  | `access_token`, `refresh_token`, `id_token`, `token`, `session_token`, `auth_token` | `session_id`, `ga_session_id` |
+  | `password`, `passwd`, `secret`, `client_secret`, `api_key`, `private_key` | `user_id`, `device_id`, `distinct_id`, `insert_id` |
+  | `authorization`, `cookie`, `otp` | every other key, personal data included |
+
+- `session_id` is a standard Amplitude field and GA4 parameter: a session counter or start time,
+  not a login. The exception is for analytics events only; HTTP records redact it as before. An app
+  that puts a real session secret under that key adds it to the analytics list.
+- Mixpanel's `token` property is the project token and **stays redacted**: the same key often holds
+  a login token, and the value says nothing about the event.
+- The app can add keys in the analytics configuration; configured `redactedQueryParameters` count
+  too, as they do for HTTP bodies.
 - Decoded bodies need this step of their own: the capture cannot redact inside compressed or
   base64 bytes.
 - `unsafeDisableRedaction()` applies here too.
+- Route (b) links each event to its HTTP record, so that record's URL matters too. GA4 Measurement
+  Protocol sends `api_secret` in the query, which `DEFAULT_QUERY_PARAMETERS` does not list today:
+  the change that builds (b) adds it.
 - Redaction is by key and covers credentials, not personal data in general. A secret under an
   innocent key, or inside an event name, is not caught.
 - Memory only, nothing written to disk, nothing sent off the device but over the bridge.
@@ -196,36 +218,51 @@ slot at start. `hopi-analytics` does not depend on `hopi-network`; it only reads
 
 ## Release
 
-A release build links `hopi-api` and never `hopi-analytics`.
+A correct setup links `hopi-api` and never `hopi-analytics` into a release.
 
 | | In the app | In a release build |
 | --- | --- | --- |
-| `HopiAnalytics.track` (with `extras`), `isActive` (`hopi-api`) | any code, every build | linked; no runtime registers, so `track` does nothing and `isActive` is false |
+| `HopiAnalytics.track` (with `extras`), `isActive` (`hopi-api`) | any code, every build | linked; no runtime registers, so `track` only notes a lost call and `isActive` is false |
 | `hopi-analytics` (runtime, package `dev.koga.hopi.analytics.internal`) | Android: `debugImplementation` only. iOS: only through `hopi-start` | absent |
 
 The app's code calls only the `hopi-api` surface. The runtime has no API for an app to call.
 
-### What stops it from reaching a release
+### What the plugin does for the app
 
-- **Android.** `debugImplementation` keeps it off the release classpath. The plugin's
-  `hopiReleaseGuard<Variant>` fails a non-debuggable variant that has it anyway (`implementation`,
-  `releaseImplementation`, or through a library), before any dex task.
+- **Android.** `hopiReleaseGuard<Variant>` fails a non-debuggable variant whose **runtime**
+  classpath holds a runtime (`implementation`, `releaseImplementation`, or through a library),
+  before compiling. It does not look at the compile classpath.
 - **iOS.** Kotlin/Native has no `debugImplementation`. The plugin adds `hopi-start`, which brings
-  the runtime, to a Debug build only, and its iOS release guard fails every Release link whose
+  the runtime, to a Debug build only, and its guard fails every Release link whose compile or export
   classpath holds a runtime (a Release build with `-Phopi.enabled=true`, or a module that names
-  `hopi-analytics`). The guard is the protection; the symbol scan below is a second, partial line.
+  `hopi-analytics`).
 
 ### Release code that references the runtime
 
-The build fails, in one of two ways:
+Referencing it is a mistake; what happens depends on how the dependency is declared.
 
-- **Declared as above.** The class is not on the release compile classpath, so compiling fails with
-  `Unresolved reference` (Android: `compileReleaseKotlin`). In `iosMain` it does not resolve in any
-  build, because `hopi-start` depends on the runtime with `implementation`.
-- **Dependency widened to make it compile** (`implementation` on Android, naming the module in
-  `commonMain` or `iosMain`). The release guard fails: `variant release is not debuggable, but its
-  runtime classpath holds Hopi's runtime: ...` on Android, `Hopi's iOS release guard: <link task>
-  links a Release binary with Hopi's runtime on its classpath: ...` on iOS.
+| Case | Result in a release |
+| --- | --- |
+| Android, `debugImplementation`, reference in a main source set | `compileReleaseKotlin` fails: `Unresolved reference` |
+| Android, `implementation` or `releaseImplementation` | the release guard fails the build |
+| Android, **`compileOnly`** | **compiles, the guard passes, an unminified `assembleRelease` succeeds**; the app would fail with `NoClassDefFoundError` when it reaches the reference |
+| iOS, reference in `iosMain`, Release without `-Phopi.enabled=true` | compile fails: `Unresolved reference` |
+| iOS, reference in `iosMain`, with the flag | compiles (a Native compile classpath is transitive, so `hopi-start` exposes the runtime); the guard fails the Release link |
+
+A Debug iOS build with such a reference compiles, so the mistake shows only at the first Release
+build.
+
+The `compileOnly` case is caught today only by `verifyReleaseHasNoRuntime`, which reads the APK.
+That task belongs to **our sample, not to the plugin**: an app that uses Hopi does not get it.
+
+**The plugin should gain a check (recommended).** `hopiReleaseGuard<Variant>` also walks the
+variant's compile classpath and refuses the same runtimes. It is cheap, reuses
+`HopiRuntimeGraph`, and covers every Hopi runtime, not only this one. It does not see a *library
+module's* own `compileOnly`, which does not reach the app's classpaths; that would need the APK
+scan in the plugin, which is not worth its cost on every release build.
+
+These rows come from the guards' code and Gradle's classpath rules, not from a run for analytics.
+Not checked: whether R8 in a minified build fails on the `compileOnly` case.
 
 ### Changes to the checks
 
@@ -233,11 +270,12 @@ The change that adds the module makes all of these:
 
 | Check | Change |
 | --- | --- |
-| Both guards (`HopiRuntimeGraph.RUNTIMES`) | add `hopi-analytics` |
+| Both guards (`HopiRuntimeGraph.RUNTIMES`, today `hopi-core`, `hopi-network`, `hopi-perf`, `hopi-a11y`, `hopi-start`) | add `hopi-analytics` |
+| Android guard | also refuse runtimes on the compile classpath (recommended above) |
 | `verifyReleaseHasNoRuntime` | forbid `dev/koga/hopi/analytics/internal/` classes and references. Its component list stays `hopi-api` and `hopi-ktor`, and `dev.koga.hopi.analytics` itself is allowed (it is `hopi-api`) |
-| `verifyDebugCapture` | require the analytics runtime in the debug APK (positive control) |
-| `verifyIosReleaseExcludesCapture` | count `dev.koga.hopi.analytics.internal` Kotlin symbols: 0 without the flag, above 0 with `-Phopi.enabled=true` (positive control) |
-| Gradle plugin `functionalTest` | a release variant and a Release link that name `hopi-analytics` both fail in the guard |
+| `verifyDebugCapture` | require `:hopi-analytics` on the debug classpath and its tool entry in the debug APK, as for `hopi-a11y` (positive control) |
+| `verifyIosReleaseExcludesCapture` | a family of its own for `dev.koga.hopi.analytics.internal` Kotlin symbols, not part of "runtime Kotlin symbols" (there, core's symbols would satisfy the control): 0 without the flag, above 0 with `-Phopi.enabled=true`. `hopi-start` must reference the runtime, or Kotlin/Native drops it |
+| Gradle plugin `functionalTest` | a release variant and a Release link that name `hopi-analytics` both fail in the guard; a release variant with it as `compileOnly` fails too |
 
 ### The command that proves it
 
@@ -249,7 +287,8 @@ The sample declares `debugImplementation(project(":hopi-analytics"))` and calls
 ```
 
 It builds the sample's release APK and its Release iOS framework (simulator slice) with the `track`
-call in them, and fails if either holds the runtime. The positive control, run by its own name so
+call in them, and fails if either holds the runtime. It proves this for the sample's setup, not for
+another app's. The positive control, run by its own name so
 the check is known to see the runtime:
 
 ```sh
@@ -265,9 +304,10 @@ runtime out of its release by its own dependency setup, as with the other Hopi r
 
 ### Off
 
-- Release: no runtime is linked. `track` is one volatile read and a return.
-- Debug without the module: the same (plus remembering once that a call was lost). Nothing listens
-  to the HTTP store.
+- No runtime registered (every release build, and Debug without the module): `track` reads the
+  slot, notes that a call was lost and returns. Both link the same `hopi-api`, so the cost is the
+  same; in a release the note is never read.
+- Debug without the module: nothing listens to the HTTP store.
 - The caller still builds its maps. A wrapper that builds one only for Hopi can skip that with
   `isActive`.
 
@@ -285,7 +325,10 @@ HTTP record done   -> host check ------------+
   calls `toString()` on a value; another type keeps its type name.
 - Network route: nothing added on the app's threads. Each finished request costs one host
   comparison; only analytics hosts are decoded, from bytes already captured.
-- Queue bounded; when full the new item is dropped and counted.
+- Queue: 256 items or 2 MiB (event copies, and the bodies of records waiting to be decoded),
+  whichever comes first; when full the new item is dropped and counted.
+- Decoding: 1 MiB inflated per body, at most 1,000 events from one body, and each decoded event
+  under the same per-event bounds as `track` (cut and marked `"partial":true`).
 - Ring buffer: 1,000 events and 2 MiB, oldest evicted first.
 - Idle: the thread stays parked, 0 wakes, no timer.
 
@@ -345,8 +388,9 @@ stable interface.
 3. Bridge and CLI.
 4. macOS viewer.
 5. Sample screen and bench, device runs, "As built".
-6. Route (b), if the owner's providers call for it: real captures first, then one decoder per
-   format with those captures as fixtures.
+6. Route (b), if the owner's providers call for it: real captures first, then the bounded decoder
+   (shared from `hopi-core` on Android and the JVM, new on iOS), `api_secret` redaction, and one
+   decoder per format with those captures as fixtures.
 
 ## Sources
 
