@@ -2,6 +2,9 @@ package dev.koga.hopi.core.bridge
 
 import dev.koga.hopi.api.HopiInternalApi
 import dev.koga.hopi.core.analytics.AnalyticsLimits
+import dev.koga.hopi.core.logs.LogLimits
+import dev.koga.hopi.core.logs.logLevelFromWire
+import dev.koga.hopi.logs.HopiLogLevel
 import dev.koga.hopi.core.json.parseFlatJsonObject
 import dev.koga.hopi.core.json.parseJsonTree
 import dev.koga.hopi.core.perf.PerfMonitor
@@ -150,6 +153,26 @@ public sealed interface BridgeCommand {
         override val isWrite: Boolean get() = true
     }
 
+    /**
+     * The log commands (docs/design/logs-viewer.md, "Bridge"). All are accepted only after
+     * `hello`; [LogsClear] is a write. [level] is the lowest level wanted, [tag] an exact tag.
+     */
+    public data class LogsList(
+        public val since: Long,
+        public val limit: Int,
+        public val level: HopiLogLevel?,
+        public val tag: String?,
+    ) : BridgeCommand
+
+    public data class LogsGet(public val seq: Long) : BridgeCommand
+
+    /** The backlog after [since], then live entries until disconnect. */
+    public data class LogsTail(public val since: Long, public val level: HopiLogLevel?, public val tag: String?) : BridgeCommand
+
+    public data object LogsClear : BridgeCommand {
+        override val isWrite: Boolean get() = true
+    }
+
     public companion object {
         public const val MAX_LINE_LENGTH: Int = 4096
 
@@ -245,6 +268,22 @@ public sealed interface BridgeCommand {
                     EventsTail(since, text(fields, "provider"), text(fields, "name"))
                 }
                 "events.clear" -> EventsClear
+                "logs.list" -> {
+                    val since = nonNegative(fields, "since", 0) ?: return invalid("since")
+                    val limit = nonNegative(fields, "limit", LogLimits.DEFAULT_LIMIT.toLong())
+                        ?.takeIf { it in 1..LogLimits.MAX_LIMIT } ?: return invalid("limit")
+                    if (hasBadLevel(fields)) return invalid("level")
+                    if (hasBadText(fields, "tag")) return invalid("tag")
+                    LogsList(since, limit.toInt(), text(fields, "level")?.let(::logLevelFromWire), text(fields, "tag"))
+                }
+                "logs.get" -> LogsGet((fields["seq"] as? Long)?.takeIf { it > 0 } ?: return invalid("seq"))
+                "logs.tail" -> {
+                    val since = nonNegative(fields, "since", 0) ?: return invalid("since")
+                    if (hasBadLevel(fields)) return invalid("level")
+                    if (hasBadText(fields, "tag")) return invalid("tag")
+                    LogsTail(since, text(fields, "level")?.let(::logLevelFromWire), text(fields, "tag"))
+                }
+                "logs.clear" -> LogsClear
                 else -> return BridgeParseResult.Invalid("unknown cmd")
             }
             return BridgeParseResult.Ok(command)
@@ -260,6 +299,10 @@ public sealed interface BridgeCommand {
 
         /** An absent or a string value is fine; any other type is a bad filter. */
         private fun hasBadText(fields: Map<String, Any?>, key: String): Boolean = fields.containsKey(key) && fields[key] !is String
+
+        /** An absent key or a level's name is fine. */
+        private fun hasBadLevel(fields: Map<String, Any?>): Boolean =
+            fields.containsKey("level") && (fields["level"] as? String)?.let(::logLevelFromWire) == null
 
         /** The string filter, null when absent (or not a string, which [hasBadText] rejects first). */
         private fun text(fields: Map<String, Any?>, key: String): String? = fields[key] as? String

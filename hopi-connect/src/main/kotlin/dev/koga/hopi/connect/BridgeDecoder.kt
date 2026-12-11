@@ -19,9 +19,9 @@ import kotlinx.serialization.json.JsonPrimitive
 public object BridgeDecoder {
     /**
      * A `list`/`tail` summary line: no headers, and each body only as its size and the bytes the
-     * app holds of it ([CapturedBody.notFetched]) until a `get` brings it. The summary has no
-     * start time, so [startedAtFallback] stands in (the time a viewer first saw the id) until the
-     * detail replaces it. A pending transaction has no response body yet.
+     * app holds of it ([CapturedBody.notFetched]) until a `get` brings it. An app with an older
+     * Hopi sends no start time, so [startedAtFallback] stands in (the time a viewer first saw the
+     * id) until the detail replaces it. A pending transaction has no response body yet.
      */
     public fun summary(json: JsonObject, startedAtFallback: Long): HttpTransaction? {
         if (json.str("type") != "transaction") return null

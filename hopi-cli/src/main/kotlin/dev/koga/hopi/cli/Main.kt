@@ -11,6 +11,11 @@ import dev.koga.hopi.connect.FoundApp
 import dev.koga.hopi.connect.CliException
 import dev.koga.hopi.connect.ExitCode
 import dev.koga.hopi.connect.EventsClient
+import dev.koga.hopi.connect.LogsClient
+import dev.koga.hopi.connect.RemoteLogEntry
+import dev.koga.hopi.connect.RemoteLogsStatus
+import dev.koga.hopi.core.logs.logLevelFromWire
+import dev.koga.hopi.core.logs.wire
 import dev.koga.hopi.connect.RemoteAnalyticsEvent
 import dev.koga.hopi.connect.RemoteAnalyticsStatus
 import dev.koga.hopi.connect.Platform
@@ -176,6 +181,10 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
             Command.EventsTail -> eventsTail()
             Command.EventsGet -> eventsGet()
             Command.EventsClear -> eventsClear()
+            Command.Logs -> logs()
+            Command.LogsTail -> logsTail()
+            Command.LogsGet -> logsGet()
+            Command.LogsClear -> logsClear()
         }
     }
 
@@ -295,6 +304,94 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
     private fun note(text: String) {
         if (args.json) printError(environment.stderr, text) else out.line(text)
     }
+
+    // ---- logs (docs/design/logs-viewer.md, "CLI")
+
+    /** --level as the bridge takes it, checked before connecting. */
+    private fun logLevel(): String? = args.values["--level"]?.let {
+        logLevelFromWire(it)?.wire ?: throw usageError("--level must be verbose, debug, info, warn, error or fatal, not '$it'")
+    }
+
+    /**
+     * The newest --limit lines after --since, oldest first. The bridge filters by level and tag; --grep is applied here, so
+     * the whole ring is read and its newest matches kept.
+     */
+    private fun logs() {
+        val level = logLevel()
+        val tag = args.values["--tag"]
+        val grep = args.values["--grep"]
+        withLogs { logs ->
+            val lines = logs.list(since = args.since, limit = MAX_LIMIT, level = level, tag = tag)
+            val status = lines.firstNotNullOfOrNull { RemoteLogsStatus.decode(it.json) }
+            val shown = lines.filter { it.json.str("type") == "log" }
+                .filter { grep == null || LogsRender.matches(logEntry(it), grep) }
+                .takeLast(args.limit)
+            val notice = status?.let(LogsRender::notice)
+            if (args.json) {
+                // On stderr: stdout holds entries only, so each line is one entry.
+                shown.forEach { out.line(it.raw) }
+                notice?.let { printError(environment.stderr, it) }
+            } else {
+                if (shown.isEmpty()) out.line(if (level != null || tag != null || grep != null) "no matching log lines" else "no log lines")
+                shown.forEach { out.line(LogsRender.line(logEntry(it))) }
+                notice?.let { out.line(it) }
+            }
+        }
+    }
+
+    /** Lines as they are logged. Without --since only new ones; with --since N the held ones after N come first. */
+    private fun logsTail() {
+        val level = logLevel()
+        val tag = args.values["--tag"]
+        val grep = args.values["--grep"]
+        val max = args.values["--max"]?.let { positive(it, "--max") }
+        val stopAt = args.values["--duration"]?.let { System.nanoTime() + tailDuration(it) * 1_000_000 }
+        withLogs { logs ->
+            // Read whole to find the newest seq; the ring holds fewer than MAX_LIMIT.
+            val since = if (args.values["--since"] != null) {
+                args.since
+            } else {
+                logs.list(limit = MAX_LIMIT).lastOrNull { it.json.str("type") == "log" }?.json?.long("seq") ?: 0L
+            }
+            logs.tail(since = since, level = level, tag = tag)
+            val closed = "the app closed the bridge connection (app stopped?)"
+            var shown = 0
+            while (max == null || shown < max) {
+                val reply = nextUntil(stopAt) { logs.next(closed) } ?: return@withLogs
+                if (reply.type == "gap") {
+                    note(LogsRender.gap(reply.json.long("skipped") ?: 0L))
+                    out.flush()
+                    continue
+                }
+                val entry = logEntry(reply)
+                if (grep != null && !LogsRender.matches(entry, grep)) continue
+                shown++
+                out.line(if (args.json) reply.raw else LogsRender.line(entry))
+                out.flush()
+            }
+        }
+    }
+
+    /** One line with every field; a missing seq is exit 3. */
+    private fun logsGet() {
+        withLogs { logs ->
+            val reply = logs.get(args.id)
+            if (args.json) out.line(reply.raw) else LogsRender.detail(logEntry(reply)).forEach(out::line)
+        }
+    }
+
+    private fun logsClear() {
+        withLogs { logs ->
+            val reply = logs.clear()
+            if (args.json) out.line(reply.raw) else out.line("cleared ${reply.json.long("cleared") ?: 0L} log lines")
+        }
+    }
+
+    /** Log commands send nothing before `hello` was verified, and nothing at all to an app without logs (exit 4). */
+    private inline fun withLogs(block: (LogsClient) -> Unit) = withBridge(request = null) { client -> block(LogsClient(client)) }
+
+    private fun logEntry(reply: Reply): RemoteLogEntry =
+        RemoteLogEntry.decode(reply.json) ?: throw notReachable("the bridge sent a malformed log line")
 
     // ---- perf (docs/design/perf-monitors.md, "CLI")
 

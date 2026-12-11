@@ -113,7 +113,7 @@ class CliBridgeTest {
         assertEquals(2, run.lines.size, run.toString())
         val first = parse(run.lines[0])
         assertEquals(
-            listOf("type", "id", "method", "url", "code", "ms", "reqBytes", "resBytes", "state", "source"),
+            listOf("type", "id", "method", "url", "code", "ms", "reqBytes", "resBytes", "state", "source", "startedAt"),
             first.keys.toList(),
         )
         assertEquals("transaction", first["type"]!!.jsonPrimitive.content)
