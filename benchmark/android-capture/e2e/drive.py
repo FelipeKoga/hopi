@@ -57,7 +57,7 @@ def main():
             time.sleep(0.3)
         tail_out = open(os.path.join(out, f"{label}-tail.ndjson"), "w")
         tail_err = open(os.path.join(out, f"{label}-tail.err"), "w")
-        tail = subprocess.Popen([HOPI, "tail", "--json", *TARGET], stdout=tail_out, stderr=tail_err)
+        tail = subprocess.Popen([HOPI, "tail", "--json", "--since", "0", *TARGET], stdout=tail_out, stderr=tail_err)
 
     done, deadline, quiet_from = False, time.time() + wait, None
     while time.time() < deadline:
@@ -84,7 +84,7 @@ def main():
             record = json.loads(row)
             if record.get("type", "transaction") != "transaction":
                 continue
-            details.append(cli("get", str(record["id"]), "--json").stdout.strip())
+            details.append(cli("get", str(record["id"]), "--json", "--max-body", "0").stdout.strip())
         open(os.path.join(out, f"{label}-get.ndjson"), "w").write("\n".join(details) + "\n")
         tail.send_signal(signal.SIGINT)
         try:

@@ -18,7 +18,7 @@ from collections import Counter
 from urllib.parse import urlsplit
 
 CAP = 262144
-SERVER = "http://127.0.0.1:8765"
+SERVER = os.environ.get("HOPI_E2E_SERVER", "http://127.0.0.1:8765")
 PATTERN_1MB = bytes(i % 251 for i in range(1024 * 1024))
 SOURCE = {"kt": "okhttp", "ok": "okhttp", "uc": "urlconnection"}
 # Requests that never reach the dev server: no connection, no host, or another server (HTTPS).
@@ -191,7 +191,7 @@ def main():
             seen = {"h2": "HTTP/2.0", "http/1.1": "HTTP/1.1"}.get(line.get("detail"), line.get("detail"))
             if name == "ok-https" and r.get("protocol") != seen:
                 problems.append(f"protocol recorded {r.get('protocol')}, the app saw {line.get('detail')}")
-        req = r["request"]["body"]
+        req = r["request"].get("body")
         if name in REQUEST_BODIES:
             if body_bytes(req) != REQUEST_BODIES[name] or req["truncated"]:
                 problems.append(f"request body {body_bytes(req)[:60]!r}")
@@ -202,7 +202,7 @@ def main():
                 problems.append(f"1 MB request body: {req and (req['capturedBytes'], req['totalBytes'], req['truncated'])}")
         if name.startswith("ok-") and header(r["request"]["headers"], "X-Fake-Sdk") != "1":
             problems.append("the SDK interceptor's X-Fake-Sdk header is not recorded")
-        res_body = r["response"]["body"] or {}
+        res_body = r.get("response", {}).get("body") or {}
         check(f"capture/{name}", not problems,
               "; ".join(problems) or f"id {r['id']} {r['method']} {path_of(r['url'])} -> {r.get('code') or r.get('error')}, "
               f"{res_body.get('capturedBytes', 0)}/{res_body.get('totalBytes', 0)} B, {r.get('protocol')}")
