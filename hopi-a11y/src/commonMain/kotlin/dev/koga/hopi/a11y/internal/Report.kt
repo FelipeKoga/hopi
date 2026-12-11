@@ -33,12 +33,15 @@ internal object Report {
         w.name("findings").beginArray()
         for (finding in findings) {
             val node = walk.nodes[finding.node]
+            // `node` is the index in the same reply's tree: the viewer and an agent join the two on it.
             w.beginObject()
+                .field("node", finding.node)
                 .field("check", finding.check.wireName)
                 .field("severity", finding.check.severity)
                 .field("message", finding.message)
                 .field("class", node.data.className)
             bounds(w, node.data.bounds)
+            resourceId(w, node.data)
             texts(w, node.data, AUDIT_TEXT)
             w.field("path", path(walk.nodes, finding.node)).endObject()
         }
@@ -54,6 +57,7 @@ internal object Report {
             val data = node.data
             w.beginObject().field("id", i).field("parent", node.parent).field("depth", depth[i]).field("class", data.className)
             bounds(w, data.bounds)
+            resourceId(w, data)
             texts(w, data, TREE_TEXT)
             w.name("flags").beginArray()
             if (data.clickable) w.value("clickable")
@@ -117,6 +121,11 @@ internal object Report {
 
     private fun bounds(w: JsonWriter, bounds: Bounds) {
         w.name("bounds").beginArray().value(bounds.left).value(bounds.top).value(bounds.right).value(bounds.bottom).endArray()
+    }
+
+    /** Only written when the app set one, so a node without an id reads as before. */
+    private fun resourceId(w: JsonWriter, data: NodeData) {
+        data.resourceId?.let { w.field("resourceId", it) }
     }
 
     private fun texts(w: JsonWriter, data: NodeData, max: Int) {

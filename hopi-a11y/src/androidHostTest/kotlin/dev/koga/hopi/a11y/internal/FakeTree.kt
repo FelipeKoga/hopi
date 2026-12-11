@@ -27,10 +27,11 @@ internal fun node(
     important: Boolean = true,
     scrollable: Boolean = false,
     touchRegions: List<Bounds> = emptyList(),
+    resourceId: String? = null,
     labelled: Boolean = false,
     children: List<Fake?> = emptyList(),
 ): Fake = Fake(
-    NodeData(className, Bounds(left, top, left + width, top + height), text, description, hint, clickable, focusable, editable, password, visible, important, scrollable, touchRegions),
+    NodeData(className, Bounds(left, top, left + width, top + height), text, description, hint, clickable, focusable, editable, password, visible, important, scrollable, touchRegions, resourceId),
     children,
     labelled,
 )

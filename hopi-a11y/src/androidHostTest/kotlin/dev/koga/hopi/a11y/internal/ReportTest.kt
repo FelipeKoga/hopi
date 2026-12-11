@@ -70,6 +70,26 @@ class ReportTest {
     }
 
     @Test
+    fun aFindingNamesItsNodeInTheTreeAndTheViewIdWhenThereIsOne() {
+        val root = node(
+            className = "android.widget.FrameLayout",
+            children = listOf(
+                node(top = 0, className = "android.widget.Button", resourceId = "dev.koga.hopi.sample:id/save", children = listOf(node(width = 10, top = 0))),
+                node(top = 200, className = "android.widget.ImageButton", clickable = true),
+            ),
+        )
+        val walk = walked(root)
+        val findings = Checks.run(walk.nodes, 1f, false)
+        val audit = Report.audit(walk, findings)
+        val tree = Report.tree(walk)
+        // The image button is node 3 in the tree: the finding carries that index, and the tree the same index.
+        assertContains(audit, """{"node":3,"check":"missingLabel"""")
+        assertContains(tree, """{"id":3,"parent":0,"depth":1,"class":"android.widget.ImageButton"""")
+        assertContains(tree, """"resourceId":"dev.koga.hopi.sample:id/save"""")
+        assertFalse("resourceId" in Report.tree(walked(screen)), "a node with no id writes no resourceId")
+    }
+
+    @Test
     fun longTextIsCut() {
         val line = Report.tree(walked(node(text = "x".repeat(500))))
         assertContains(line, "x".repeat(200) + "…\"")

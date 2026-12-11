@@ -71,8 +71,8 @@ class A11yCliTest {
                 "truncated: the walk stopped at the node limit, so this is not the whole screen",
                 "unread: at least 3 more not read because the screen changed, so this is not the whole screen",
                 "error    missing label    ImageButton  [0,0,126,126]",
-                "    This image can be tapped and has no label description=\"\\u001b[31m\"",
-                "    at FrameLayout/ImageButton[0]",
+                "    This image can be tapped and has no label description=\"\\u001b[31m\" id=dev.koga.hopi.sample:id/fab",
+                "    at FrameLayout/ImageButton[0] (node 0)",
             ),
             run.lines,
         )
@@ -108,8 +108,8 @@ class A11yCliTest {
         assertEquals(
             listOf(
                 "MainActivity: 2 nodes (3 ms, 1.0 ms on the main thread)",
-                "FrameLayout [0,0,1080,2400]",
-                "  Button \"Save\" clickable focusable [0,0,200,126]",
+                "FrameLayout [0,0,1080,2400] node 0",
+                "  Button \"Save\" id=dev.koga.hopi.sample:id/save clickable focusable [0,0,200,126] node 1",
             ),
             run.lines,
         )
@@ -135,7 +135,7 @@ class A11yCliTest {
 
     private companion object {
         const val APP = "dev.koga.hopi.test"
-        const val AUDIT = """{"type":"a11y","status":"ok","screen":"MainActivity","nodes":12,"truncated":true,"truncatedBy":"nodes","unread":3,"ms":30,"mainMs":7.5,"slices":2,"findings":[{"check":"missingLabel","severity":"error","message":"This image can be tapped and has no label","class":"android.widget.ImageButton","bounds":[0,0,126,126],"description":"\u001b[31m","path":"FrameLayout/ImageButton[0]"}]}"""
-        const val TREE = """{"type":"a11yTree","status":"ok","screen":"MainActivity","nodes":2,"truncated":false,"ms":3,"mainMs":1.0,"tree":[{"id":0,"parent":-1,"depth":0,"class":"android.widget.FrameLayout","bounds":[0,0,1080,2400],"flags":[]},{"id":1,"parent":0,"depth":1,"class":"android.widget.Button","bounds":[0,0,200,126],"text":"Save","flags":["clickable","focusable"]}]}"""
+        const val AUDIT = """{"type":"a11y","status":"ok","screen":"MainActivity","nodes":12,"truncated":true,"truncatedBy":"nodes","unread":3,"ms":30,"mainMs":7.5,"slices":2,"findings":[{"node":0,"check":"missingLabel","severity":"error","message":"This image can be tapped and has no label","class":"android.widget.ImageButton","bounds":[0,0,126,126],"resourceId":"dev.koga.hopi.sample:id/fab","description":"\u001b[31m","path":"FrameLayout/ImageButton[0]"}]}"""
+        const val TREE = """{"type":"a11yTree","status":"ok","screen":"MainActivity","nodes":2,"truncated":false,"ms":3,"mainMs":1.0,"tree":[{"id":0,"parent":-1,"depth":0,"class":"android.widget.FrameLayout","bounds":[0,0,1080,2400],"flags":[]},{"id":1,"parent":0,"depth":1,"class":"android.widget.Button","bounds":[0,0,200,126],"resourceId":"dev.koga.hopi.sample:id/save","text":"Save","flags":["clickable","focusable"]}]}"""
     }
 }

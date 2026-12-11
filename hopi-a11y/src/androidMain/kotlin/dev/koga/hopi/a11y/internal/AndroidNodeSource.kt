@@ -40,6 +40,7 @@ internal class AndroidNodeSource : NodeSource<AccessibilityNodeInfo> {
             important = handle.isImportantForAccessibility,
             scrollable = handle.isScrollable,
             touchRegions = touchRegions(handle, bounds),
+            resourceId = handle.viewIdResourceName?.takeIf { it.isNotEmpty() },
         )
     }
 
