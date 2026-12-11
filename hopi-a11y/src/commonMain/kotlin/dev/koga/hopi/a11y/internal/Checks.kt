@@ -17,11 +17,17 @@ internal object Checks {
     const val MIN_TARGET_DP: Int = 48
     const val ROW_TOLERANCE_DP: Int = 8
 
-    fun run(nodes: List<A11yNode>, density: Float, rtl: Boolean): List<Finding> {
+    fun run(
+        nodes: List<A11yNode>,
+        density: Float,
+        rtl: Boolean,
+        minTargetDp: Int = MIN_TARGET_DP,
+        unit: String = "dp",
+    ): List<Finding> {
         val children = List(nodes.size) { ArrayList<Int>() }
         for (i in 1 until nodes.size) children[nodes[i].parent].add(i)
         // A px below the exact size is rounding (48 dp at density 2.625 is 126 px), not a small target.
-        val minTarget = floor(MIN_TARGET_DP * density).toInt()
+        val minTarget = floor(minTargetDp * density).toInt()
         val tolerance = (ROW_TOLERANCE_DP * density).toInt()
         val findings = ArrayList<Finding>()
         for ((i, node) in nodes.withIndex()) {
@@ -35,7 +41,7 @@ internal object Checks {
                     val kind = if (data.className.endsWith("ImageView") || data.className.endsWith("ImageButton")) "image" else "control"
                     findings.add(Finding(Check.MissingLabel, i, "clickable $kind has no text or content description"))
                 }
-                if (data.clickable) touchTarget(nodes, i, density, minTarget)?.let(findings::add)
+                if (data.clickable) touchTarget(nodes, i, density, minTarget, minTargetDp, unit)?.let(findings::add)
             }
             // A node not read to its end may lack the siblings and hints that set the reading order.
             if (node.complete) focusOrder(nodes, children[i], rtl, tolerance, findings)
@@ -61,7 +67,14 @@ internal object Checks {
         return !labeledInside(nodes, children, index)
     }
 
-    private fun touchTarget(nodes: List<A11yNode>, index: Int, density: Float, minTarget: Int): Finding? {
+    private fun touchTarget(
+        nodes: List<A11yNode>,
+        index: Int,
+        density: Float,
+        minTarget: Int,
+        minTargetDp: Int,
+        unit: String,
+    ): Finding? {
         val bounds = nodes[index].data.bounds
         var narrow = bounds.width < minTarget
         var short = bounds.height < minTarget
@@ -78,8 +91,8 @@ internal object Checks {
             parent = nodes[parent].parent
         }
         if (!narrow && !short) return null
-        val size = "${dp(bounds.width, density)} x ${dp(bounds.height, density)} dp"
-        return Finding(Check.TouchTarget, index, "touch target is $size, below $MIN_TARGET_DP x $MIN_TARGET_DP dp")
+        val size = "${dp(bounds.width, density)} x ${dp(bounds.height, density)} $unit"
+        return Finding(Check.TouchTarget, index, "touch target is $size, below $minTargetDp x $minTargetDp $unit")
     }
 
     /** One decimal, without it when whole. */
@@ -116,11 +129,14 @@ internal object Checks {
         }
         if (later.isEmpty()) return siblings
         // Sibling indexes ascend with child order, so the smallest ready index is the next child.
-        val ready = java.util.PriorityQueue<Int>()
+        val ready = ArrayList<Int>()
         siblings.filterTo(ready) { it !in waiting }
         val order = ArrayList<Int>(siblings.size)
         while (ready.isNotEmpty()) {
-            val i = ready.poll()!!
+            // The smallest ready index; the list is short (siblings of one node), so a scan is enough.
+            var least = 0
+            for (k in 1 until ready.size) if (ready[k] < ready[least]) least = k
+            val i = ready.removeAt(least)
             order.add(i)
             for (then in later[i].orEmpty()) {
                 val left = waiting.getValue(then) - 1

@@ -76,6 +76,14 @@ public class HopiStartConfig internal constructor() {
      */
     public var perfRemoteControl: Boolean = true
 
+
+    /**
+     * Starts the accessibility audit on iOS, so the bridge answers `a11y.audit` and `a11y.tree`
+     * (docs/design/accessibility-audit.md). Off by default: the Gradle plugin sets it from a declared
+     * `hopi-a11y`. Android declares its own tool and ignores this.
+     */
+    public var a11y: Boolean = false
+
     /**
      * Starts the analytics debugger, so `HopiAnalytics.track` records (docs/design/analytics-debugger.md):
      * off by default. The Gradle plugin's `Hopi` sets it from `analytics { enabled = true }` and the

@@ -1,5 +1,7 @@
 package dev.koga.hopi.a11y.internal
 
+import kotlin.time.TimeSource
+
 /**
  * The platform tree, as the walk reads it. [child], [hasLabelNode], [traversalBefore] and
  * [traversalAfter] each read at most one node. Handles of the same node are equal.
@@ -22,6 +24,11 @@ internal interface NodeSource<H : Any> {
     fun traversalAfter(handle: H): H?
 }
 
+/** The clock the walk reads: monotonic, on every platform. */
+private val monotonicOrigin = TimeSource.Monotonic.markNow()
+
+internal fun monotonicNanos(): Long = monotonicOrigin.elapsedNow().inWholeNanoseconds
+
 internal object Limits {
     const val SLICE_NANOS: Long = 4_000_000
     const val MAX_NODES: Int = 2_000
@@ -40,7 +47,7 @@ internal class Walker<H : Any>(
     private val sliceNanos: Long = Limits.SLICE_NANOS,
     private val maxNodes: Int = Limits.MAX_NODES,
     private val wallNanos: Long = Limits.WALL_NANOS,
-    private val clock: () -> Long = System::nanoTime,
+    private val clock: () -> Long = ::monotonicNanos,
 ) {
     private class Frame<H>(val handle: H, val index: Int, val count: Int) {
         var next = 0
