@@ -225,27 +225,39 @@ track() -> bounded copy -> queue -> Hopi's thread: redact, ring buffer, log line
 ## As built
 
 Measured on 2026-12-11 on an API 35 arm64 emulator (headless, on an 8 GB Mac), with the debuggable
-sample. Each round makes 10,000 `track` calls on the main thread per case, after 2,000 warm-up
-calls. 8 rounds per build, alternating; each number is the median of the rounds' medians.
-"Off" is the sample built without any Hopi runtime (`-Psample.hopiCapture=false`).
+sample. The raw per-round numbers are in [`analytics-debugger-raw.txt`](analytics-debugger-raw.txt).
 
-| Measure | Off | On | Added | Target |
-| --- | --- | --- | --- | --- |
-| `track`, 10 short params, median on the caller | 0.63 µs | 5.15 µs | 4.5 µs | ≤ 5 µs added: met |
-| `track`, 25 params of 100 characters, median on the caller | 0.58 µs | 3.96 µs | 3.4 µs | ≤ 20 µs: met |
-| Hopi's thread CPU per event, 10 short params, median | | 88 µs | | ≤ 200 µs: met |
-| Hopi's thread CPU per event, 25 params of 100 characters, median | | 152 µs | | ≤ 200 µs: met |
-| Wakes of `hopi-analytics` in 60 idle seconds | | 0 | | 0: met |
+| Measure | Off | On | Added | Mean, on | Target |
+| --- | --- | --- | --- | --- | --- |
+| `track`, 10 short params, median on the caller | 0.63 µs | 5.15 µs | 4.5 µs | not recorded | ≤ 5 µs: **not met** (5.15 µs) |
+| `track`, 25 params of 100 characters, median on the caller | 0.58 µs | 3.96 µs | 3.4 µs | not recorded | ≤ 20 µs: met |
+| Hopi's thread CPU per event, 10 short params, median | | 88 µs | | 97 µs | ≤ 200 µs: met |
+| Hopi's thread CPU per event, 25 params of 100 characters, median | | 152 µs | | 160 µs | ≤ 200 µs: met |
+| Wakes of `hopi-analytics` in 60 idle seconds | | 0 | | | 0: met |
 
-- The caller targets are compared with the added time. The whole 10-param call, 5.15 µs, is just
-  over 5 µs.
-- The thread's CPU per event is the CPU time between two of its log lines (redaction, the ring, the
-  line, and its share of waking), read by timing code that is not in the build, in separate rounds
-  from the caller's times. Means: 97 µs and 160 µs.
-- The first build measured 300 µs (median; 308 µs mean) for the 25-param case, over the target. A
-  CPU profile put over half of the thread's time in counting the log line's UTF-8 bytes one char at
-  a time, interpreted in a debuggable app. A line that fits is now measured once; redaction (key
-  comparison) and escaping are the largest costs left.
+- The 10-param budget is on the whole `track` call, so it is missed by 0.15 µs although Hopi adds
+  4.5 µs. The budget is unchanged; whether to change it is the owner's decision.
+- Caller times, how: `runAnalyticsBench` in the sample times each of 10,000 `track` calls on the main
+  thread per case, after 2,000 uncounted ones, in batches with pauses. It reports the median, p90 and
+  p99 of a round, not the mean. 8 rounds per build (off, first build, on, alternating, one app start
+  each). Each number in the table is the median of the 8 round medians.
+- Thread CPU, how: temporary code at the log call, never committed, read the thread's CPU clock
+  between two log lines, so one gap is one whole event (redaction, the ring, the line, and its share
+  of waking). Per round and case: 10,000 gaps after the first 2,000, their median and mean. 8 rounds
+  per build, alternating, in separate app starts from the caller's. Each number is the median of the
+  8 round values, for the means too.
+- Builds, caller: "first build" is 68d1667; "on" is 68d1667 plus the change committed as 120e34d.
+  Both are from before 45476f2, the text-cap fix in the caller's copy, which adds one comparison per
+  entry and was not timed.
+- Builds, thread CPU: "after" is 68d1667 plus the changes committed as 120e34d and 9b955c5; "before"
+  is the same with the log line writer of 68d1667. 45476f2 changes only the caller's copy.
+- The 25-param case was first reported as 319 µs: a **mean** on 68d1667, taken as the thread's CPU
+  over a round divided by its events (median of 8 rounds). The later 300 µs median and 308 µs mean
+  are a re-measurement with the method above, on the "before" build, to compare like with like. The
+  319 and 308 µs differ in method, run and build, not through a fix.
+- A CPU profile of 68d1667 put over half of the thread's time in counting the log line's UTF-8 bytes
+  one char at a time, interpreted in a debuggable app. A line that fits is now measured once;
+  redaction (key comparison) and escaping are the largest costs left.
 - That change makes the caller slightly slower, side by side with the first build: 25 params 3.08
   to 3.96 µs, and 10 params 5.00 to 5.15 µs. The caller's code did not change; the cause was not
   found.
@@ -253,8 +265,6 @@ calls. 8 rounds per build, alternating; each number is the median of the rounds'
   32 µs for the first build.
 - With the first build, no event was dropped in a run of 24,000 and the ring kept the newest
   1,000; this and the idle wakes were not measured again.
-- The caller's times were taken before a last fix to the text cap in the copy, which adds one
-  comparison per entry.
 - Release: `verifyReleaseHasNoRuntime` and `verifyIosReleaseExcludesCapture` pass with the sample's
   `track` calls in; the positive control finds 24 analytics symbols.
 - Not measured: the iOS simulator, any physical device.

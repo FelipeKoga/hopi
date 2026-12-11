@@ -1,0 +1,131 @@
+Raw numbers behind "As built" in analytics-debugger.md. One JSON line per round and case, as the
+runs printed them (times in ns), plus "mode" and "run". These are per-round summaries, not per-call
+samples. Case 0 = short10 (10 short params), 1 = long25 (25 params of 100 characters).
+
+Recompute a number as the median of a field over the 8 lines with the same mode and case.
+
+== Hopi's thread CPU per event (medianNs, meanNs). "before" and "after" builds as in the doc. ==
+Temporary code in AnalyticsLog.android.kt, after Log.i, never committed:
+  now = Debug.threadCpuTimeNanos(); bucket = if (line.length > 2000) 1 else 0
+  skip the first 2,000 gaps of a bucket, keep the next 10,000 (now - last), then print
+  median = sorted[5000], mean = sum / 10000, p90 = sorted[9000]; last = Debug.threadCpuTimeNanos()
+
+{"mode":"before","run":1,"cpuProbe":0,"medianNs":110917,"meanNs":119318,"p90Ns":143750}
+{"mode":"before","run":1,"cpuProbe":1,"medianNs":300708,"meanNs":309205,"p90Ns":333916}
+{"mode":"after","run":1,"cpuProbe":0,"medianNs":87666,"meanNs":97367,"p90Ns":129583}
+{"mode":"after","run":1,"cpuProbe":1,"medianNs":151333,"meanNs":160232,"p90Ns":180125}
+{"mode":"before","run":2,"cpuProbe":0,"medianNs":110000,"meanNs":119647,"p90Ns":143292}
+{"mode":"before","run":2,"cpuProbe":1,"medianNs":299500,"meanNs":308205,"p90Ns":325959}
+{"mode":"after","run":2,"cpuProbe":0,"medianNs":87334,"meanNs":97301,"p90Ns":127749}
+{"mode":"after","run":2,"cpuProbe":1,"medianNs":152958,"meanNs":161699,"p90Ns":182417}
+{"mode":"before","run":3,"cpuProbe":0,"medianNs":111209,"meanNs":120021,"p90Ns":142375}
+{"mode":"before","run":3,"cpuProbe":1,"medianNs":300333,"meanNs":309467,"p90Ns":326959}
+{"mode":"after","run":3,"cpuProbe":0,"medianNs":86250,"meanNs":95721,"p90Ns":127208}
+{"mode":"after","run":3,"cpuProbe":1,"medianNs":152041,"meanNs":160221,"p90Ns":180459}
+{"mode":"before","run":4,"cpuProbe":0,"medianNs":110458,"meanNs":118993,"p90Ns":138542}
+{"mode":"before","run":4,"cpuProbe":1,"medianNs":300250,"meanNs":308243,"p90Ns":326791}
+{"mode":"after","run":4,"cpuProbe":0,"medianNs":88041,"meanNs":97119,"p90Ns":127500}
+{"mode":"after","run":4,"cpuProbe":1,"medianNs":152542,"meanNs":160588,"p90Ns":180834}
+{"mode":"before","run":5,"cpuProbe":0,"medianNs":109916,"meanNs":118192,"p90Ns":137459}
+{"mode":"before","run":5,"cpuProbe":1,"medianNs":301000,"meanNs":309544,"p90Ns":327291}
+{"mode":"after","run":5,"cpuProbe":0,"medianNs":87917,"meanNs":96739,"p90Ns":126708}
+{"mode":"after","run":5,"cpuProbe":1,"medianNs":151208,"meanNs":159442,"p90Ns":182000}
+{"mode":"before","run":6,"cpuProbe":0,"medianNs":110958,"meanNs":119568,"p90Ns":141750}
+{"mode":"before","run":6,"cpuProbe":1,"medianNs":299500,"meanNs":307064,"p90Ns":328208}
+{"mode":"after","run":6,"cpuProbe":0,"medianNs":88166,"meanNs":98453,"p90Ns":131709}
+{"mode":"after","run":6,"cpuProbe":1,"medianNs":152167,"meanNs":160483,"p90Ns":183625}
+{"mode":"before","run":7,"cpuProbe":0,"medianNs":110625,"meanNs":119706,"p90Ns":140292}
+{"mode":"before","run":7,"cpuProbe":1,"medianNs":300583,"meanNs":308011,"p90Ns":327583}
+{"mode":"after","run":7,"cpuProbe":0,"medianNs":87833,"meanNs":97205,"p90Ns":128458}
+{"mode":"after","run":7,"cpuProbe":1,"medianNs":150959,"meanNs":158264,"p90Ns":177958}
+{"mode":"before","run":8,"cpuProbe":0,"medianNs":111333,"meanNs":120810,"p90Ns":149084}
+{"mode":"before","run":8,"cpuProbe":1,"medianNs":298458,"meanNs":305347,"p90Ns":320833}
+{"mode":"after","run":8,"cpuProbe":0,"medianNs":87959,"meanNs":96246,"p90Ns":125334}
+{"mode":"after","run":8,"cpuProbe":1,"medianNs":151042,"meanNs":157350,"p90Ns":179875}
+
+== Caller time of track (medianNs, p90Ns, p99Ns) and thread CPU over a round / events
+(workerCpuNsPerEvent, a mean). off = no runtime, before = 68d1667 (first build), on = as in the doc. ==
+
+{"mode":"off","run":1,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":false,"medianNs":625,"p90Ns":1417,"p99Ns":11333,"workerCpuNsPerEvent":-1}
+{"mode":"off","run":1,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":false,"medianNs":500,"p90Ns":917,"p99Ns":8500,"workerCpuNsPerEvent":-1}
+{"mode":"before","run":1,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":4917,"p90Ns":8000,"p99Ns":162334,"workerCpuNsPerEvent":114997}
+{"mode":"before","run":1,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3083,"p90Ns":3917,"p99Ns":32666,"workerCpuNsPerEvent":308733}
+{"mode":"on","run":1,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":5250,"p90Ns":10250,"p99Ns":217083,"workerCpuNsPerEvent":95237}
+{"mode":"on","run":1,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":4042,"p90Ns":5292,"p99Ns":48750,"workerCpuNsPerEvent":157329}
+{"mode":"off","run":2,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":false,"medianNs":666,"p90Ns":2000,"p99Ns":13459,"workerCpuNsPerEvent":-1}
+{"mode":"off","run":2,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":false,"medianNs":625,"p90Ns":1250,"p99Ns":9667,"workerCpuNsPerEvent":-1}
+{"mode":"before","run":2,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":4958,"p90Ns":8750,"p99Ns":148250,"workerCpuNsPerEvent":119572}
+{"mode":"before","run":2,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3125,"p90Ns":4083,"p99Ns":32583,"workerCpuNsPerEvent":311163}
+{"mode":"on","run":2,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":5375,"p90Ns":10625,"p99Ns":225875,"workerCpuNsPerEvent":95895}
+{"mode":"on","run":2,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3833,"p90Ns":5208,"p99Ns":48333,"workerCpuNsPerEvent":153425}
+{"mode":"off","run":3,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":false,"medianNs":584,"p90Ns":1917,"p99Ns":10500,"workerCpuNsPerEvent":-1}
+{"mode":"off","run":3,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":false,"medianNs":583,"p90Ns":1250,"p99Ns":9167,"workerCpuNsPerEvent":-1}
+{"mode":"before","run":3,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":5250,"p90Ns":8208,"p99Ns":146500,"workerCpuNsPerEvent":117678}
+{"mode":"before","run":3,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3083,"p90Ns":3875,"p99Ns":32583,"workerCpuNsPerEvent":308384}
+{"mode":"on","run":3,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":5458,"p90Ns":10500,"p99Ns":224208,"workerCpuNsPerEvent":95002}
+{"mode":"on","run":3,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":4042,"p90Ns":5292,"p99Ns":47417,"workerCpuNsPerEvent":158926}
+{"mode":"off","run":4,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":false,"medianNs":625,"p90Ns":2209,"p99Ns":12625,"workerCpuNsPerEvent":-1}
+{"mode":"off","run":4,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":false,"medianNs":583,"p90Ns":1209,"p99Ns":8417,"workerCpuNsPerEvent":-1}
+{"mode":"before","run":4,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":5250,"p90Ns":8375,"p99Ns":147917,"workerCpuNsPerEvent":117669}
+{"mode":"before","run":4,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3083,"p90Ns":3875,"p99Ns":31833,"workerCpuNsPerEvent":307810}
+{"mode":"on","run":4,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":5041,"p90Ns":10250,"p99Ns":218667,"workerCpuNsPerEvent":92448}
+{"mode":"on","run":4,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3958,"p90Ns":5291,"p99Ns":53292,"workerCpuNsPerEvent":156066}
+{"mode":"off","run":5,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":false,"medianNs":667,"p90Ns":2292,"p99Ns":12125,"workerCpuNsPerEvent":-1}
+{"mode":"off","run":5,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":false,"medianNs":542,"p90Ns":875,"p99Ns":9000,"workerCpuNsPerEvent":-1}
+{"mode":"before","run":5,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":5541,"p90Ns":8500,"p99Ns":150458,"workerCpuNsPerEvent":120405}
+{"mode":"before","run":5,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3084,"p90Ns":3916,"p99Ns":31667,"workerCpuNsPerEvent":307572}
+{"mode":"on","run":5,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":5208,"p90Ns":10583,"p99Ns":232791,"workerCpuNsPerEvent":95306}
+{"mode":"on","run":5,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":4000,"p90Ns":5291,"p99Ns":51750,"workerCpuNsPerEvent":155934}
+{"mode":"off","run":6,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":false,"medianNs":666,"p90Ns":2500,"p99Ns":11000,"workerCpuNsPerEvent":-1}
+{"mode":"off","run":6,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":false,"medianNs":583,"p90Ns":1250,"p99Ns":8750,"workerCpuNsPerEvent":-1}
+{"mode":"before","run":6,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":5042,"p90Ns":8542,"p99Ns":149416,"workerCpuNsPerEvent":115779}
+{"mode":"before","run":6,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3125,"p90Ns":3958,"p99Ns":29708,"workerCpuNsPerEvent":305585}
+{"mode":"on","run":6,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":5000,"p90Ns":9292,"p99Ns":199291,"workerCpuNsPerEvent":87899}
+{"mode":"on","run":6,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3958,"p90Ns":5375,"p99Ns":51333,"workerCpuNsPerEvent":155339}
+{"mode":"off","run":7,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":false,"medianNs":625,"p90Ns":2292,"p99Ns":10459,"workerCpuNsPerEvent":-1}
+{"mode":"off","run":7,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":false,"medianNs":584,"p90Ns":1250,"p99Ns":9292,"workerCpuNsPerEvent":-1}
+{"mode":"before","run":7,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":4709,"p90Ns":10542,"p99Ns":172833,"workerCpuNsPerEvent":108978}
+{"mode":"before","run":7,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3083,"p90Ns":3958,"p99Ns":31584,"workerCpuNsPerEvent":306460}
+{"mode":"on","run":7,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":5084,"p90Ns":10167,"p99Ns":244000,"workerCpuNsPerEvent":93197}
+{"mode":"on","run":7,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3792,"p90Ns":5084,"p99Ns":56541,"workerCpuNsPerEvent":148088}
+{"mode":"off","run":8,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":false,"medianNs":625,"p90Ns":1917,"p99Ns":10584,"workerCpuNsPerEvent":-1}
+{"mode":"off","run":8,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":false,"medianNs":541,"p90Ns":875,"p99Ns":8500,"workerCpuNsPerEvent":-1}
+{"mode":"before","run":8,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":4875,"p90Ns":9625,"p99Ns":180250,"workerCpuNsPerEvent":117874}
+{"mode":"before","run":8,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3084,"p90Ns":3959,"p99Ns":32500,"workerCpuNsPerEvent":309690}
+{"mode":"on","run":8,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":5042,"p90Ns":9750,"p99Ns":211541,"workerCpuNsPerEvent":92237}
+{"mode":"on","run":8,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3916,"p90Ns":5292,"p99Ns":49750,"workerCpuNsPerEvent":156459}
+
+== First run of 68d1667, the source of the 319 us mean (long25, "on", workerCpuNsPerEvent). ==
+
+{"mode":"off","run":1,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":false,"medianNs":167,"p90Ns":459,"p99Ns":4125,"workerCpuNsPerEvent":-1}
+{"mode":"off","run":1,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":false,"medianNs":416,"p90Ns":625,"p99Ns":5000,"workerCpuNsPerEvent":-1}
+{"mode":"on","run":1,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":4625,"p90Ns":13708,"p99Ns":140792,"workerCpuNsPerEvent":116937}
+{"mode":"on","run":1,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3166,"p90Ns":8709,"p99Ns":37625,"workerCpuNsPerEvent":337219}
+{"mode":"off","run":2,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":false,"medianNs":500,"p90Ns":2000,"p99Ns":8958,"workerCpuNsPerEvent":-1}
+{"mode":"off","run":2,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":false,"medianNs":459,"p90Ns":667,"p99Ns":7584,"workerCpuNsPerEvent":-1}
+{"mode":"on","run":2,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":4542,"p90Ns":12584,"p99Ns":115083,"workerCpuNsPerEvent":114790}
+{"mode":"on","run":2,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3083,"p90Ns":5334,"p99Ns":47209,"workerCpuNsPerEvent":331307}
+{"mode":"off","run":3,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":false,"medianNs":583,"p90Ns":1917,"p99Ns":11250,"workerCpuNsPerEvent":-1}
+{"mode":"off","run":3,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":false,"medianNs":541,"p90Ns":1166,"p99Ns":5667,"workerCpuNsPerEvent":-1}
+{"mode":"on","run":3,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":4750,"p90Ns":15750,"p99Ns":151167,"workerCpuNsPerEvent":120289}
+{"mode":"on","run":3,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3083,"p90Ns":4125,"p99Ns":32459,"workerCpuNsPerEvent":312689}
+{"mode":"off","run":4,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":false,"medianNs":625,"p90Ns":2042,"p99Ns":12667,"workerCpuNsPerEvent":-1}
+{"mode":"off","run":4,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":false,"medianNs":500,"p90Ns":834,"p99Ns":9583,"workerCpuNsPerEvent":-1}
+{"mode":"on","run":4,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":4833,"p90Ns":14333,"p99Ns":163625,"workerCpuNsPerEvent":119174}
+{"mode":"on","run":4,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3083,"p90Ns":4083,"p99Ns":35167,"workerCpuNsPerEvent":320085}
+{"mode":"off","run":5,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":false,"medianNs":584,"p90Ns":1917,"p99Ns":11084,"workerCpuNsPerEvent":-1}
+{"mode":"off","run":5,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":false,"medianNs":542,"p90Ns":1167,"p99Ns":9042,"workerCpuNsPerEvent":-1}
+{"mode":"on","run":5,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":4792,"p90Ns":14625,"p99Ns":157917,"workerCpuNsPerEvent":120820}
+{"mode":"on","run":5,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3042,"p90Ns":4417,"p99Ns":35333,"workerCpuNsPerEvent":318010}
+{"mode":"off","run":6,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":false,"medianNs":625,"p90Ns":2041,"p99Ns":11750,"workerCpuNsPerEvent":-1}
+{"mode":"off","run":6,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":false,"medianNs":500,"p90Ns":1166,"p99Ns":8708,"workerCpuNsPerEvent":-1}
+{"mode":"on","run":6,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":4750,"p90Ns":12291,"p99Ns":160000,"workerCpuNsPerEvent":118324}
+{"mode":"on","run":6,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3084,"p90Ns":4542,"p99Ns":36167,"workerCpuNsPerEvent":320703}
+{"mode":"off","run":7,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":false,"medianNs":584,"p90Ns":1958,"p99Ns":11667,"workerCpuNsPerEvent":-1}
+{"mode":"off","run":7,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":false,"medianNs":542,"p90Ns":1125,"p99Ns":8750,"workerCpuNsPerEvent":-1}
+{"mode":"on","run":7,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":4834,"p90Ns":14292,"p99Ns":145042,"workerCpuNsPerEvent":119276}
+{"mode":"on","run":7,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3042,"p90Ns":3959,"p99Ns":32833,"workerCpuNsPerEvent":310547}
+{"mode":"off","run":8,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":false,"medianNs":583,"p90Ns":2291,"p99Ns":9834,"workerCpuNsPerEvent":-1}
+{"mode":"off","run":8,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":false,"medianNs":541,"p90Ns":1125,"p99Ns":8375,"workerCpuNsPerEvent":-1}
+{"mode":"on","run":8,"analyticsBench":"track","case":"short10","round":1,"n":10000,"active":true,"medianNs":5000,"p90Ns":13083,"p99Ns":163709,"workerCpuNsPerEvent":118946}
+{"mode":"on","run":8,"analyticsBench":"track","case":"long25","round":1,"n":10000,"active":true,"medianNs":3042,"p90Ns":4084,"p99Ns":31583,"workerCpuNsPerEvent":315815}
