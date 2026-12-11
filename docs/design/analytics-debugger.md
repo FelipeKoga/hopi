@@ -226,23 +226,35 @@ track() -> bounded copy -> queue -> Hopi's thread: redact, ring buffer, log line
 
 Measured on 2026-12-11 on an API 35 arm64 emulator (headless, on an 8 GB Mac), with the debuggable
 sample. Each round makes 10,000 `track` calls on the main thread per case, after 2,000 warm-up
-calls. 8 rounds with analytics and 8 without, alternating; each number is the median of the rounds.
+calls. 8 rounds per build, alternating; each number is the median of the rounds' medians.
 "Off" is the sample built without any Hopi runtime (`-Psample.hopiCapture=false`).
 
 | Measure | Off | On | Added | Target |
 | --- | --- | --- | --- | --- |
-| `track`, 10 short params, median on the caller | 0.58 µs | 4.77 µs | 4.2 µs | ≤ 5 µs: met |
-| `track`, 25 params of 100 characters, median on the caller | 0.52 µs | 3.08 µs | 2.6 µs | ≤ 20 µs: met |
-| Hopi's thread CPU per event, 10 short params | | 119 µs | | ≤ 200 µs: met |
-| Hopi's thread CPU per event, 25 params of 100 characters | | 319 µs | | ≤ 200 µs: **not met** |
+| `track`, 10 short params, median on the caller | 0.63 µs | 5.15 µs | 4.5 µs | ≤ 5 µs added: met |
+| `track`, 25 params of 100 characters, median on the caller | 0.58 µs | 3.96 µs | 3.4 µs | ≤ 20 µs: met |
+| Hopi's thread CPU per event, 10 short params, median | | 88 µs | | ≤ 200 µs: met |
+| Hopi's thread CPU per event, 25 params of 100 characters, median | | 152 µs | | ≤ 200 µs: met |
 | Wakes of `hopi-analytics` in 60 idle seconds | | 0 | | 0: met |
 
-- The thread's CPU per event is a **mean** (its CPU time over the events of a round), not a median,
-  and covers redaction, the ring and the log line. Where the 319 µs goes was not profiled.
-- The 10-param case runs first and is sensitive to warm-up: after 20,000 warm-up calls (4 rounds, on
-  only) its median was 3.0 µs, the 25-param case 2.4 µs, and the thread's CPU 112 and 308 µs.
-- Tail of the caller's time, on: p99 155 µs (10 params) and 35 µs (25 params).
-- No event was dropped in a run of 24,000; the ring kept the newest 1,000.
+- The caller targets are compared with the added time. The whole 10-param call, 5.15 µs, is just
+  over 5 µs.
+- The thread's CPU per event is the CPU time between two of its log lines (redaction, the ring, the
+  line, and its share of waking), read by timing code that is not in the build, in separate rounds
+  from the caller's times. Means: 97 µs and 160 µs.
+- The first build measured 300 µs (median; 308 µs mean) for the 25-param case, over the target. A
+  CPU profile put over half of the thread's time in counting the log line's UTF-8 bytes one char at
+  a time, interpreted in a debuggable app. A line that fits is now measured once; redaction (key
+  comparison) and escaping are the largest costs left.
+- That change makes the caller slightly slower, side by side with the first build: 25 params 3.08
+  to 3.96 µs, and 10 params 5.00 to 5.15 µs. The caller's code did not change; the cause was not
+  found.
+- Tail of the caller's time, on: p99 221 µs (10 params) and 51 µs (25 params), against 150 µs and
+  32 µs for the first build.
+- With the first build, no event was dropped in a run of 24,000 and the ring kept the newest
+  1,000; this and the idle wakes were not measured again.
+- The caller's times were taken before a last fix to the text cap in the copy, which adds one
+  comparison per entry.
 - Release: `verifyReleaseHasNoRuntime` and `verifyIosReleaseExcludesCapture` pass with the sample's
   `track` calls in; the positive control finds 24 analytics symbols.
 - Not measured: the iOS simulator, any physical device.
