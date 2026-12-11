@@ -73,8 +73,10 @@ Each finding carries: `check`, `severity`, `message`, `class`, `bounds` (screen 
   meanwhile the runtime only keeps which Activity is resumed.
 - **Triggered from the bridge, the CLI or the viewer.** No button and no screen in the app.
 - **Main thread, in slices.** Each message reads nodes for at most 4 ms, then posts the next one
-  16 ms later. A slice overshoots by at most one node read, which cannot be split. The walk ends
-  when the tree is done, at 2,000 nodes, or at 10 s of wall time. Then the reply has
+  after a pause of at least 16 ms and at least twice the slice it follows (so a slow device gets room
+  to draw; about 33% of the main thread on a device). A slice overshoots by at most one node read,
+  which cannot be split. The walk ends when the tree is done, at 2,000 nodes, or at 2 s of wall time.
+  Then the reply has
   `truncated: true` and `truncatedBy` (`nodes` or `time`), and cut nodes are flagged `incomplete`:
   a check never reports a missing label for a node whose children were not read. Children the
   platform no longer had are counted in `unread`, which can be set without `truncated`; the CLI and
@@ -88,7 +90,7 @@ hopi a11y / viewer          app process (debug, API 34+)
 a11y.audit  --bridge-->     hopi-a11y
 a11y.tree                     | post to main thread
                               v
-                            walk focused decor view, 4 ms slices (2,000 nodes, 10 s)
+                            walk focused decor view, 4 ms slices (2,000 nodes, 2 s)
                               | checks run off the main thread
 <------- one JSON line -------+       (audit also writes one log line, tag HopiA11y)
 ```
@@ -138,15 +140,26 @@ On the device the native and Compose screens gave the same findings as on the em
 TalkBack on the Compose `focusOrder` warning went away, as the emulator showed. The long list is the
 problem: a device costs about 12 ms per node, against 1.3 to 3 ms on the emulator, so the time limit
 cuts the walk at about 330 nodes, and the main thread is busy for 4.2 s of the 10 s (slices up to
-19 ms). A screen that large will drop frames while it is audited. The next step is a smaller
-per-slice budget or a node cap set by the measured cost, not more time. Not done yet.
+19 ms). A screen that large will drop frames while it is audited.
+
+**Change after that run (2026-12-11):** the wall limit is 2 s, and the pause between slices is at
+least twice the slice before it. Same device, same sample, same long list: the walk stops at 46 to
+55 nodes in 2.0 s, the main thread is busy 0.64 s (32%), and the slowest slice is 17.5 to 18.3 ms
+(one node read, which cannot be split). The native screen still gives its four findings in 120 ms.
+The cost is coverage: a long list is audited only in part, and the reply says so (`truncated`). A
+higher wall limit (4 s, for example) would cover about 100 nodes at the same 32%.
+
+A regression found on the way: the Android walk passed `System.nanoTime()` as the slice start while
+the walker counts on `monotonicNanos()`. The two clocks have different origins, so no slice ever
+ended and one slice read the whole screen to the node cap. Introduced with the move of the walker to
+`commonMain` (commit `6386edb`); host tests did not catch it. Fixed by sharing the walker's clock.
 
 The first walk after launch is the slow one. The times in the table do not include reading the
 root, which `mainMs` and `maxSliceMs` now count. On the long list a node cost about 1.3 to 3 ms of
 main-thread time (the low end is from two later CLI runs: 1,559 nodes at 1.3 ms and 1,067 at
 2.1 ms), above the 0.6 to 0.9 ms the exploration estimated from one small screen, so the
-**10 s limit is reached long before the 2,000-node cap**: expect truncation from roughly 1,000
-nodes on large screens. The cap is covered by unit tests only. A
+**the time limit was reached long before the 2,000-node cap** (this table is from before the 2 s
+change; on the device the limit is now reached at about 50 nodes): expect truncation on large screens. The cap is covered by unit tests only. A
 single read can stretch a slice to about 30 ms, so a large screen can drop a frame while audited.
 Node counts for the same list varied widely between runs; the cause is not established (the
 main-thread time of the 1,616-node run, read from the viewer, was not recorded).

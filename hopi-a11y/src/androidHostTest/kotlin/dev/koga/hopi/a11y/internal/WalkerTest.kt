@@ -114,6 +114,28 @@ class WalkerTest {
         assertEquals(2_000, walker.nodes.size)
     }
 
+    /** The pause is at least one frame, and at least twice the slice before it (a slow device waits longer). */
+    @Test
+    fun thePauseIsAFrameAtLeastAndTwiceTheLastSlice() {
+        val fast = FakeSource(readNanos = 1_500_000)
+        val fastWalker = Walker(fast, flat(10), clock = { fast.now })
+        fastWalker.slice()
+        assertEquals(4_500_000, fastWalker.lastSliceNanos)
+        assertEquals(16_000_000, fastWalker.pauseNanos())
+
+        val slow = FakeSource(readNanos = 9_000_000)
+        val slowWalker = Walker(slow, flat(10), clock = { slow.now })
+        slowWalker.slice()
+        assertEquals(9_000_000, slowWalker.lastSliceNanos)
+        assertEquals(18_000_000, slowWalker.pauseNanos())
+    }
+
+    /** Two seconds: a long screen ends as partial in about two seconds, not ten. */
+    @Test
+    fun theWallLimitIsTwoSeconds() {
+        assertEquals(2_000_000_000L, Limits.WALL_NANOS)
+    }
+
     @Test
     fun theWallLimitEndsTheWalkAsTruncated() {
         val source = FakeSource()

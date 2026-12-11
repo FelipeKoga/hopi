@@ -22,7 +22,6 @@ import platform.darwin.dispatch_semaphore_wait
 import platform.darwin.dispatch_time
 import kotlin.concurrent.Volatile
 
-private const val SLICE_PAUSE_NANOS = 16_000_000L
 
 /** The same ceiling as Android: a main thread that never runs the walk answers Busy. */
 private const val AWAIT_NANOS = 15_000_000_000L
@@ -87,7 +86,7 @@ internal class IosA11y(private val summaryLog: Boolean) : A11yController {
                     return
                 }
                 if (!walker.slice(sliceStart)) {
-                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, SLICE_PAUSE_NANOS), dispatch_get_main_queue()) { run() }
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, walker.pauseNanos()), dispatch_get_main_queue()) { run() }
                     return
                 }
                 result = Walk(

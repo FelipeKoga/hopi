@@ -32,7 +32,18 @@ internal fun monotonicNanos(): Long = monotonicOrigin.elapsedNow().inWholeNanose
 internal object Limits {
     const val SLICE_NANOS: Long = 4_000_000
     const val MAX_NODES: Int = 2_000
-    const val WALL_NANOS: Long = 10_000_000_000
+
+    /**
+     * Two seconds, not ten: on a device one node read costs about 13 ms, so a long screen would hold the main
+     * thread for ~40% of the walk. A short walk that says it is partial is better than a long one that janks.
+     */
+    const val WALL_NANOS: Long = 2_000_000_000
+
+    /** Never pause less than a 60 Hz frame. */
+    const val MIN_PAUSE_NANOS: Long = 16_000_000
+
+    /** Pause at least as long as the slice before it, so the walk takes at most about half the main thread. */
+    const val PAUSE_PER_SLICE: Int = 2
 }
 
 /**
@@ -72,6 +83,9 @@ internal class Walker<H : Any>(
 
     var slices: Int = 0
         private set
+    /** How long the last slice ran on the main thread, overshoot included. */
+    var lastSliceNanos: Long = 0
+        private set
     var busyNanos: Long = 0
         private set
     var longestSliceNanos: Long = 0
@@ -103,10 +117,17 @@ internal class Walker<H : Any>(
         }
         if (done) resolveHints()
         val spent = clock() - sliceStart
+        lastSliceNanos = spent
         busyNanos += spent
         if (spent > longestSliceNanos) longestSliceNanos = spent
         return done
     }
+
+    /**
+     * How long the caller waits before the next slice: at least one frame, and at least [Limits.PAUSE_PER_SLICE]
+     * times the last slice, so a slow device gets room to draw between slices.
+     */
+    fun pauseNanos(): Long = maxOf(Limits.MIN_PAUSE_NANOS, Limits.PAUSE_PER_SLICE * lastSliceNanos)
 
     /** At most one node read. */
     private fun step() {

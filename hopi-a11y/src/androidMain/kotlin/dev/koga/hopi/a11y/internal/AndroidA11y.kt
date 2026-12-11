@@ -21,9 +21,6 @@ import java.util.concurrent.TimeUnit
 
 private const val TAG = "HopiA11y"
 
-/** One slice per frame at 60 Hz. */
-private const val SLICE_PAUSE_MS = 16L
-
 /** The walk's own limit is on the main thread; this one covers a main thread that never runs it. */
 private const val AWAIT_MS = 15_000L
 
@@ -85,15 +82,16 @@ internal class AndroidA11y(private val summaryLog: Boolean) : A11yController, Ap
             // Never crash the app being debugged over its own screen.
             try {
                 // Taken first: finding the screen and reading its root count in the first slice.
-                val sliceStart = System.nanoTime()
+                // The walk's own clock (monotonicNanos): a slice's start must share its base, or the slice never ends.
+                val sliceStart = monotonicNanos()
                 val walker = walker ?: begin() ?: return done.countDown()
                 if (!walker.slice(sliceStart)) {
-                    main.postDelayed(this, SLICE_PAUSE_MS)
+                    main.postDelayed(this, walker.pauseNanos() / 1_000_000)
                     return
                 }
                 result = Walk(
                     walker.nodes, walker.truncated, walker.unread, walker.slices, walker.busyNanos,
-                    walker.longestSliceNanos, System.nanoTime() - started, density, rtl, screen, screenReader,
+                    walker.longestSliceNanos, monotonicNanos() - started, density, rtl, screen, screenReader,
                 )
             } catch (e: Exception) {
                 Log.w(TAG, "the walk failed", e)
@@ -111,7 +109,7 @@ internal class AndroidA11y(private val summaryLog: Boolean) : A11yController, Ap
             rtl = decor.layoutDirection == View.LAYOUT_DIRECTION_RTL
             screen = activity.javaClass.name
             screenReader = screenReaderOn(activity)
-            started = System.nanoTime()
+            started = monotonicNanos()
             val source = AndroidNodeSource()
             return Walker(source, source.root(decor)).also { walker = it }
         }
