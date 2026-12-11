@@ -32,8 +32,8 @@ final class TreeTests: XCTestCase {
 
     func testAFoldedNodeHidesItsSubtreeOnly() throws {
         let nodes = try JSONDecoder().decode(A11yTree.self, from: line).tree
-        XCTAssertEqual(TreeSession.rows(nodes, collapsed: []).map(\.id), [0, 1, 2, 3])
-        XCTAssertEqual(TreeSession.rows(nodes, collapsed: [1]).map(\.id), [0, 1, 3])
-        XCTAssertEqual(TreeSession.rows(nodes, collapsed: [0]).map(\.id), [0])
+        XCTAssertEqual(AccessibilitySession.rows(nodes, collapsed: []).map(\.id), [0, 1, 2, 3])
+        XCTAssertEqual(AccessibilitySession.rows(nodes, collapsed: [1]).map(\.id), [0, 1, 3])
+        XCTAssertEqual(AccessibilitySession.rows(nodes, collapsed: [0]).map(\.id), [0])
     }
 }

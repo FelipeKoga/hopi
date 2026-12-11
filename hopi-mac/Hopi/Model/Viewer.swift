@@ -21,34 +21,35 @@ final class Viewer {
     }
 
     enum Mode: String, CaseIterable, Identifiable {
-        // Audit is last, after Logs, so that the earlier modes keep their shortcuts.
-        case requests = "Requests", rules = "Rules", performance = "Performance", tree = "Tree", events = "Events", logs = "Logs", audit = "Audit"
+        // Accessibility is last, so that the earlier modes keep their shortcuts.
+        case requests = "Requests", performance = "Performance", events = "Events", logs = "Logs", accessibility = "Accessibility"
         var id: String { rawValue }
 
         var symbol: String {
             switch self {
             case .requests: "list.bullet"
-            case .rules: "slider.horizontal.3"
             case .performance: "gauge.with.dots.needle.33percent"
-            case .tree: "accessibility"
             case .events: "chart.bar.doc.horizontal"
             case .logs: "text.alignleft"
-            case .audit: "checklist"
+            case .accessibility: "accessibility"
             }
         }
+    }
+
+    /// What the requests mode shows: the traffic, or the app's rules, as a choice inside Requests.
+    enum RequestsPane: String, CaseIterable, Identifiable {
+        case traffic = "Requests", rules = "Rules"
+        var id: String { rawValue }
     }
 
     var mode: Mode = .requests {
         didSet { if mode != oldValue { followMode() } }
     }
+    var requestsPane: RequestsPane = .traffic
     /// Open while the performance view shows; its tail holds what this viewer started.
     private(set) var perf: PerfSession?
-    /// Open while the tree view shows; the screen is read when it opens and on Refresh.
-    private(set) var tree: TreeSession?
-    /// Open while the audit view shows; the screen is checked when it opens and on Check Again.
-    private(set) var audit: AuditSession?
-    /// A finding whose node the tree view should select when it opens ("Show in Tree").
-    @ObservationIgnored private var pendingFinding: A11yFinding?
+    /// Open while the accessibility view shows; the screen is checked and read when it opens and on Read Again.
+    private(set) var accessibility: AccessibilitySession?
     /// Open while the events view shows, and the logs view, which lines events up with its lines.
     private(set) var events: EventsSession?
     /// Open while the logs view shows.
@@ -140,10 +141,8 @@ final class Viewer {
         session = nil
         perf?.stop()
         perf = nil
-        tree?.stop()
-        tree = nil
-        audit?.stop()
-        audit = nil
+        accessibility?.stop()
+        accessibility = nil
         events?.stop()
         events = nil
         logs?.stop()
@@ -156,38 +155,16 @@ final class Viewer {
         followMode()
     }
 
-    private func followTree() {
-        guard mode == .tree, let session else {
-            tree?.stop()
-            tree = nil
+    private func followAccessibility() {
+        guard mode == .accessibility, let session else {
+            accessibility?.stop()
+            accessibility = nil
             return
         }
-        guard tree == nil else { return }
-        let tree = TreeSession(target: session.target)
-        self.tree = tree
-        if let finding = pendingFinding {
-            tree.focus(finding)
-            pendingFinding = nil
-        }
-        tree.read()
-    }
-
-    private func followAudit() {
-        guard mode == .audit, let session else {
-            audit?.stop()
-            audit = nil
-            return
-        }
-        guard audit == nil else { return }
-        let audit = AuditSession(target: session.target)
-        self.audit = audit
-        audit.read()
-    }
-
-    /// "Show in Tree": the tree view opens on the node the finding points at.
-    func showInTree(_ finding: A11yFinding) {
-        pendingFinding = finding
-        mode = .tree
+        guard accessibility == nil else { return }
+        let accessibility = AccessibilitySession(target: session.target)
+        self.accessibility = accessibility
+        accessibility.read()
     }
 
     private func followEvents() {
@@ -216,8 +193,7 @@ final class Viewer {
 
     /// Opens the perf tail when the performance view shows, and closes it otherwise.
     private func followMode() {
-        followTree()
-        followAudit()
+        followAccessibility()
         followEvents()
         followLogs()
         guard mode == .performance, let session else {

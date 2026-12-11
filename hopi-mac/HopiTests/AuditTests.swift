@@ -27,9 +27,9 @@ final class AuditTests: XCTestCase {
 
     func testTheFilterKeepsTheSeverityAsked() throws {
         let findings = try audit().findings
-        XCTAssertEqual(AuditSession.visible(findings, .all).count, 3)
-        XCTAssertEqual(AuditSession.visible(findings, .errors).map(\.check), ["missingLabel", "unlabeledInput"])
-        XCTAssertEqual(AuditSession.visible(findings, .warnings).map(\.check), ["touchTarget"])
+        XCTAssertEqual(AccessibilitySession.visible(findings, .all).count, 3)
+        XCTAssertEqual(AccessibilitySession.visible(findings, .errors).map(\.check), ["missingLabel", "unlabeledInput"])
+        XCTAssertEqual(AccessibilitySession.visible(findings, .warnings).map(\.check), ["touchTarget"])
     }
 
     func testAnUnknownSeverityShowsAsAWarning() throws {
@@ -40,6 +40,34 @@ final class AuditTests: XCTestCase {
         let finding = try audit(other).findings[0]
         XCTAssertEqual(finding.level, .warning)
         XCTAssertEqual(finding.checkTitle, "newCheck")
+    }
+
+    func testAFindingPointsAtItsNodeIdWhenTheNodeStillMatches() throws {
+        let tree = try JSONDecoder().decode(A11yTree.self, from: Data("""
+        {"type":"a11yTree","status":"ok","screen":"S","nodes":3,"truncated":false,"ms":1,"tree":[
+        {"id":0,"parent":-1,"depth":0,"class":"android.widget.FrameLayout","bounds":[0,0,1080,2400],"flags":[]},
+        {"id":1,"parent":0,"depth":1,"class":"android.widget.Button","bounds":[0,200,30,230],"text":"OK","resourceId":"dev.koga.hopi.sample:id/ok","flags":["clickable"]},
+        {"id":2,"parent":0,"depth":1,"class":"android.widget.Button","bounds":[0,200,30,230],"flags":["clickable"]}]}
+        """.utf8)).tree
+        func finding(_ json: String) throws -> A11yFinding {
+            try JSONDecoder().decode(A11yFinding.self, from: Data(json.utf8))
+        }
+        // Two nodes share class and bounds: the finding's own index decides, not the first match.
+        let named = try finding("""
+        {"node":2,"check":"touchTarget","severity":"warning","message":"m","class":"android.widget.Button","bounds":[0,200,30,230],"resourceId":"dev.koga.hopi.sample:id/ok","path":"p"}
+        """)
+        XCTAssertEqual(AccessibilitySession.nodes(for: [named], in: tree), [2])
+        // A stale index is checked against class and bounds: it falls back to the first match.
+        let stale = try finding("""
+        {"node":0,"check":"touchTarget","severity":"warning","message":"m","class":"android.widget.Button","bounds":[0,200,30,230],"path":"p"}
+        """)
+        XCTAssertEqual(AccessibilitySession.nodes(for: [stale], in: tree), [1])
+        // No node with that class and bounds: nothing to point at.
+        let gone = try finding("""
+        {"check":"missingLabel","severity":"error","message":"m","class":"android.widget.ImageView","bounds":[9,9,9,9],"path":"p"}
+        """)
+        XCTAssertEqual(AccessibilitySession.nodes(for: [gone], in: tree), [nil])
+        XCTAssertEqual(named.resourceId, "dev.koga.hopi.sample:id/ok")
     }
 
     func testAFindingMatchesTheTreeNodeAtTheSameBoundsAndClass() throws {

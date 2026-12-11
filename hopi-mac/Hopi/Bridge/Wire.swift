@@ -40,10 +40,12 @@ nonisolated struct A11yNode: Decodable, Sendable, Identifiable, Hashable {
     let text: String?
     let description: String?
     let hint: String?
+    /// The view's id in the app's code (`package:id/name` on Android): what to search for in the source.
+    let resourceId: String?
     let flags: [String]
 
     enum CodingKeys: String, CodingKey {
-        case id, parent, depth, bounds, text, description, hint, flags
+        case id, parent, depth, bounds, text, description, hint, flags, resourceId
         case className = "class"
     }
 

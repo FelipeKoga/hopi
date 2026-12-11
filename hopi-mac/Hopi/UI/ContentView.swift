@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// The attached app, chosen in the toolbar, seen six ways: its requests (the selected one in an
-/// inspector on the right), its rules, its performance, its screen's accessibility tree, its analytics events,
-/// its log lines and its accessibility audit. Glass is the system's: toolbar, popover
-/// and inspector. Rows and bodies stay solid.
+/// The attached app, chosen in the toolbar, seen five ways: its requests (the selected one in an
+/// inspector on the right, with its rules one choice away), its performance, its analytics events,
+/// its log lines and its screen's accessibility, the checks and the tree together. Glass is the system's:
+/// toolbar, popover and inspector. Rows and bodies stay solid.
 struct ContentView: View {
     @Bindable var viewer: Viewer
     @Environment(\.scenePhase) private var phase
@@ -23,7 +23,7 @@ struct ContentView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .accessibilityIdentifier("mode-picker")
-                    .help("Requests, rules, performance, accessibility tree, analytics events, logs or accessibility audit (⌘1 to ⌘7)")
+                    .help("Requests, performance, analytics events, logs or accessibility (⌘1 to ⌘5)")
                 }
             }
             .toolbar(removing: .title)
@@ -49,22 +49,35 @@ struct ContentView: View {
             } else {
                 switch viewer.mode {
                 case .requests:
-                    RequestList(viewer: viewer, session: session)
-                        .inspector(isPresented: inspectorShown) {
-                            Group {
-                                inspectorContent(session)
+                    VStack(spacing: 0) {
+                        Picker("Requests or rules", selection: $viewer.requestsPane) {
+                            ForEach(Viewer.RequestsPane.allCases) { pane in
+                                Text(pane.rawValue).tag(pane)
                             }
-                            .inspectorColumnWidth(min: 360, ideal: 440, max: 760)
                         }
-                case .rules:
-                    RulesView(viewer: viewer, session: session)
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(maxWidth: 220)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 6)
+                        .accessibilityIdentifier("requests-pane")
+                        Divider()
+                        switch viewer.requestsPane {
+                        case .traffic:
+                            RequestList(viewer: viewer, session: session)
+                                .inspector(isPresented: inspectorShown) {
+                                    Group {
+                                        inspectorContent(session)
+                                    }
+                                    .inspectorColumnWidth(min: 360, ideal: 440, max: 760)
+                                }
+                        case .rules:
+                            RulesView(viewer: viewer, session: session)
+                        }
+                    }
                 case .performance:
                     if let perf = viewer.perf {
                         PerfView(perf: perf)
-                    }
-                case .tree:
-                    if let tree = viewer.tree {
-                        TreeView(session: tree)
                     }
                 case .events:
                     if let events = viewer.events {
@@ -74,9 +87,9 @@ struct ContentView: View {
                     if let logs = viewer.logs {
                         LogsView(viewer: viewer, logs: logs, session: session)
                     }
-                case .audit:
-                    if let audit = viewer.audit {
-                        AuditView(session: audit) { viewer.showInTree($0) }
+                case .accessibility:
+                    if let accessibility = viewer.accessibility {
+                        AccessibilityView(session: accessibility)
                     }
                 }
             }
