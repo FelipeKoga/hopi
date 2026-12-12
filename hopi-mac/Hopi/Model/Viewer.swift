@@ -74,6 +74,13 @@ final class Viewer {
         }
     }
     @ObservationIgnored private var scanSelecting = false
+    @ObservationIgnored private var runningScan: Task<Void, Never>?
+    @ObservationIgnored private let discover: @Sendable () async -> [Target]
+
+    init(discover: @escaping @Sendable () async -> [Target] = { await Discovery.scan() }) {
+        self.discover = discover
+    }
+
     /// The rows selected in the table: one opens its detail, two compare, more only a message.
     var selectedTransactions: Set<Summary.ID> = []
 
@@ -103,10 +110,20 @@ final class Viewer {
         }
     }
 
+    /// One scan at a time: a call made during one waits for it.
     func scan() async {
-        guard !scanning else { return }
+        if let runningScan { return await runningScan.value }
+        let task = Task {
+            await findTargets()
+            runningScan = nil
+        }
+        runningScan = task
+        await task.value
+    }
+
+    private func findTargets() async {
         scanning = true
-        targets = await Discovery.scan()
+        targets = await discover()
         scanning = false
         scanSelecting = true
         defer { scanSelecting = false }
@@ -151,6 +168,8 @@ final class Viewer {
     func reconnect() {
         Task {
             let before = session
+            // A scan already running may have looked at the app before it was back: wait, then look again.
+            await runningScan?.value
             await scan()
             // The scan may have attached already. With the app not found, the closed session stays, so
             // that Reconnect is still there when the app is back.
@@ -276,8 +295,8 @@ nonisolated struct LaunchTarget: Sendable, Equatable {
             }
             if !kinds.contains(target.kind) { return false }
         }
-        // Android ids are `android:<serial>:<app>`, USB iPhones `usb:<udid>:<app>`, a simulator's
-        // its bridge.json path under `Devices/<udid>/`.
+        // Android ids are `android:<serial>:<app>` (`:avd=<name>` added on an emulator), USB iPhones
+        // `usb:<udid>:<app>`, a simulator's its bridge.json path under `Devices/<udid>/`.
         if let device, !target.id.contains(":\(device):"), !target.id.contains("/\(device)/") { return false }
         return true
     }

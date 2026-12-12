@@ -46,7 +46,8 @@ nonisolated struct Target: Sendable, Hashable, Identifiable {
 
 /// Finds the bridges this Mac can reach: Android devices, booted simulators, JVM processes.
 nonisolated enum Discovery {
-    static func scan() async -> [Target] {
+    /// Off the main actor: it waits for `simctl`, and the caller's actor would freeze the window meanwhile.
+    @concurrent static func scan() async -> [Target] {
         async let android = Adb.targets()
         async let iphones = Iphones.targets()
         let files = await fileTargets()

@@ -22,7 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `hopi-cli`, `hopi-connect` and the `jvm()` targets of the Kotlin Multiplatform modules emit JDK 17 bytecode whatever JDK builds them. The published 0.1.0 jars are unaffected.
 
 ### Fixed
-- The macOS viewer's Reconnect no longer attaches to another app or device when the chosen one is not found: it stays disconnected, and attaches when a later Reconnect, Find Apps or return to the window finds that app again. An app reinstalled on the same simulator counts as the same one; a restarted JVM app is a new process, to choose again in the toolbar.
+- The macOS viewer's Reconnect no longer attaches to another app or device when the chosen one is not found: it stays disconnected, and attaches when a later Reconnect, Find Apps or return to the window finds that app again. An app reinstalled on the same simulator counts as the same one; a restarted JVM app is a new process, to choose again in the toolbar. Another Android emulator that took the port of the chosen one is told apart by its AVD, which the app list now shows.
+- The macOS viewer's window no longer freezes while it looks for apps, and Reconnect pressed during that search looks again instead of using an old address.
 
 ### Security
 - The app now refuses an edit rule that sends a request to another host or port unless the rule carries `allowOtherOrigin`, and it drops every redacted query parameter on the way to another origin, as it already dropped credential headers. The CLI sends the field with `--allow-other-origin`; the macOS rule form has a "Send to another origin" switch.
