@@ -89,6 +89,15 @@ class A11yCliTest {
     }
 
     @Test
+    fun anIosWalkCarriesTheVoiceOverNoteAndNoTalkBackNote() {
+        val reply = """{"type":"a11y","status":"ok","screen":"S","nodes":2,"truncated":false,"scope":"all-windows","screenReader":false,"findings":[{"check":"focusOrder","severity":"warning","message":"m","class":"UIButton","bounds":[0,0,1,1],"path":"p"}]}"""
+        register(A11yReply.Line(reply))
+        val lines = cli("a11y").lines
+        assertTrue(lines.any { "VoiceOver is off" in it }, lines.toString())
+        assertTrue(lines.none { "TalkBack" in it }, lines.toString())
+    }
+
+    @Test
     fun unreadNodesAreShownWhenNoLimitWasReached() {
         val note = "unread: at least 2 more not read because the screen changed, so this is not the whole screen"
         val audit = """{"type":"a11y","status":"ok","screen":"S","nodes":2,"truncated":false,"unread":2,"findings":[]}"""

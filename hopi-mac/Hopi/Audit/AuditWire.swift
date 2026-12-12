@@ -86,6 +86,10 @@ nonisolated struct A11yAudit: Decodable, Sendable {
         if scope == "activity-window" {
             warnings.append("Only the focused window was checked: dialogs and popups above it are not.")
         }
+        // iOS: SwiftUI may publish only some of its nodes while no assistive technology runs (the CLI says the same).
+        if scope == "all-windows" && screenReader == false {
+            warnings.append("VoiceOver is off: SwiftUI may publish only some nodes, so this may not be the whole screen.")
+        }
         return warnings
     }
 

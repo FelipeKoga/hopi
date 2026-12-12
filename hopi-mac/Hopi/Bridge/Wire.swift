@@ -40,7 +40,8 @@ nonisolated struct A11yNode: Decodable, Sendable, Identifiable, Hashable {
     let text: String?
     let description: String?
     let hint: String?
-    /// The view's id in the app's code (`package:id/name` on Android): what to search for in the source.
+    /// The view's id in the app's code (`package:id/name` on Android, `accessibilityIdentifier` on iOS): what
+    /// to search for in the source.
     let resourceId: String?
     let flags: [String]
 
@@ -50,6 +51,12 @@ nonisolated struct A11yNode: Decodable, Sendable, Identifiable, Hashable {
     }
 
     var simpleName: String { className.split(separator: ".").last.map(String.init) ?? className }
+
+    /// [resourceId] without Android's `package:id/`. An iOS identifier stays whole, slashes included.
+    var shortId: String? {
+        guard let resourceId, let prefix = resourceId.range(of: ":id/") else { return resourceId }
+        return String(resourceId[prefix.upperBound...])
+    }
 
     /// Its text, content description and hint, each when it has one.
     var label: String? {

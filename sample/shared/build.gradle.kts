@@ -149,8 +149,8 @@ kotlin {
  * functions `_hopi_us_rule…` included), no `HopiUS` capture or rule-protocol Objective-C class, no
  * `_hopi_hits_` symbol (core's hit counter), no `_hopi_perf_` symbol and no `HopiPerfCadence` class
  * (perf's C library), no Kotlin symbol of any kind (`_kfun:`, `_kclass:`, …) in `dev.koga.hopi.core`,
- * `.network`, `.urlsession`, `.android`, `.ui`, `.perf.internal`, `.start`, `.analytics.internal` or
- * `.logs.internal`; in its bytes,
+ * `.network`, `.urlsession`, `.android`, `.ui`, `.perf.internal`, `.start`, `.analytics.internal`,
+ * `.logs.internal` or `.a11y.internal`; in its bytes,
  * neither the capture and rule queues' labels nor the private selector names (C strings) nor the
  * hang watchdog's and the sampler's thread names (Kotlin strings, UTF-16); in its header, no
  * declaration of `HopiStartConfig` or the sample's capture probe. The generated `Hopi` entry
@@ -208,6 +208,7 @@ abstract class VerifyIosCaptureSelection : DefaultTask() {
             // Its own family: `dev.koga.hopi.analytics` alone is hopi-api's HopiAnalytics, in every build.
             "analytics Kotlin symbols" to symbols.count { ANALYTICS_KOTLIN.containsMatchIn(it) },
             "logs Kotlin symbols" to symbols.count { LOGS_KOTLIN.containsMatchIn(it) },
+            "a11y Kotlin symbols" to symbols.count { A11Y_KOTLIN.containsMatchIn(it) },
             "HopiStartConfig declarations" to declared.count { it == "SharedHopiStartConfig" },
             "capture probe declarations" to declared.count { it == "SharedSampleCaptureProbe" },
         )
@@ -275,6 +276,7 @@ abstract class VerifyIosCaptureSelection : DefaultTask() {
         val RUNTIME_KOTLIN = Regex("""_k[a-z]+:dev\.koga\.hopi\.(core|network|urlsession|android|ui|perf\.internal|start)[.#]""")
         val ANALYTICS_KOTLIN = Regex("""_k[a-z]+:dev\.koga\.hopi\.analytics\.internal[.#]""")
         val LOGS_KOTLIN = Regex("""_k[a-z]+:dev\.koga\.hopi\.logs\.internal[.#]""")
+        val A11Y_KOTLIN = Regex("""_k[a-z]+:dev\.koga\.hopi\.a11y\.internal[.#]""")
         const val HOPI_CLASS = "_OBJC_CLASS_\$_SharedHopi"
         val NAME = Regex("""^[A-Za-z_][A-Za-z0-9_]*""")
         val C_STRINGS = listOf("dev.koga.hopi.urlsession-capture", "dev.koga.hopi.urlsession-rules", "_didReceiveData:", "_didFinishWithError:")

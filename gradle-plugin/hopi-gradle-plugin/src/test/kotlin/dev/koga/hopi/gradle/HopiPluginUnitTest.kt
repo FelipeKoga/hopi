@@ -211,6 +211,7 @@ class HopiPluginUnitTest {
             task.network.set(true)
             task.perf.set(true)
             task.perfRemoteControl.set(false)
+            task.a11y.set(true)
             task.analytics.set(true)
             task.logs.set(true)
         }.get()
@@ -224,7 +225,7 @@ class HopiPluginUnitTest {
         assertTrue("    public fun start() {\n        dev.koga.hopi.start.Hopi.start {\n" in source, source)
         for (line in listOf(
             "maxEntries = 42", "maxTotalBytes = 4096L", "maxBodyBytes = 1024L", "summaryLog = false", "agentBridge = true", "persistRules = false",
-            "rules = false", "perf = true", "perfRemoteControl = false", "analytics = true", "logs = true", "unsafeDisableRedaction()",
+            "rules = false", "perf = true", "perfRemoteControl = false", "a11y = true", "analytics = true", "logs = true", "unsafeDisableRedaction()",
             """redactHeaders("X-Api-Key", "Quote\"d\\\${'$'}x")""", """redactQueryParameters("token")""",
         )) {
             assertTrue("            $line\n" in source, "$line in $source")

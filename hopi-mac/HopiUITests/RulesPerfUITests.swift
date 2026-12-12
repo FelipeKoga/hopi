@@ -157,6 +157,7 @@ final class RulesPerfUITests: XCTestCase {
     }
 
     /// Opens the rules and removes every one, so a test starts from none.
+    @MainActor
     private func removeEveryRule() throws {
         openRules()
         let removeAll = app.buttons["Remove All"]

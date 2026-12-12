@@ -7,6 +7,9 @@
 
 // Library unique name: <io.github.felipekoga.hopi:hopi-start>
 final class dev.koga.hopi.start/HopiStartConfig { // dev.koga.hopi.start/HopiStartConfig|null[0]
+    final var a11y // dev.koga.hopi.start/HopiStartConfig.a11y|{}a11y[0]
+        final fun <get-a11y>(): kotlin/Boolean // dev.koga.hopi.start/HopiStartConfig.a11y.<get-a11y>|<get-a11y>(){}[0]
+        final fun <set-a11y>(kotlin/Boolean) // dev.koga.hopi.start/HopiStartConfig.a11y.<set-a11y>|<set-a11y>(kotlin.Boolean){}[0]
     final var agentBridge // dev.koga.hopi.start/HopiStartConfig.agentBridge|{}agentBridge[0]
         final fun <get-agentBridge>(): kotlin/Boolean // dev.koga.hopi.start/HopiStartConfig.agentBridge.<get-agentBridge>|<get-agentBridge>(){}[0]
         final fun <set-agentBridge>(kotlin/Boolean) // dev.koga.hopi.start/HopiStartConfig.agentBridge.<set-agentBridge>|<set-agentBridge>(kotlin.Boolean){}[0]
