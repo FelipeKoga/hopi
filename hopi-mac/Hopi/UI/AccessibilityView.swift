@@ -293,9 +293,8 @@ private struct TreeRow: View {
             if let label = node.label {
                 Text(label).lineLimit(1).truncationMode(.tail)
             }
-            if let id = node.resourceId {
-                // The last part of `package:id/name`: the name is what the code calls the view.
-                Text(String(id.split(separator: "/").last ?? Substring(id)))
+            if let id = node.shortId {
+                Text(id)
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

@@ -70,6 +70,18 @@ final class AuditTests: XCTestCase {
         XCTAssertEqual(named.resourceId, "dev.koga.hopi.sample:id/ok")
     }
 
+    func testTheShortIdDropsOnlyAndroidsPackage() throws {
+        func shortId(_ id: String?) throws -> String? {
+            let field = id.map { #","resourceId":"\#($0)""# } ?? ""
+            return try JSONDecoder().decode(A11yNode.self, from: Data("""
+            {"id":1,"parent":0,"depth":1,"class":"C","bounds":[0,0,1,1]\(field),"flags":[]}
+            """.utf8)).shortId
+        }
+        XCTAssertEqual(try shortId("dev.koga.hopi.sample:id/ok"), "ok")
+        XCTAssertEqual(try shortId("settings/profile/save"), "settings/profile/save")
+        XCTAssertNil(try shortId(nil))
+    }
+
     func testAFindingMatchesTheTreeNodeAtTheSameBoundsAndClass() throws {
         let node = try JSONDecoder().decode(A11yNode.self, from: Data("""
         {"id":4,"parent":0,"depth":1,"class":"android.widget.Button","bounds":[0,200,30,230],"text":"OK","flags":["clickable"]}

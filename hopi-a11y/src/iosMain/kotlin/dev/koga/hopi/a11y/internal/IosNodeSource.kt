@@ -5,6 +5,7 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
 import platform.CoreGraphics.CGRect
 import platform.darwin.NSObject
+import platform.Foundation.NSSelectorFromString
 import platform.Foundation.NSStringFromClass
 import platform.UIKit.UIAccessibilityTraitButton
 import platform.UIKit.accessibilityElements
@@ -43,6 +44,8 @@ internal class IosNodeSource(
      */
     private val runtime: Boolean = true,
 ) : NodeSource<NSObject> {
+    private val identifierSelector = NSSelectorFromString("accessibilityIdentifier")
+
     /** Children read once per node, so the walk's per-child reads do not copy the list again. */
     private val children = HashMap<NSObject, List<NSObject>>()
 
@@ -77,6 +80,8 @@ internal class IosNodeSource(
             visible = view?.let { !it.hidden && it.alpha > 0.0 && (it is UIWindow || it.window != null) } ?: true,
             important = !handle.accessibilityElementsHidden(),
             scrollable = handle is UIScrollView,
+            // What the app's code names the view (a Compose testTag arrives here too), as Android's resource id.
+            resourceId = identifier(handle),
         )
     }
 
@@ -101,6 +106,15 @@ internal class IosNodeSource(
         // With the runtime loaded, an empty list hides the children, as it does from VoiceOver.
         if (elements != null && (elements.isNotEmpty() || runtime)) return@getOrPut elements
         (handle as? UIView)?.subviews.orEmpty().filterIsInstance<NSObject>()
+    }
+
+    /**
+     * `accessibilityIdentifier`, asked by selector: UIKit's views and SwiftUI's nodes answer it, but a Kotlin
+     * cast to `UIAccessibilityIdentification`, the protocol that declares it, fails on them.
+     */
+    private fun identifier(handle: NSObject): String? {
+        if (!handle.respondsToSelector(identifierSelector)) return null
+        return (handle.performSelector(identifierSelector) as? String)?.takeIf { it.isNotEmpty() }
     }
 
     private fun pixels(rect: CValue<CGRect>): Bounds = rect.useContents {

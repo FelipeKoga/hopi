@@ -51,6 +51,8 @@ limits as Android:
 - `clickable` is a button or link trait, or an enabled `UIControl`; `editable` is a `UITextField`
   or `UITextView`; a field's placeholder is its hint. There are no traversal hints on iOS.
 - Positions are device pixels (points times the screen scale); the touch-target bar is 44 pt.
+- A node's id (`resourceId` on the wire) is its `accessibilityIdentifier`, where a Compose `testTag`
+  arrives too.
 - **Without the accessibility runtime.** With no assistive technology on, some iOS versions do not
   load UIKit's accessibility runtime in the app (iOS 18.2 on the simulator; iOS 27.0 does). Then
   every `accessibilityFrame` is zero, no view is an accessibility element, and a SwiftUI hosting
@@ -125,8 +127,9 @@ limit, or a child went away): an unread sibling or hint could change the reading
 truncated screen this can hide real warnings, such as between the rows of a long list.
 
 Each finding carries: `check`, `severity`, `message`, `class`, `bounds` (screen px), `text`,
-`description` and `hint` when set (cut to 100 characters; a password's text is never written), and
-`path` (class names and child positions from the root).
+`description` and `hint` when set (cut to 100 characters; a password's text is never written),
+`resourceId` when the view has an id, `node` (its node in `a11y.tree`) and `path` (class names and
+child positions from the root).
 
 ### What the checks cannot see
 

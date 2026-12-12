@@ -2022,11 +2022,12 @@ Accessibility commands (docs/design/accessibility-audit.md), accepted only after
 rule commands (they run a walk on the app's main thread):
 
 ```json
-{"cmd":"a11y.audit"}   // → {"type":"a11y","status":"ok","screen","nodes","truncated"[,"truncatedBy"][,"unread"],"ms","mainMs","slices","maxSliceMs","density","rtl","screenReader","scope","findings":[{"check","severity","message","class","bounds":[l,t,r,b][,"text"][,"description"][,"hint"],"path"}]}
-{"cmd":"a11y.tree"}    // → {"type":"a11yTree",...the same header...,"tree":[{"id","parent","depth","class","bounds"[,"text"][,"description"][,"hint"],"flags":[…]}]}, nodes in pre-order, parent -1 for the root
+{"cmd":"a11y.audit"}   // → {"type":"a11y","status":"ok","screen","nodes","truncated"[,"truncatedBy"][,"unread"],"ms","mainMs","slices","maxSliceMs","density","rtl","screenReader","scope","findings":[{"check","severity","message","class","bounds":[l,t,r,b][,"text"][,"description"][,"hint"][,"resourceId"],"path","node"}]}
+{"cmd":"a11y.tree"}    // → {"type":"a11yTree",...the same header...,"tree":[{"id","parent","depth","class","bounds"[,"text"][,"description"][,"hint"][,"resourceId"],"flags":[…]}]}, nodes in pre-order, parent -1 for the root
 ```
 
-`scope` is `activity-window` (Android: the focused window only) or `all-windows` (iOS); absent on
+`resourceId` is the view's id in the app's code (Android `viewIdResourceName`, iOS
+`accessibilityIdentifier`); `node` is the finding's node in `a11y.tree`. `scope` is `activity-window` (Android: the focused window only) or `all-windows` (iOS); absent on
 an older app. Errors: `UNSUPPORTED` (no `hopi-a11y`, or below API 34), `NOT_FOUND` (no screen in front), `LIMIT`
 (the main thread never finished the walk). `hello` carries `"a11y":true|false` (absent on an older
 app, read as false).

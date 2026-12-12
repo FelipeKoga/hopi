@@ -3,6 +3,7 @@ package dev.koga.hopi.a11y.internal
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
 import platform.CoreGraphics.CGRectMake
+import platform.Foundation.setValue
 import platform.UIKit.UIButton
 import platform.UIKit.UIButtonTypeCustom
 import platform.UIKit.UITextField
@@ -138,6 +139,15 @@ class IosNodeSourceTest {
         while (!walker.slice()) Unit
         val walk = Walk(walker.nodes, null, 0, 1, 0, 0, 0, 1f, false, "S", scope = "all-windows")
         assertFalse("hunter2" in Report.tree(walk))
+    }
+
+    @Test
+    fun theAccessibilityIdentifierIsTheNodesId() {
+        val button = unlabeledButton()
+        window().addSubview(button)
+        assertEquals(null, source.data(button).resourceId)
+        button.setValue("send-button", forKey = "accessibilityIdentifier")
+        assertEquals("send-button", source.data(button).resourceId)
     }
 
     @Test

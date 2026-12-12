@@ -963,7 +963,9 @@ hopi a11y tree --app <id>       # the platform accessibility tree
 | `touchTarget` | clickable and under 48 x 48 dp, 44 x 44 pt on iOS (a warning; a `TouchDelegate` counts) |
 | `focusOrder` | a screen reader reaches controls in an order that runs against the screen (a warning) |
 
-The macOS viewer's Accessibility view (⌘5) shows the findings next to the tree.
+The macOS viewer's Accessibility view (⌘5) shows the findings next to the tree. A view's id is shown
+when the app set one (the resource id on Android; `accessibilityIdentifier`, or a Compose `testTag`,
+on iOS), to find it in the code.
 
 Keep in mind:
 - A large screen is cut at 2 s or 2,000 nodes and says `truncated`; on a phone expect that from

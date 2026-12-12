@@ -58,6 +58,7 @@ private final class UIKitFaultsController: UIViewController {
         // Fault: an image button with no label.
         let unlabeled = UIButton(type: .custom)
         unlabeled.setImage(plainImage(), for: .normal)
+        unlabeled.accessibilityIdentifier = "send-button"
         add(unlabeled, to: stack, width: 56, height: 56)
         // Not a fault: the same with a label.
         let labeled = UIButton(type: .custom)
@@ -132,6 +133,7 @@ private struct SwiftUIFaults: View {
         VStack(alignment: .leading, spacing: 12) {
             // Fault: an image button with no label.
             Button(action: {}) { Image(uiImage: plainImage()) }.frame(width: 56, height: 56)
+                .accessibilityIdentifier("send-button")
             // Labeled, so no missing label; still a 24 pt target: SwiftUI taps the label, not the frame.
             Button(action: {}) { Image(uiImage: plainImage()) }.frame(width: 56, height: 56)
                 .accessibilityLabel("Delete")
