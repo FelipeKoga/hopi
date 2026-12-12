@@ -6,7 +6,6 @@ import SwiftUI
 /// toolbar, popover and inspector. Rows and bodies stay solid.
 struct ContentView: View {
     @Bindable var viewer: Viewer
-    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         content
@@ -41,9 +40,10 @@ struct ContentView: View {
             }
             .toolbar(removing: .title)
             .task { await viewer.scan() }
-            .onChange(of: phase) { _, now in
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 // Apps come and go while the viewer is in the background: look again on return.
-                if now == .active, viewer.session == nil { Task { await viewer.scan() } }
+                // (On macOS the scene phase stays active behind another app.)
+                if viewer.disconnected { Task { await viewer.scan() } }
             }
     }
 

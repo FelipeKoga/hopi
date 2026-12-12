@@ -74,6 +74,13 @@ final class Viewer {
         }
     }
     @ObservationIgnored private var scanSelecting = false
+    @ObservationIgnored private var runningScan: Task<Void, Never>?
+    @ObservationIgnored private let discover: @Sendable () async -> [Target]
+
+    init(discover: @escaping @Sendable () async -> [Target] = { await Discovery.scan() }) {
+        self.discover = discover
+    }
+
     /// The rows selected in the table: one opens its detail, two compare, more only a message.
     var selectedTransactions: Set<Summary.ID> = []
 
@@ -103,10 +110,20 @@ final class Viewer {
         }
     }
 
+    /// One scan at a time: a call made during one waits for it.
     func scan() async {
-        guard !scanning else { return }
+        if let runningScan { return await runningScan.value }
+        let task = Task {
+            await findTargets()
+            runningScan = nil
+        }
+        runningScan = task
+        await task.value
+    }
+
+    private func findTargets() async {
         scanning = true
-        targets = await Discovery.scan()
+        targets = await discover()
         scanning = false
         scanSelecting = true
         defer { scanSelecting = false }
@@ -119,21 +136,52 @@ final class Viewer {
         }
         if selectedTarget == nil {
             selectedTarget = targets.first?.id
-        } else if !targets.contains(where: { $0.id == selectedTarget }), session?.status != .live {
+        } else if let session, session.status != .live, let match = Self.match(for: session.target, in: targets) {
             // A probe that missed a live session (2 s timeout) does not tear it down.
-            selectedTarget = targets.first?.id
+            if match.id != selectedTarget {
+                selectedTarget = match.id
+            } else if case .closed = session.status {
+                attach()
+            }
         }
+        // Not found: the selection stays. Another app attached instead would read as the one chosen.
+    }
+
+    /// [target] in a new scan: the same id, or the same app in the new container it has after a reinstall on
+    /// the same simulator. A restarted JVM app has a new id (its pid) that nothing ties to the old one, so it
+    /// is chosen by hand; a guess could attach to another process.
+    nonisolated static func match(for target: Target, in targets: [Target]) -> Target? {
+        if let same = targets.first(where: { $0.id == target.id }) { return same }
+        guard target.kind == .simulator, let udid = simulator(target) else { return nil }
+        return targets.first { $0.kind == .simulator && $0.app == target.app && simulator($0) == udid }
+    }
+
+    /// The simulator's UDID in a target's path, `…/Devices/<udid>/…`.
+    private nonisolated static func simulator(_ target: Target) -> Substring? {
+        let parts = target.id.split(separator: "/")
+        guard let devices = parts.firstIndex(of: "Devices"), devices + 1 < parts.count else { return nil }
+        return parts[devices + 1]
     }
 
     /// Scans again first: after an app restart its port, token or proof changed, and the last
     /// scan's endpoint would only fail.
     func reconnect() {
         Task {
-            let before = selectedTarget
+            let before = session
+            // A scan already running may have looked at the app before it was back: wait, then look again.
+            await runningScan?.value
             await scan()
-            // A scan that changed the selection attached already.
-            if selectedTarget == before { attach() }
+            // The scan may have attached already. With the app not found, the closed session stays, so
+            // that Reconnect is still there when the app is back.
+            if session === before, targets.contains(where: { $0.id == selectedTarget }) { attach() }
         }
+    }
+
+    /// Nothing attached, or what was attached is gone.
+    var disconnected: Bool {
+        guard let session else { return true }
+        if case .closed = session.status { return true }
+        return false
     }
 
     private func attach() {
@@ -247,8 +295,8 @@ nonisolated struct LaunchTarget: Sendable, Equatable {
             }
             if !kinds.contains(target.kind) { return false }
         }
-        // Android ids are `android:<serial>:<app>`, USB iPhones `usb:<udid>:<app>`, a simulator's
-        // its bridge.json path under `Devices/<udid>/`.
+        // Android ids are `android:<serial>:<app>` (`:avd=<name>` added on an emulator), USB iPhones
+        // `usb:<udid>:<app>`, a simulator's its bridge.json path under `Devices/<udid>/`.
         if let device, !target.id.contains(":\(device):"), !target.id.contains("/\(device)/") { return false }
         return true
     }

@@ -28,6 +28,7 @@ nonisolated enum Adb {
         var found: [Target] = []
         for (serial, model) in devices(adb) {
             let forwards = existingForwards(adb, serial: serial)
+            let avd = avdName(adb, serial: serial)
             for app in bridges(adb, serial: serial) {
                 let remote = "localabstract:hopi.\(app)"
                 // Only a forward this viewer made is reused: one the CLI made goes when the command ends.
@@ -38,11 +39,24 @@ nonisolated enum Adb {
                 Forwards.remember(serial: serial, remote: remote, port: port)
                 let endpoint = BridgeEndpoint(port: port, token: secrets.key, proof: secrets.proof)
                 guard let hello = await Discovery.probe(endpoint), hello.app == app else { continue }
-                found.append(Target(kind: .android, app: hello.app, device: model ?? serial,
-                                    id: "android:\(serial):\(app)", endpoint: endpoint))
+                found.append(Target(kind: .android, app: hello.app, device: avd.map { $0.replacingOccurrences(of: "_", with: " ") } ?? model ?? serial,
+                                    id: targetId(serial: serial, app: app, avd: avd), endpoint: endpoint))
             }
         }
         return found
+    }
+
+    /// A target's id: the device and the app. An emulator's serial is only the port it took
+    /// (`emulator-5554`), which the next one booted takes too, so its AVD's name is part of the id.
+    static func targetId(serial: String, app: String, avd: String?) -> String {
+        "android:\(serial):\(app)" + (avd.map { ":avd=\($0)" } ?? "")
+    }
+
+    /// The name of the AVD an emulator runs, nil on a phone. The property moved from `ro.kernel` to `ro.boot`.
+    private static func avdName(_ adb: String, serial: String) -> String? {
+        guard serial.hasPrefix("emulator-") else { return nil }
+        let properties = "getprop ro.boot.qemu.avd_name; getprop ro.kernel.qemu.avd_name"
+        return Shell.text(adb, ["-s", serial, "exec-out", properties])?.split(whereSeparator: \.isNewline).first.map(String.init)
     }
 
     /// `adb devices -l`: (serial, model) of each device ready for commands.
@@ -121,6 +135,10 @@ nonisolated enum Shell {
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch { return nil }
+        // A tool that hangs (adb on a stuck emulator) must not hold the scan, and Reconnect, forever.
+        let deadline = DispatchWorkItem { process.terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 30, execute: deadline)
+        defer { deadline.cancel() }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         return process.terminationStatus == 0 ? data : nil
