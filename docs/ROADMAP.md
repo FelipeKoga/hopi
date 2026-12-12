@@ -98,6 +98,13 @@ viewer's Logs view. Design, measurements and what is left out of V1 (`os_log` on
 library adapters, other processes, persistence) in `docs/design/logs-viewer.md`. Open: physical
 devices, the cost on iOS and the JVM, the viewer against an iOS app.
 
+### Storage inspector
+Proposed, not built; the design waits for the owner's approval: `docs/design/storage.md`. A read-only
+look, on request, at the app's preferences (`SharedPreferences`, `NSUserDefaults`, DataStore
+Preferences), then at its SQLite databases, through `hopi storage`, the log line and the macOS viewer.
+Credentials are redacted by name and by shape; a database is read from a copy, never from the app's
+own files.
+
 ### State tracker (UiState, actions, events)
 Explore. A Redux-DevTools-style timeline for MVI/MVVM screens: every action (user intent) a
 ViewModel receives, every UiState it emits, and every one-off event (navigation, toast, effect).
