@@ -326,6 +326,25 @@ URLSession, and their tests) exists in git commit `a5d160b`; `docs/design/rules.
 - Debug only: absent from release builds, checked automatically like the rest of Hopi, with zero
   cost on every request while no replay runs.
 
+### Push notifications (backlog)
+Explored on 2026-12-11, parked. A live list of the push messages the app receives, and test
+pushes sent from the host.
+- **Receive.** An explicit `HopiPush.received(...)` in `hopi-api`, called from the app's
+  `onMessageReceived` (FCM) or notification delegate (iOS), with plain types (data, title, body,
+  id), no Firebase dependency. Automatic capture (the Gradle plugin rewriting
+  `FirebaseMessagingService` subclasses, or wrapping the iOS delegate at start) later, if at all.
+- **Device token.** A credential: never on the log line, cut to its last characters on the CLI and
+  the viewer, whole only through an explicit command.
+- **Test pushes, simulator.** `xcrun simctl push` from the host: no credential, no app code.
+- **Test pushes, real (FCM HTTP v1).** The host calls FCM with Application Default Credentials
+  (no key stored by Hopi), to device tokens only (never topics or conditions, which can reach
+  every user), the token read from the attached debug app. Open: this is the first time a Hopi
+  host tool calls an external service; a service account limited to Cloud Messaging; a Firebase
+  test project for the sample, outside the repository and outside CI. No Android delivery without
+  FCM: an in-process simulation would make Hopi originate data (see Replay).
+- **Out of v1.** Notifications already shown (`getActiveNotifications`,
+  `getDeliveredNotifications`), direct APNs with a `.p8` key.
+
 ### Later candidates (from DebugSwift's feature set)
 - WebSocket and SSE inspection for Ktor.
 - App info: build, device, environment, feature flags.
