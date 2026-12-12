@@ -6,7 +6,8 @@ struct AppPicker: View {
     @State private var open = false
 
     private var current: Target? {
-        viewer.targets.first { $0.id == viewer.selectedTarget }
+        // The last scan may have missed the attached app: its session still names it.
+        viewer.targets.first { $0.id == viewer.selectedTarget } ?? viewer.session?.target
     }
 
     var body: some View {

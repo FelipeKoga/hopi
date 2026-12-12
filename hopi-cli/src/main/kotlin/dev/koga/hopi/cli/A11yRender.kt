@@ -16,7 +16,10 @@ internal object A11yRender {
         lines += "${screen(reply)}: ${count(findings.size, "finding")} in ${walk(reply)}"
         lines += partial(reply)
         lines += voiceOverNote(reply)
-        if (reply.bool("screenReader") == false && findings.any { it.str("check") == "focusOrder" }) {
+        // Android only: the iOS walk has its own note (voiceOverNote).
+        if (reply.str("scope") != "all-windows" && reply.bool("screenReader") == false &&
+            findings.any { it.str("check") == "focusOrder" }
+        ) {
             lines += "note: no screen reader is on, and Compose sets its reading order only while one is:" +
                 " check Compose focus order warnings with TalkBack on"
         }

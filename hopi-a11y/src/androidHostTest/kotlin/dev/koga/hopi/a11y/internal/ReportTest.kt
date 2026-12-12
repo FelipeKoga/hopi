@@ -29,6 +29,16 @@ class ReportTest {
     }
 
     @Test
+    fun theReplyCarriesTheScopeTheHostsKeyOn() {
+        // The CLI and the viewer pick the VoiceOver or the TalkBack note, and the focused-window warning, by this value.
+        val android = Walk(walk(screen), null, 0, 1, 0, 0, 0, 1f, false, "com.example.Main")
+        assertContains(Report.audit(android, emptyList()), "\"scope\":\"activity-window\"")
+        val ios = Walk(walk(screen), null, 0, 1, 0, 0, 0, 1f, false, "Main", scope = "all-windows")
+        assertContains(Report.audit(ios, emptyList()), "\"scope\":\"all-windows\"")
+        assertContains(Report.tree(ios), "\"scope\":\"all-windows\"")
+    }
+
+    @Test
     fun theReplySaysWhetherAScreenReaderWasOn() {
         for (on in listOf(true, false)) {
             val walk = Walk(walk(screen), null, 0, 1, 0, 0, 0, 1f, false, "com.example.Main", screenReader = on)

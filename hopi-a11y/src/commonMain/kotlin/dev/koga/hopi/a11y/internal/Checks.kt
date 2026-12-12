@@ -158,7 +158,9 @@ internal object Checks {
             if (previous >= 0) {
                 val before = nodes[previous].data.bounds
                 val after = data.bounds
-                val sameRow = abs(after.top - before.top) <= tolerance
+                // A title beside a taller button shares its row: their tops differ, their centres do not.
+                val sameRow = abs(after.top - before.top) <= tolerance ||
+                    abs(after.top + after.bottom - before.top - before.bottom) <= 2 * tolerance
                 val backwards = when {
                     !sameRow -> after.top < before.top
                     rtl -> after.right > before.right

@@ -7,6 +7,7 @@ public final class dev/koga/hopi/start/Hopi {
 
 public final class dev/koga/hopi/start/HopiStartConfig {
 	public static final field DEFAULT_MAX_BODY_BYTES J
+	public final fun getA11y ()Z
 	public final fun getAgentBridge ()Z
 	public final fun getAnalytics ()Z
 	public final fun getEnabled ()Z
@@ -22,6 +23,7 @@ public final class dev/koga/hopi/start/HopiStartConfig {
 	public final fun getSummaryLog ()Z
 	public final fun redactHeaders ([Ljava/lang/String;)V
 	public final fun redactQueryParameters ([Ljava/lang/String;)V
+	public final fun setA11y (Z)V
 	public final fun setAgentBridge (Z)V
 	public final fun setAnalytics (Z)V
 	public final fun setEnabled (Z)V

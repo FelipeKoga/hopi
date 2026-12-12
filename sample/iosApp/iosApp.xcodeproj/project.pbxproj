@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		307C2654CD5972A25FB7FD87 /* iOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 668CECA83ACC03A83C85A623 /* iOSApp.swift */; };
+		4ACB616623556AB0CCC60CC3 /* A11yFaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39121EDE634BC34333F58810 /* A11yFaults.swift */; };
 		4C62AE8806BD0C7C1B63B496 /* CaptureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8863FA84593C6466370A86E7 /* CaptureTests.swift */; };
 		DA17A872DCD6B73323C9B670 /* ThirdPartySDK.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7832BB2FF3151C474ED667F2 /* ThirdPartySDK.swift */; };
 		F930AD6DAD1F183A7C4563E9 /* CaptureVerification.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A19452C83CDE036158DE75C /* CaptureVerification.swift */; };
@@ -26,6 +27,7 @@
 /* Begin PBXFileReference section */
 		1A19452C83CDE036158DE75C /* CaptureVerification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureVerification.swift; sourceTree = "<group>"; };
 		270505B26072194DE3909A34 /* iosAppCaptureTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = iosAppCaptureTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		39121EDE634BC34333F58810 /* A11yFaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = A11yFaults.swift; sourceTree = "<group>"; };
 		668CECA83ACC03A83C85A623 /* iOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSApp.swift; sourceTree = "<group>"; };
 		7832BB2FF3151C474ED667F2 /* ThirdPartySDK.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThirdPartySDK.swift; sourceTree = "<group>"; };
 		86038AE1032E284E79B32AD6 /* iosApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = iosApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -36,6 +38,7 @@
 		1DB4B685CAEE8BEFEBBAEF94 /* iosApp */ = {
 			isa = PBXGroup;
 			children = (
+				39121EDE634BC34333F58810 /* A11yFaults.swift */,
 				1A19452C83CDE036158DE75C /* CaptureVerification.swift */,
 				668CECA83ACC03A83C85A623 /* iOSApp.swift */,
 				7832BB2FF3151C474ED667F2 /* ThirdPartySDK.swift */,
@@ -172,6 +175,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4ACB616623556AB0CCC60CC3 /* A11yFaults.swift in Sources */,
 				F930AD6DAD1F183A7C4563E9 /* CaptureVerification.swift in Sources */,
 				DA17A872DCD6B73323C9B670 /* ThirdPartySDK.swift in Sources */,
 				307C2654CD5972A25FB7FD87 /* iOSApp.swift in Sources */,

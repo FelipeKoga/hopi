@@ -73,7 +73,7 @@ each of its stages changed.)
 | `hopi-core`      | hopi-api, kotlinx-coroutines         | Models, store, redaction, cURL, JSON writer, event stream, log sink, agent bridge server; the rule engine and the rules runtime behind `HopiRules` (`ApiRules`), which the start sequence registers first; the start sequence (`HopiStart`) and, on Android, the provider that runs it; on iOS the rules' hit counter library (`hopi_hits`), which `hopi-network`'s URLSession library claims through |
 | `hopi-network`   | core; ktor-client-core and hopi-ktor `compileOnly` (Android and the JVM) | The network runtime: automatic OkHttp and `HttpURLConnection` capture on Android and URLSession capture on iOS, with their rules and the network tool of each platform, plus the Ktor plugin's recorder on Android and the JVM (`androidAndJvmMain`), which the network tool registers when the app has `hopi-ktor`. The app names it as `debugImplementation`, in an Android app module (it brings core as `api` there) or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
 | `hopi-perf`      | core                                 | The performance monitors (frames, hangs, CPU, memory; docs/design/perf-monitors.md), each off by default, and the runtime behind `hopi-api`'s `HopiPerf` (`ApiPerf`), which perf's tool registers; Android and iOS monitors, CPU and memory on the JVM. The app names it as `debugImplementation`, optionally, in an Android app module (it brings core as `api` there) or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps |
-| `hopi-a11y`      | core                                 | The accessibility audit (docs/design/accessibility-audit.md): walks the platform accessibility tree of the focused Activity when the bridge asks, API 34+. The app names it as `debugImplementation`, optionally, in an Android app module. `android` only |
+| `hopi-a11y`      | core                                 | The accessibility audit (docs/design/accessibility-audit.md): walks the platform accessibility tree of the focused Activity (Android, API 34+) or of the app's windows (iOS, UIAccessibility) when the bridge asks. The app names it as `debugImplementation`, optionally, in an Android app module or a KMP module for iOS, where `hopi-start` starts it (`HopiStartConfig.a11y`). `android`, `iosArm64`, `iosSimulatorArm64` |
 | `hopi-analytics` | core                                 | The analytics debugger (docs/design/analytics-debugger.md): the runtime behind `hopi-api`'s `HopiAnalytics`, off by default. It copies a `track` call's values under bounds and queues them for core's pipeline. The app names it as `debugImplementation`, in an Android app module or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
 | `hopi-logs`      | core                                 | The log viewer (docs/design/logs-viewer.md): the platforms' log sources (logcat, the standard streams) and the runtime behind `hopi-api`'s `HopiLogs`, off by default. Named and brought as `hopi-analytics` is. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
 | `hopi-connect`   | core (JVM), kotlinx-serialization    | Host side of the bridge: targets (adb, simulators, iPhones over USB), `bridge.json`, bridge client, `BridgeDecoder`, `SessionExport` (HAR and NDJSON) (all `@HopiInternalApi`) |
@@ -1705,8 +1705,9 @@ wakes once per interval at about 1 ms of CPU per tick.
 
 `hopi-core` holds only the seam: `A11yController` (`audit()`, `tree()`, each one JSON line, or why
 there is none) and the write-once `A11yHook` the bridge reads. `hopi-a11y`'s tool, listed by the
-generated start configuration when the variant declares it, registers the controller and follows
-which Activity is resumed. It reads nothing until asked. Checks, limits, the API 34 floor and the
+generated start configuration when the variant declares it (on iOS, `hopi-start` with
+`HopiStartConfig.a11y`), registers the controller and, on Android, follows which Activity is
+resumed. It reads nothing until asked. On iOS it walks every window of the app's scenes. Checks, limits, the API 34 floor and the
 measured cost: docs/design/accessibility-audit.md. The walk, the checks and the JSON are plain
 Kotlin over a `NodeSource`, so they are tested without a device.
 
@@ -2021,11 +2022,13 @@ Accessibility commands (docs/design/accessibility-audit.md), accepted only after
 rule commands (they run a walk on the app's main thread):
 
 ```json
-{"cmd":"a11y.audit"}   // → {"type":"a11y","status":"ok","screen","nodes","truncated"[,"truncatedBy"][,"unread"],"ms","mainMs","slices","maxSliceMs","density","rtl","screenReader","findings":[{"check","severity","message","class","bounds":[l,t,r,b][,"text"][,"description"][,"hint"],"path"}]}
-{"cmd":"a11y.tree"}    // → {"type":"a11yTree",...the same header...,"tree":[{"id","parent","depth","class","bounds"[,"text"][,"description"][,"hint"],"flags":[…]}]}, nodes in pre-order, parent -1 for the root
+{"cmd":"a11y.audit"}   // → {"type":"a11y","status":"ok","screen","nodes","truncated"[,"truncatedBy"][,"unread"],"ms","mainMs","slices","maxSliceMs","density","rtl","screenReader","scope","findings":[{"check","severity","message","class","bounds":[l,t,r,b][,"text"][,"description"][,"hint"][,"resourceId"],"path","node"}]}
+{"cmd":"a11y.tree"}    // → {"type":"a11yTree",...the same header...,"tree":[{"id","parent","depth","class","bounds"[,"text"][,"description"][,"hint"][,"resourceId"],"flags":[…]}]}, nodes in pre-order, parent -1 for the root
 ```
 
-Errors: `UNSUPPORTED` (no `hopi-a11y`, or below API 34), `NOT_FOUND` (no screen in front), `LIMIT`
+`resourceId` is the view's id in the app's code (Android `viewIdResourceName`, iOS
+`accessibilityIdentifier`); `node` is the finding's node in `a11y.tree`. `scope` is `activity-window` (Android: the focused window only) or `all-windows` (iOS); absent on
+an older app. Errors: `UNSUPPORTED` (no `hopi-a11y`, or below API 34), `NOT_FOUND` (no screen in front), `LIMIT`
 (the main thread never finished the walk). `hello` carries `"a11y":true|false` (absent on an older
 app, read as false).
 
@@ -2342,9 +2345,9 @@ analytics events and logs on
 the developer's screen (`hopi-mac/README.md`). It is a host tool like the CLI and never a
 dependency of an app: it speaks the bridge protocol unchanged (see "Wire protocol"), so the app
 needs nothing new. It reaches apps on Android emulators and devices (`adb forward`, with the app's
-proof), booted iOS simulators and JVM apps (`bridge.json` plus token), in six views: Requests,
-Rules, Performance, Tree (the platform accessibility tree, read on opening and on Refresh), Events
-and Logs. `hopi viewer [--app X --platform p --device d]` opens it and has it attach
+proof), booted iOS simulators and JVM apps (`bridge.json` plus token), in five views: Requests
+(with Rules as a choice inside it), Performance, Events, Logs and Accessibility (the audit's findings beside the platform
+accessibility tree, read on opening and on Refresh). `hopi viewer [--app X --platform p --device d]` opens it and has it attach
 that app as soon as a scan finds it. It is an Xcode project (`project.yml`, XcodeGen), not a
 Gradle module, and is not published to Maven Central.
 
