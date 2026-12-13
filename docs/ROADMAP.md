@@ -128,7 +128,7 @@ devices, the cost on iOS and the JVM, the viewer against an iOS app.
 ### Storage inspector
 The proposal in `docs/design/storage.md` awaits owner approval for implementation. Nothing is built.
 It describes on-demand, read-only access to preferences (`SharedPreferences`, `NSUserDefaults`, DataStore
-Preferences), then at its SQLite databases, through `hopi storage`, the log line and the macOS viewer.
+Preferences) and later to SQLite databases through `hopi storage`, the log line and the macOS viewer.
 Credentials are redacted by name and by shape; a database is read from a copy, never from the app's
 own files.
 
