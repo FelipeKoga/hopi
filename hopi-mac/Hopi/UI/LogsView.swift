@@ -12,23 +12,25 @@ struct LogsView: View {
     @FocusState private var searching: Bool
 
     var body: some View {
-        Group {
-            switch logs.status {
-            case .unavailable(let message):
-                ContentUnavailableView("No Logs", systemImage: "text.alignleft", description: Text(message))
-            case .closed(let reason):
-                ContentUnavailableView {
-                    Label("Disconnected", systemImage: "bolt.horizontal.circle")
-                } description: {
-                    Text(reason ?? "The app closed the logs stream.")
-                } actions: {
-                    Button("Reconnect") { logs.start() }.buttonStyle(.glassProminent)
-                }
-            case .connecting, .live:
-                timeline
+        timeline.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var sourceStatus: some View {
+        switch logs.status {
+        case .unavailable(let reason): Text("Logs unavailable").help(reason)
+        case .closed:
+            Button("Reconnect Logs") { logs.start() }
+        default: EmptyView()
+        }
+        if let stream = viewer.events {
+            switch stream.status {
+            case .unavailable(let reason): Text("Events unavailable").help(reason)
+            case .closed:
+                Button("Reconnect Events") { stream.start() }
+            default: EmptyView()
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var events: [AnalyticsEvent] { viewer.events?.events ?? [] }
@@ -37,6 +39,15 @@ struct LogsView: View {
         // Once per update, not once per use.
         let rows = Timeline.rows(lines: logs.lines, requests: session.transactions, events: events, filter: filter)
         return VStack(spacing: 0) {
+            HStack {
+                Text("Session timeline").fontWeight(.medium)
+                Text("Nearby events may be unrelated.").foregroundStyle(.secondary)
+                Spacer()
+                sourceStatus
+            }
+            .font(.callout)
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
             chips
             Divider()
             table(rows)
@@ -46,7 +57,7 @@ struct LogsView: View {
         .onChange(of: viewer.findRequests) { searching = true }
         .inspector(isPresented: Binding(get: { selection.count == 1 }, set: { if !$0 { selection = [] } })) {
             Group {
-                if selection.count == 1, let row = row(selection.first!) {
+                if selection.count == 1, let row = rows.first(where: { selection.contains($0.id) }) {
                     inspector(row)
                 }
             }
@@ -55,22 +66,15 @@ struct LogsView: View {
         .toolbar { toolbar(rows) }
     }
 
-    /// The row with this id, whether or not the filters show it now.
-    private func row(_ id: TimelineRow.ID) -> TimelineRow? {
-        guard let number = Int64(id.dropFirst()) else { return nil }
-        switch id.first {
-        case "l": return logs.lines.first { $0.seq == number }.map(TimelineRow.log)
-        case "r": return session.transactions.first { $0.id == number }.map(TimelineRow.request)
-        default: return events.first { $0.seq == number }.map(TimelineRow.event)
-        }
-    }
-
     // MARK: Chips
 
     private var chips: some View {
         let counts = logs.lines.reduce(into: [LogLevel: Int]()) { $0[$1.level, default: 0] += 1 }
         return ScrollView(.horizontal) {
             HStack(spacing: 6) {
+                Chip(title: "Logs", count: logs.lines.count, color: .blue, on: filter.logs) {
+                    filter.logs.toggle()
+                }
                 ForEach(LogLevel.allCases) { level in
                     Chip(title: level.title, count: counts[level] ?? 0, color: level.color,
                          on: filter.levels.contains(level)) {
@@ -90,7 +94,7 @@ struct LogsView: View {
                         .buttonStyle(.link)
                 }
                 Divider().frame(height: 16).padding(.horizontal, 4)
-                Chip(title: "HTTP", count: session.transactions.count, color: .teal, on: filter.requests) {
+                Chip(title: "HTTP", count: min(session.transactions.count, Timeline.requestWindow), color: .teal, on: filter.requests) {
                     filter.requests.toggle()
                 }
                 .help("Place the app's requests among the lines, by start time")
@@ -98,7 +102,6 @@ struct LogsView: View {
                     filter.events.toggle()
                 }
                 .help("Place the app's analytics events among the lines, by time")
-                .disabled(events.isEmpty)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -139,7 +142,7 @@ struct LogsView: View {
             .contextMenu(forSelectionType: TimelineRow.ID.self) { ids in
                 let chosen = rows.filter { ids.contains($0.id) }
                 Button("Copy") { copy(Timeline.text(chosen)) }
-                Button("Copy as JSON") { copy(Timeline.ndjson(chosen)) }
+                Button("Copy Logs as JSON") { copy(Timeline.ndjson(chosen)) }
                     .disabled(Timeline.ndjson(chosen).isEmpty)
                 if chosen.count == 1, case .log(let line) = chosen[0] {
                     Divider()
@@ -169,12 +172,12 @@ struct LogsView: View {
         }
         .overlay {
             if rows.isEmpty {
-                if logs.lines.isEmpty {
-                    ContentUnavailableView("Waiting for Logs", systemImage: "antenna.radiowaves.left.and.right",
-                                           description: Text("Lines show up here as the app logs them."))
+                if logs.lines.isEmpty && session.transactions.isEmpty && events.isEmpty {
+                    ContentUnavailableView("Waiting for Activity", systemImage: "antenna.radiowaves.left.and.right",
+                                           description: Text("Requests, logs and analytics appear here as they arrive."))
                 } else {
-                    ContentUnavailableView("No Matching Lines", systemImage: "line.3.horizontal.decrease.circle",
-                                           description: Text("Change the levels, the tag or the search."))
+                    ContentUnavailableView("No Matching Activity", systemImage: "line.3.horizontal.decrease.circle",
+                                           description: Text("Check sources, levels, tag and search filters."))
                 }
             }
         }
@@ -190,9 +193,8 @@ struct LogsView: View {
 
     @ToolbarContentBuilder
     private func toolbar(_ rows: [TimelineRow]) -> some ToolbarContent {
-        let shown = rows.count { if case .log = $0 { true } else { false } }
         ToolbarItem {
-            Text(shown == logs.lines.count ? "\(shown) lines" : "\(shown) of \(logs.lines.count) lines")
+            Text("\(rows.count) rows")
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .fixedSize()
@@ -221,7 +223,7 @@ struct LogsView: View {
         ToolbarItem {
             Menu {
                 Button("Export as Text…") { export(Timeline.text(rows), name: "logs.log") }
-                Button("Export as NDJSON…") { export(Timeline.ndjson(rows), name: "logs.ndjson") }
+                Button("Export Logs as NDJSON…") { export(Timeline.ndjson(rows), name: "logs.ndjson") }
             } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }

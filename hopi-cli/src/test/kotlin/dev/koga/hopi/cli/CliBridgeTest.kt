@@ -1,7 +1,17 @@
 package dev.koga.hopi.cli
 
 import dev.koga.hopi.connect.ExitCode
+import dev.koga.hopi.core.analytics.AnalyticsEvent
+import dev.koga.hopi.core.analytics.AnalyticsHook
+import dev.koga.hopi.core.analytics.AnalyticsPipeline
+import dev.koga.hopi.core.analytics.AnalyticsStore
 import dev.koga.hopi.core.bridge.JvmAgentBridge
+import dev.koga.hopi.core.logs.LogEntry
+import dev.koga.hopi.core.logs.LogPipeline
+import dev.koga.hopi.core.logs.LogSource
+import dev.koga.hopi.core.logs.LogStore
+import dev.koga.hopi.core.logs.LogsHook
+import dev.koga.hopi.logs.HopiLogLevel
 import dev.koga.hopi.core.capture.FullBodies
 import dev.koga.hopi.core.curl.toCurl
 import dev.koga.hopi.core.json.parseFlatJsonObject
@@ -102,6 +112,103 @@ class CliBridgeTest {
     }
 
     private fun parse(line: String): JsonObject = Json.parseToJsonElement(line).jsonObject
+
+    @Test
+    fun diagnoseReadsOnlyCurrentSessionAndOmitsPrivateContent() {
+        fun snapshot(): JsonObject {
+            val result = cli("diagnose", "--json", "--bridge-file", bridgeFile)
+            assertEquals(ExitCode.OK, result.exitCode, result.toString())
+            assertEquals("", result.stderr)
+            assertFalse(listOf(marker, "private", "https", "example.com", "GET", APP).any { it in result.stdout })
+            return parse(result.lines.single())
+        }
+        LogsHook.resetForTests()
+        try {
+            val empty = snapshot()
+            assertEquals("null", empty["toMs"].toString())
+            assertEquals("unavailable", empty.getValue("logs").jsonObject.getValue("coverage").jsonPrimitive.content)
+            val missing = getPath("/missing")
+            val failed = getPath("/boom")
+            val logs = LogStore()
+            assertTrue(LogsHook.register(LogPipeline(logs, summaryLog = false)))
+            for (level in listOf(HopiLogLevel.INFO, HopiLogLevel.ERROR, HopiLogLevel.FATAL)) {
+                logs.add(LogEntry.bounded(failed.startedAtEpochMs, level, "private-tag", "private-message", LogSource.APP))
+            }
+            val report = snapshot()
+            assertEquals(report, snapshot())
+            val network = report.getValue("network").jsonObject
+            fun reference(kind: String) = network.getValue(kind).jsonObject.getValue("references")
+                .jsonArray.single().jsonObject.getValue("id").jsonPrimitive.content
+            assertEquals(missing.id.toString(), reference("http4xx"))
+            assertEquals(failed.id.toString(), reference("transport"))
+            val log = report.getValue("logs").jsonObject
+            assertEquals("available", log.getValue("coverage").jsonPrimitive.content)
+            assertEquals("2", log.getValue("errorLog").jsonObject.getValue("count").toString())
+        } finally {
+            LogsHook.resetForTests()
+        }
+    }
+
+    @Test
+    fun timelineSkipsLegacyRequestsAndBreaksTiesNumerically() {
+        val legacy = parse("""{"type":"transaction","id":1}""")
+        assertNull(TimelineSource.NETWORK.item(legacy, ""))
+        val items = listOf(10L, 2L, 1L).map { id ->
+            val time = if (id == 1L) 100 else 50
+            val row = parse("""{"type":"log","seq":$id,"time":$time,"level":"info"}""")
+            assertNotNull(TimelineSource.LOG.item(row, ""))
+        }
+        assertEquals(listOf(2L, 10L, 1L), items.sortedWith(TimelineItem.order).map { it.id })
+    }
+
+    @Test
+    fun timelineUsesOneSessionAndOnlySummaryMetadata() {
+        val time = postUser().startedAtEpochMs
+        fun snapshot(vararg flags: String) = cli("timeline", "--bridge-file", bridgeFile, "--json", *flags)
+        val logs = LogStore()
+        val events = AnalyticsStore()
+        LogsHook.resetForTests()
+        AnalyticsHook.resetForTests()
+        try {
+            val partial = snapshot()
+            assertEquals("network", parse(partial.lines.single())["source"]?.jsonPrimitive?.content)
+            assertTrue("log unavailable" in partial.stderr && "analytics unavailable" in partial.stderr)
+            assertTrue(LogsHook.register(LogPipeline(logs, summaryLog = false)))
+            assertTrue(AnalyticsHook.register(AnalyticsPipeline(events, summaryLog = false)))
+            logs.add(LogEntry.bounded(time, HopiLogLevel.INFO, "private-tag", "hidden-message", LogSource.APP))
+            events.add(AnalyticsEvent(0, time, "Sample", "checkout", mapOf("key" to "private-param"), mapOf("extra" to "private-extra"), false, 1))
+            val run = snapshot()
+            assertEquals(ExitCode.OK, run.exitCode, run.toString())
+            assertEquals(listOf("log", "network", "analytics"), run.lines.map { parse(it)["source"]?.jsonPrimitive?.content })
+            assertFalse(marker in run.stdout || "secret-value" in run.stdout)
+            assertEquals(run.lines.takeLast(2), snapshot("--limit", "2").lines)
+            for (format in listOf(emptyArray(), arrayOf("--json"))) {
+                fun search(query: String): List<String> {
+                    val result = cli("timeline", "--bridge-file", bridgeFile, *format, "--grep", query)
+                    assertEquals(ExitCode.OK, result.exitCode, result.toString())
+                    assertEquals("", result.stderr)
+                    return result.lines
+                }
+                val all = cli("timeline", "--bridge-file", bridgeFile, *format).lines
+                assertEquals(3, all.size)
+                for (hidden in listOf("private-tag", "hidden-message", "/users", marker, "secret-value", "private-param", "private-extra")) {
+                    assertTrue(all.none { hidden in it })
+                    assertTrue(search(hidden).isEmpty(), "Search revealed $hidden")
+                }
+                assertEquals(listOf(all[0]), search("InFo"))
+                assertEquals(listOf(all[1]), search("post"))
+                assertEquals(listOf(all[1]), search("201"))
+                assertEquals(listOf(all[2]), search("SAMPLE"))
+                assertEquals(listOf(all[2]), search("CheckOut"))
+            }
+            assertEquals(run.lines.take(1), snapshot("--source", "log,network", "--grep", "info").lines)
+            assertEquals(ExitCode.USAGE, snapshot("--source", "unknown").exitCode)
+        } finally {
+            LogsHook.resetForTests()
+            AnalyticsHook.resetForTests()
+        }
+        assertEquals(1, snapshot().lines.size)
+    }
 
     @Test
     fun listJsonIsTheBridgeSummaryLines() {

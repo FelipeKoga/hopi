@@ -24,6 +24,8 @@ troubleshooting and building from source. The design contract is
 - [Performance monitors: frames, hangs, CPU, memory](#performance-monitors-frames-hangs-cpu-memory)
 - [Accessibility audit](#accessibility-audit)
 - [Analytics events](#analytics-events)
+- [Session diagnostics](#session-diagnostics)
+- [Session timeline](#session-timeline)
 - [Logs](#logs)
 - [Measured performance](#measured-performance)
 - [Sample app](#sample-app)
@@ -688,7 +690,7 @@ the CLI (`agentBridge`, on by default in debug builds), so the app needs nothing
 apps on Android emulators and devices, booted iOS simulators and JVM processes with a bridge, and
 has five views, ⌘1 to ⌘5: Requests (the live list, filtered by search and status, the selected
 request in the inspector; right-click one to mock its response; Rules is a choice inside it),
-Performance, Events ([analytics](#analytics-events)), [Logs](#logs) and Accessibility (the
+Performance, Events ([analytics](#analytics-events)), [Timeline](#session-timeline) and Accessibility (the
 [audit](#accessibility-audit) of the screen in front, beside its accessibility tree).
 
 Download the `.dmg` from the GitHub Releases page. It is not signed yet, so the first time,
@@ -1032,6 +1034,69 @@ category `analytics`).
 
 Limits and measured cost: [analytics-debugger.md](design/analytics-debugger.md).
 
+## Session diagnostics
+
+For local agents, select the same debug target as for `timeline`. Read one JSON object on
+stdout on exit 0. Check coverage before interpreting zero counts. For example, to inspect
+the server failures observed on a JVM bridge, run
+
+```sh
+hopi diagnose --json --bridge-file "$BRIDGE_FILE" |
+  jq 'select(.version == 1) | {coverage: .network.coverage, failures: .network.http5xx}'
+```
+
+Version 1 returns `type: "diagnose"`, inclusive epoch millisecond bounds `fromMs` and `toMs`,
+and two sources. The five-minute window ends at the newest usable request start or log time
+in either page, even if old. Both bounds are null with no usable rows. Clock changes can
+shift the window. Nearby records do not establish causality.
+
+* `network` counts `http4xx`, `http5xx` and `transport` (state `failed`, possibly also an
+  HTTP response). `logs.errorLog` counts ERROR and FATAL. Each group includes `count`,
+  `referencesTruncated` and up to five `references` by descending time then descending
+  numeric ID. Verify a network `id` with `hopi get ID` or a log `seq` with `hopi logs get SEQ`
+  on the same session before eviction. Those separate commands can expose content.
+* `coverage` is `available` for an observed page without known gaps, including empty pages.
+  `partial` flags skipped rows (including legacy requests without start times), missing
+  counters, count discrepancies, drops, log evictions or truncation. `scanned` includes
+  `skipped` rows. `inWindow` counts usable rows inside the interval. `truncated` flags a
+  full page or a reported size larger than the page. `dropped` and `evicted` are source
+  counters outside the time filter, null when unknown (including network eviction).
+  Without advertised logs, `logs` contains only `coverage: "unavailable"`.
+* One verified connection reads the first 10,000 retained rows per source at most, oldest
+  first. Concurrent changes or earlier evictions can leave gaps. There is no new capture,
+  analytics lookup, text filter or external service. Only target flags and `--json` apply.
+  Command failures produce one object on stderr with `type: "error"`, `version`, `exit`
+  and `code`. Treat failed reads as unknown.
+
+## Session timeline
+
+Open **Timeline** (⌘4) in the macOS viewer or run a snapshot against one debug app.
+
+```bash
+hopi timeline --app <id> --json
+hopi timeline --source network,log --grep checkout --limit 10 --json
+```
+
+The CLI prints one JSON object per row, for example
+`{"time":1700000000000,"source":"network","id":7,"summary":"GET 200"}`.
+Use the ID in the same session with `hopi get`, `hopi logs get` or `hopi events get`.
+The summary shows the HTTP method and available status, log level or analytics provider and
+event name. Names can contain app data. Messages, URLs, headers, bodies and event values stay
+out of this output. The viewer retains its existing detail and export controls.
+
+Choose any combination of `log`, `network` and `analytics` with `--source`. In both text and JSON,
+`--grep` matches a case-insensitive substring of the displayed `summary` only. For example,
+`--grep POST` matches the method and `--grep warn` matches the log level. It never searches
+hidden fields such as tags, messages, URLs, parameters or extras. A match on those fields could
+reveal a secret through repeated queries. Keep sensitive data out of provider and event names,
+which are visible and searchable. The viewer keeps its existing search across tags, messages,
+methods, URLs, providers, names and event values.
+The CLI returns the newest matches (default 20, maximum 10,000), oldest first. Times are epoch
+milliseconds, using request start time. Ties follow the source order above, then numeric ID.
+Proximity alone cannot explain why an event happened. Each source has limited history and the
+reads are sequential. Unavailable logs or analytics are reported on stderr with `--json`.
+Requests without start times on older bridges are skipped. No source is enabled by this view.
+
 ## Logs
 
 Your app's log lines next to its requests and analytics events, in debug builds only. Off by default
@@ -1067,7 +1132,7 @@ hopi logs get 12 --app <id>                # one line whole
 hopi logs clear --app <id>
 ```
 
-In the macOS viewer (Logs, ⌘4) each level has its colour, requests and analytics events sit between
+In the macOS viewer (Timeline, ⌘4) each level has its colour, requests and analytics events sit between
 the lines by time, and you can filter, search, follow, read the JSON inside a message and export
 what is shown.
 

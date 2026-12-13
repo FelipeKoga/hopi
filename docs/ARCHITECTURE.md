@@ -2798,3 +2798,20 @@ build with the noop twins, which that plan removed (2026-10-28 and 29):
   include the 200 ms transition), and the Response tab of a 256 KB JSON body (300 KB, truncated)
   draws in 1 or 2 frames, 41 to 77 ms after the tap. The first composition of a new pane is one
   long frame (UI thread 20 to 50 ms in a debug build without R8).
+
+## Unified Timeline
+
+A host projection of a single attached debug session uses the existing verified list commands
+(CLI) or live streams (viewer). It adds no runtime, capture, persistence or wire capability.
+Read logs and analytics only when advertised. Skip legacy requests without a start timestamp.
+Order by app wall-clock milliseconds, then log, network, analytics, then numeric sequence or
+request ID. Clock changes can reorder observations. Proximity does not establish causality.
+IDs are local to a source and session. A CLI snapshot reads the rings sequentially and can miss
+concurrent writes or evictions. The viewer resets its selection on reattachment.
+
+Keep at most 10,000 request summaries and the existing log and event windows in the projection.
+Filter before the global CLI output limit. Emit references and selected metadata only, leaving
+payload inspection to existing commands. Apply CLI text search to the projected summary in
+both output formats. Filtering raw fields could reveal hidden values through the presence or
+absence of a row. Future performance and state rows need their own stable
+source ranks, bounded windows and explicit timestamp semantics.

@@ -22,7 +22,7 @@ final class Viewer {
 
     enum Mode: String, CaseIterable, Identifiable {
         // Accessibility is last, so that the earlier modes keep their shortcuts.
-        case requests = "Requests", performance = "Performance", events = "Events", logs = "Logs", accessibility = "Accessibility"
+        case requests = "Requests", performance = "Performance", events = "Events", logs = "Timeline", accessibility = "Accessibility"
         var id: String { rawValue }
 
         var symbol: String {

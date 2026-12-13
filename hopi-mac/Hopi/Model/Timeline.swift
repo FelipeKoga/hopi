@@ -22,6 +22,15 @@ nonisolated enum TimelineRow: Identifiable, Hashable, Sendable {
         }
     }
 
+    // Same tie breaks as the CLI, independent of arrival order across streams.
+    var order: (Int64, Int, Int64) {
+        switch self {
+        case .log(let line): (time, 0, line.seq)
+        case .request(let summary): (time, 1, summary.id)
+        case .event(let event): (time, 2, event.seq)
+        }
+    }
+
     /// The tag column.
     var tag: String {
         switch self {
@@ -60,10 +69,13 @@ nonisolated enum TimelineRow: Identifiable, Hashable, Sendable {
 
 /// What the logs view shows: which rows, in what order, and what goes out on copy and export.
 nonisolated enum Timeline {
+    static let requestWindow = 10_000
+
     struct Filter: Equatable, Sendable {
         var levels: Set<LogLevel> = Set(LogLevel.allCases)
         var tag: String?
         var search = ""
+        var logs = true
         var requests = true
         var events = true
     }
@@ -75,21 +87,19 @@ nonisolated enum Timeline {
         func found(_ texts: String...) -> Bool {
             query.isEmpty || texts.contains { $0.localizedCaseInsensitiveContains(query) }
         }
-        var rows: [TimelineRow] = lines.compactMap { line in
+        var rows: [TimelineRow] = (filter.logs ? lines : []).compactMap { line in
             filter.levels.contains(line.level) && (filter.tag == nil || line.tag == filter.tag) && found(line.tag, line.message)
                 ? .log(line) : nil
         }
         if filter.requests {
             // Without a start time (an older Hopi) a request has no place in the timeline.
-            rows += requests.filter { $0.startedAt != nil && found($0.method, $0.url) }.map(TimelineRow.request)
+            rows += requests.suffix(requestWindow).filter { $0.startedAt != nil && found($0.method, $0.url) }.map(TimelineRow.request)
         }
         if filter.events {
             rows += events.filter { $0.matches(query) }.map(TimelineRow.event)
         }
-        // Stable for equal times: lines first, then requests, then events, each in its own order.
-        return rows.enumerated()
-            .sorted { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }
-            .map(\.element)
+        rows.sort { $0.order < $1.order }
+        return rows
     }
 
     /// A request or event near a moment, [offset] ms from it.
@@ -101,7 +111,7 @@ nonisolated enum Timeline {
 
     /// The requests and events within [window] ms of [time], nearest first.
     static func around(_ time: Int64, requests: [Summary], events: [AnalyticsEvent], window: Int64 = 2000) -> [Neighbor] {
-        let rows = requests.filter { $0.startedAt != nil }.map(TimelineRow.request) + events.map(TimelineRow.event)
+        let rows = requests.suffix(requestWindow).filter { $0.startedAt != nil }.map(TimelineRow.request) + events.map(TimelineRow.event)
         return rows.map { Neighbor(row: $0, offset: $0.time - time) }
             .filter { abs($0.offset) <= window }
             .sorted { abs($0.offset) < abs($1.offset) }
