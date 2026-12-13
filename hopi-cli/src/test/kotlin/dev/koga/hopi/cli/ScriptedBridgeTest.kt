@@ -36,14 +36,19 @@ class ScriptedBridgeTest {
      * Accepts one connection, reads the token and [requests] lines (hello plus the command's own),
      * writes [replies] and closes. Returns the bridge file to pass as `--bridge-file`.
      */
-    private fun bridge(vararg replies: String, requests: Int = 2): String {
+    private fun bridge(vararg replies: String, requests: Int = 2, verifyFirst: Boolean = false): String {
         val server = ServerSocket(0, 8, BridgeClient.LOOPBACK).also { servers += it }
         thread(isDaemon = true) {
             try {
                 server.accept().use { socket ->
                     val input = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
-                    repeat(1 + requests) { input.readLine() }
-                    socket.getOutputStream().write(replies.joinToString("") { "$it\n" }.encodeToByteArray())
+                    // A read-only client may wait for verified hello before sending its command.
+                    if (verifyFirst) {
+                        input.readLine()
+                        socket.getOutputStream().write((replies.first() + "\n").encodeToByteArray())
+                    }
+                    repeat(if (verifyFirst) requests else 1 + requests) { input.readLine() }
+                    socket.getOutputStream().write(replies.drop(if (verifyFirst) 1 else 0).joinToString("") { "$it\n" }.encodeToByteArray())
                     socket.getOutputStream().flush()
                 }
             } catch (_: IOException) {
@@ -57,6 +62,27 @@ class ScriptedBridgeTest {
 
     private fun hello(dropped: Long = 0, app: String = APP) =
         """{"type":"hello","protocol":1,"app":"$app","platform":"jvm","count":0,"dropped":$dropped}"""
+
+    @Test
+    fun diagnoseDoesNotCarryOverSessionsOrEchoBridgeErrors() {
+        fun read(vararg lines: String) = runCapturing(
+            "diagnose", "--json", "--bridge-file", bridge(*lines, verifyFirst = true),
+        )
+        val end = """{"type":"end"}"""
+        val first = read(
+            hello(app = "private"),
+            """{"type":"transaction","id":8,"state":"complete","code":500,"startedAt":900,"url":"private"}""",
+            end,
+        )
+        assertTrue(""""id":8""" in first.stdout, first.toString())
+        assertFalse("private" in first.stdout + first.stderr)
+        val second = read(hello(), end)
+        assertTrue(""""toMs":null""" in second.stdout)
+        assertFalse(""""id":8""" in second.stdout)
+        val error = read(hello(), """{"type":"error","code":"BAD_REQUEST","message":"private"}""")
+        assertEquals("", error.stdout)
+        assertEquals("""{"type":"error","version":1,"exit":5,"code":"rejected"}""", error.stderr.trim())
+    }
 
     @Test
     fun slowClientNamesTheIdToTailFromAgain() {

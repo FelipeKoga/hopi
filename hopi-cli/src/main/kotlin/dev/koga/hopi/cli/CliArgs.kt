@@ -15,6 +15,8 @@ internal enum class Ids { NONE, ONE, MANY }
 internal enum class Command(val wireName: String, val ids: Ids, val flags: Set<String>) {
     Devices("devices", Ids.NONE, setOf("--json", "--platform")),
     Apps("apps", Ids.NONE, setOf("--json", "--platform", "--device")),
+    Diagnose("diagnose", Ids.NONE, TARGET_FLAGS + "--json"),
+    Timeline("timeline", Ids.NONE, TARGET_FLAGS + setOf("--json", "--limit", "--source", "--grep")),
     List("list", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--json", "--limit", "--since")),
     Tail("tail", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--json", "--since", "--full-bodies", "--max", "--duration")),
     Get("get", Ids.ONE, TARGET_FLAGS + setOf("--json", "--body", "--max-body", "--headers-only")),
@@ -201,6 +203,7 @@ internal fun parseInvocation(argv: kotlin.collections.List<String>): Invocation 
         }
     }
 
+    if (command == Command.Diagnose && !json) throw usageError("diagnose requires --json")
     val bridgeFile = values["--bridge-file"]?.let {
         if (it.isEmpty()) throw usageError("--bridge-file needs a path")
         Paths.get(it)
@@ -263,6 +266,11 @@ internal val USAGE_TEXT: String = """
     |  devices                 list reachable targets: adb devices, booted iOS simulators, iPhones on USB
     |  apps                    list the apps whose Hopi bridge answers (Android, simulators, JVM),
     |                          with the --platform, --device and --app that reach each
+    |  diagnose --json         bounded failure counts and references for one session
+    |  timeline [--source log,network,analytics] [--grep TEXT] [--limit N] [--json]
+    |                          newest matching session rows, oldest first (time does not imply cause)
+    |                          --grep searches the displayed summary only (level, method/status,
+    |                          provider/event name), ignoring case
     |  list                    the newest transactions (--limit, default $DEFAULT_LIMIT), oldest first
     |  mark                    the newest transaction id, for --since: N=$(hopi mark), act, hopi wait --since ${'$'}N
     |  wait [--timeout 30s]    until a transaction passing --url, --method, --status ends, then print it
@@ -354,7 +362,7 @@ internal val USAGE_TEXT: String = """
     |  --json                  NDJSON output, one object per line (the stable contract for agents);
     |                          null fields left out; a failure is also one object on stderr:
     |                          {"type":"error","exit":2,"code":"not_reachable","message":...}
-    |  --limit <n>             list, export, hangs: at most n, 1..$MAX_LIMIT
+    |  --limit <n>             list, timeline, export, hangs: at most n, 1..$MAX_LIMIT
     |  --url <text>            list, tail, export, wait: only URLs containing text (any case)
     |  --method <M,...>        list, tail, export, wait: only these methods (GET,POST)
     |  --status <S,...>        list, tail, export, wait: only these codes, classes, failed or pending (404,5xx,failed);

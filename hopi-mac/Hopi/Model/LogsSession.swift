@@ -95,6 +95,7 @@ final class LogsSession {
             guard let entry = try? decoder.decode(LogLine.self, from: data), entry.seq > lastSeq else { return }
             lastSeq = entry.seq
             pending.append(entry)
+            if pending.count >= Self.window { flush(); return }
             if flushing == nil {
                 flushing = Task { [weak self] in
                     try? await Task.sleep(for: .milliseconds(80))

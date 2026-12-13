@@ -4,6 +4,33 @@ Hopi is a set of devtools for KMP and CMP apps. Built so far: the network inspec
 performance monitors and the accessibility audit (see `ARCHITECTURE.md`). Everything below not marked built is backlog, to be
 explored and designed before it is built.
 
+## Direction and priorities
+
+Hopi provides local observability for Kotlin Multiplatform and Compose Multiplatform apps.
+Developers in the macOS viewer and coding agents at the terminal should be able to reconstruct
+what happened in the same debug session without sending data to a service.
+
+1. **Unified Timeline.** The [viewer and CLI](GUIDE.md#session-timeline) now merge network requests,
+   logs and analytics events on the host with source filters and stable ordering for ties.
+   CLI search covers visible summaries only. The viewer retains its broader search.
+   Keep sessions separate and show what is available when a source is off. Nearby timestamps
+   establish sequence only. A causal link needs explicit evidence. Add performance signals later.
+2. **Integrated State Tracker.** Bring actions, state changes and effects into that timeline.
+   Start with the opt-in design below and use explicit identifiers for confirmed relationships.
+3. **Structured diagnostics.** Let agents query CLI JSON for findings with references to the
+   supporting events and gaps in coverage. The first local CLI slice is built in
+   [diagnose --json](GUIDE.md#session-diagnostics) for HTTP, transport and log failures.
+   It reads existing rings only. Broader findings remain open. Evaluate whether a local Model Context Protocol (MCP)
+   adapter adds value beyond the CLI while preserving the same access boundaries.
+4. **Session recording and safe export.** Make recording explicit and bounded. Let developers
+   review a redacted, versioned snapshot locally before choosing what to share.
+
+Across all four steps, measure performance on the sample, keep capture debug-only and opt-in,
+minimise sensitive data and bound memory. Test compatibility with older clients and runtimes
+and verify distribution through the existing package, CLI and viewer installation paths.
+The [Storage design](design/storage.md) merged in #21. Implementation remains separate.
+The order above leaves existing PRs, verification work and the backlog below intact.
+
 ## Rule for every new tool
 
 Each tool is its own runtime module, **off by default**, and opt-in individually. The API an app
@@ -94,13 +121,13 @@ reads no traffic (the owner's decisions). Design and measurements in
 ### Log viewer
 Built, not released. The app's log lines next to its requests and analytics events, on one time
 line: `hopi-logs` (off by default), `HopiLogs.log` in `hopi-api`, `hopi logs` and the macOS
-viewer's Logs view. Design, measurements and what is left out of V1 (`os_log` on iOS, logging
+viewer's Timeline (formerly Logs). Design, measurements and what is left out of V1 (`os_log` on iOS, logging
 library adapters, other processes, persistence) in `docs/design/logs-viewer.md`. Open: physical
 devices, the cost on iOS and the JVM, the viewer against an iOS app.
 
 ### Storage inspector
-Proposed, not built; the design waits for the owner's approval: `docs/design/storage.md`. A read-only
-look, on request, at the app's preferences (`SharedPreferences`, `NSUserDefaults`, DataStore
+The proposal in `docs/design/storage.md` awaits owner approval for implementation. Nothing is built.
+It describes on-demand, read-only access to preferences (`SharedPreferences`, `NSUserDefaults`, DataStore
 Preferences), then at its SQLite databases, through `hopi storage`, the log line and the macOS viewer.
 Credentials are redacted by name and by shape; a database is read from a copy, never from the app's
 own files.

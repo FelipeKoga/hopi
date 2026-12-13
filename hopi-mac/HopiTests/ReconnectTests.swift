@@ -41,6 +41,27 @@ final class ReconnectTests: XCTestCase {
         XCTAssertNil(Viewer.match(for: chosen, in: [target(.jvm, "/hopi/11/bridge.json")]))
     }
 
+    @MainActor
+    func testTimelineReplacesEverySourceWhenSwitchingApps() async throws {
+        let first = simulator("A", "1")
+        let second = simulator("B", "2")
+        let viewer = Viewer { [first, second] in [first, second] }
+        viewer.mode = .logs
+        await viewer.scan()
+        let requests = try XCTUnwrap(viewer.session)
+        let logs = try XCTUnwrap(viewer.logs)
+        let events = try XCTUnwrap(viewer.events)
+        viewer.selectedTarget = second.id
+        XCTAssertTrue(requests !== viewer.session && logs !== viewer.logs && events !== viewer.events)
+        XCTAssertEqual(viewer.session?.target, second)
+        XCTAssertEqual(viewer.logs?.target, second)
+        XCTAssertEqual(viewer.events?.target, second)
+        viewer.selectedTarget = nil
+        XCTAssertNil(viewer.session)
+        XCTAssertNil(viewer.logs)
+        XCTAssertNil(viewer.events)
+    }
+
     /// The scans a viewer asks for: each waits until the test answers it.
     private actor Scans {
         private(set) var started = 0

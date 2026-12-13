@@ -65,7 +65,19 @@ internal fun runCli(argv: List<String>, environment: CliEnvironment): Int {
         }
         out.flush()
         ExitCode.OK
-    } catch (e: CliException) {
+    } catch (_: StdoutClosedException) {
+        // `hopi tail | head -1`: the reader has what it wanted.
+        ExitCode.OK
+    } catch (e: Exception) {
+        // Parsing, discovery and protocol exceptions can all contain private text.
+        if (argv.firstOrNull() == "diagnose") {
+            val exit = (e as? CliException)?.exitCode ?: ExitCode.NOT_REACHABLE
+            val error = JsonWriter().beginObject().field("type", "error").field("version", 1)
+                .field("exit", exit).field("code", ExitCode.name(exit)).endObject().toString()
+            printError(environment.stderr, error)
+            return exit
+        }
+        if (e !is CliException) throw e
         try {
             out.flush()
         } catch (_: StdoutClosedException) {
@@ -79,9 +91,6 @@ internal fun runCli(argv: List<String>, environment: CliEnvironment): Int {
             printError(environment.stderr, "hopi: ${e.message}$hint")
         }
         e.exitCode
-    } catch (_: StdoutClosedException) {
-        // `hopi tail | head -1`: the reader has what it wanted.
-        ExitCode.OK
     }
 }
 
@@ -154,6 +163,8 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
             Command.Export -> export()
             Command.Wait -> waitFor()
             Command.List -> list()
+            Command.Diagnose -> out.line(withBridge(request = null) { diagnose(it) })
+            Command.Timeline -> timeline()
             Command.Tail -> tail()
             Command.Get -> get()
             Command.Curl -> curl()
@@ -725,6 +736,42 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
     } catch (e: CliException) {
         printError(environment.stderr, "hopi: note: $tool: ${e.message}")
         null
+    }
+
+    private fun timeline() {
+        val sources = timelineSources(args.values["--source"])
+        val query = args.values["--grep"].orEmpty().trim()
+        withBridge(request = null) { client ->
+            val rows = mutableListOf<TimelineItem>()
+            for (source in sources) {
+                val capability = source.capability
+                if (capability != null && client.hello.json.bool(capability) != true) {
+                    note("${source.label} unavailable")
+                    continue
+                }
+                val replies = when (source) {
+                    TimelineSource.LOG -> LogsClient(client).list(limit = MAX_LIMIT)
+                    TimelineSource.ANALYTICS -> EventsClient(client).list(limit = MAX_LIMIT)
+                    TimelineSource.NETWORK -> {
+                        client.send(listRequest(0))
+                        summaries(client, null, MAX_LIMIT)
+                    }
+                }
+                val first = replies.firstOrNull()?.json
+                if (first != null) {
+                    RemoteLogsStatus.decode(first)?.let(LogsRender::notice)?.let(::note)
+                    RemoteAnalyticsStatus.decode(first)?.let(EventsRender::notice)?.let(::note)
+                }
+                var missingTime = 0
+                for (reply in replies) {
+                    if (source == TimelineSource.NETWORK && reply.json.long("startedAt") == null) missingTime++
+                    source.item(reply.json, query)?.let(rows::add)
+                }
+                if (missingTime > 0) note("Skipped $missingTime requests without start times")
+            }
+            rows.sortWith(TimelineItem.order)
+            rows.takeLast(args.limit).forEach { out.line(it.render(args.json)) }
+        }
     }
 
     /** The newest [CliArgs.limit] transactions above `--since`, paging through the bridge oldest first. */

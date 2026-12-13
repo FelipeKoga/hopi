@@ -35,7 +35,7 @@ struct ContentView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .accessibilityIdentifier("mode-picker")
-                    .help("Requests, performance, analytics events, logs or accessibility (⌘1 to ⌘5)")
+                    .help("Requests, performance, analytics events, timeline or accessibility (⌘1 to ⌘5)")
                 }
             }
             .toolbar(removing: .title)
@@ -87,6 +87,7 @@ struct ContentView: View {
                 case .logs:
                     if let logs = viewer.logs {
                         LogsView(viewer: viewer, logs: logs, session: session)
+                            .id(ObjectIdentifier(session))
                     }
                 case .accessibility:
                     if let accessibility = viewer.accessibility {

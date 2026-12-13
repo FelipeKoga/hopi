@@ -18,10 +18,12 @@ Requests):
   janky frames, stalls and memory signals with their stacks. Monitors started here stop when the
   viewer leaves.
 - **Events**: the analytics events the app tracked (`hopi-analytics`), with their parameters.
-- **Logs**: the app's log lines (`hopi-logs`), a colour per level, with requests and analytics
-  events between them by time. Level, HTTP, Events and tag filters, search, Follow; the inspector
+- **Timeline** (⌘4): the app's log lines (`hopi-logs`), a colour per level, with requests and analytics
+  events between them by time. Each source works independently. Filter by source, level or tag,
+  search or follow the newest activity. The inspector
   shows the whole message, the JSON inside it and what happened within 2 seconds. Copy, export as
-  text or NDJSON, Clear. It holds the newest 5,000 lines.
+  text, or copy and export logs as NDJSON. Clear removes logs only. The view combines up to
+  5,000 lines, 10,000 requests and 1,000 events. Nearby rows may be unrelated.
 - **Accessibility**: the audit of the app's screen in front (apps with `hopi-a11y`: Android
   API 34+ and iOS): the findings, and the platform accessibility tree with a mark on each node that
   has one, with folding. Read when the view opens and on Refresh.
