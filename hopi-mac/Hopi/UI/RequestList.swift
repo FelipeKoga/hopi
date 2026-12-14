@@ -5,6 +5,7 @@ import SwiftUI
 struct RequestList: View {
     @Bindable var viewer: Viewer
     let session: Session
+    @FocusState private var tableFocused: Bool
     @FocusState private var searchFocused: Bool
     /// Requests written so far, while an export runs.
     @State private var exported: Int?
@@ -104,6 +105,11 @@ struct RequestList: View {
     private func table(_ session: Session) -> some View {
         ScrollViewReader { proxy in
             rows(session)
+                .focused($tableFocused)
+                // Opening the inspector can leave the window without a focused table.
+                .onChange(of: viewer.selectedTransactions.isEmpty) { _, empty in
+                    if !empty { tableFocused = true }
+                }
                 // Follow the newest request, unless one is open.
                 .onChange(of: viewer.visibleTransactions.last?.id) { _, last in
                     guard let last, viewer.selectedTransactions.isEmpty else { return }

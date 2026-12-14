@@ -10,7 +10,7 @@ final class RulesPerfUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launch()
+        app.launchViewer()
     }
 
     override func tearDown() {
@@ -23,7 +23,7 @@ final class RulesPerfUITests: XCTestCase {
         let e2e = try E2E()
         try app.attach(to: e2e.appId)
 
-        openRules()
+        openPane("Rules")
         let addRule = app.descendants(matching: .any)["add-rule"]
         XCTAssertTrue(addRule.waitForExistence(timeout: 10))
         try removeEveryRule()
@@ -41,7 +41,7 @@ final class RulesPerfUITests: XCTestCase {
         add(app.screenshotAttachment("rules"))
 
         // The next request to the path fails, marked with the rule.
-        app.typeKey("1", modifierFlags: .command)
+        openPane("Requests")
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.click()
@@ -51,7 +51,7 @@ final class RulesPerfUITests: XCTestCase {
         add(app.screenshotAttachment("failed-by-rule"))
 
         // Leave the app as it was.
-        openRules()
+        openPane("Rules")
         XCTAssertTrue(removeAll.waitForExistence(timeout: 5))
         removeAll.click()
         XCTAssertTrue(app.staticTexts["No Rules"].waitForExistence(timeout: 10))
@@ -63,9 +63,9 @@ final class RulesPerfUITests: XCTestCase {
         let e2e = try E2E()
         try app.attach(to: e2e.appId)
         try removeEveryRule()
-        app.typeKey("1", modifierFlags: .command)
+        openPane("Requests")
         // Only new requests, so the one right-clicked is on screen.
-        sleep(2)
+        XCTAssertTrue(app.outlines.firstMatch.waitForExistence(timeout: 10))
         app.typeKey("k", modifierFlags: .command)
 
         let search = app.searchFields.firstMatch
@@ -85,22 +85,25 @@ final class RulesPerfUITests: XCTestCase {
         // A body too long for one command line: it goes up as a blob, in slices.
         let body = "{\"pad\":\"" + String(repeating: "x", count: 4986) + "\"}"
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(body, forType: .string)
+        XCTAssertTrue(NSPasteboard.general.setString(body, forType: .string))
         let bodyField = app.textFields["rule-body"]
         XCTAssertTrue(bodyField.exists)
         bodyField.click()
         app.typeKey("v", modifierFlags: .command)
+        let pasted = NSPredicate(format: "value == %@", body)
+        let ready = XCTNSPredicateExpectation(predicate: pasted, object: bodyField)
+        wait(for: [ready], timeout: 5)
         app.buttons["rule-save"].click()
         let listed = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'mock 418' OR value BEGINSWITH 'mock 418'")).firstMatch
         XCTAssertTrue(listed.waitForExistence(timeout: 10), "the mock is not listed")
 
         // The app serves it: a 418 shows up for the path.
-        app.typeKey("1", modifierFlags: .command)
+        openPane("Requests")
         XCTAssertTrue(app.outlines.staticTexts["418"].waitForExistence(timeout: 90), "the app did not serve the mock")
         XCTAssertTrue(app.outlines.staticTexts["5.0 KB"].waitForExistence(timeout: 5), "the mock's 5000-byte body was not served")
         add(app.screenshotAttachment("mocked"))
 
-        openRules()
+        openPane("Rules")
         let removeAll = app.buttons["Remove All"]
         XCTAssertTrue(removeAll.waitForExistence(timeout: 5))
         removeAll.click()
@@ -125,11 +128,13 @@ final class RulesPerfUITests: XCTestCase {
         app.menuItems["Export as HAR…"].click()
         let panel = app.sheets.firstMatch.exists ? app.sheets.firstMatch : app.dialogs.firstMatch
         XCTAssertTrue(panel.waitForExistence(timeout: 10), "no save panel")
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText("hopi-e2e-export.har")
         app.typeKey("g", modifierFlags: [.command, .shift])
         app.typeText("/private/tmp\r")
-        sleep(1)
-        app.typeKey("a", modifierFlags: .command)
-        app.typeText("hopi-e2e-export.har\r")
+        let save = panel.buttons["Save"]
+        XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        save.click()
         let replace = app.buttons["Replace"]
         if replace.waitForExistence(timeout: 2) { replace.click() }
 
@@ -152,26 +157,24 @@ final class RulesPerfUITests: XCTestCase {
 
         // The card shows its unit next to the latest value once a sample arrived.
         XCTAssertTrue(app.staticTexts["%"].waitForExistence(timeout: 30), "no CPU sample arrived")
-        sleep(5)
         add(app.screenshotAttachment("performance"))
     }
 
     /// Opens the rules and removes every one, so a test starts from none.
     @MainActor
     private func removeEveryRule() throws {
-        openRules()
+        openPane("Rules")
         let removeAll = app.buttons["Remove All"]
         XCTAssertTrue(removeAll.waitForExistence(timeout: 10))
         if removeAll.isEnabled { removeAll.click() }
         XCTAssertTrue(app.staticTexts["No Rules"].waitForExistence(timeout: 10))
     }
-}
 
-extension RulesPerfUITests {
-    /// Rules are a choice inside Requests: ⌘1 for requests, then its Rules segment.
+    // ⌘1 preserves the current pane. The macOS picker exposes radio buttons.
     @MainActor
-    func openRules() {
-        app.typeKey("1", modifierFlags: .command)
-        app.segmentedControls["requests-pane"].buttons["Rules"].click()
+    private func openPane(_ name: String) {
+        let pane = app.radioGroups["requests-pane"].radioButtons[name]
+        XCTAssertTrue(pane.waitForExistence(timeout: 10))
+        pane.click()
     }
 }

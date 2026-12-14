@@ -11,7 +11,7 @@ final class CompareSelectionUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launch()
+        app.launchViewer()
     }
 
     override func tearDown() {
@@ -30,17 +30,19 @@ final class CompareSelectionUITests: XCTestCase {
             .matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", path, path))
         let deadline = Date().addingTimeInterval(30)
         while rows.count < 2 && Date() < deadline { _ = rows.firstMatch.waitForExistence(timeout: 1) }
-        try XCTSkipIf(rows.count < 2, "the app has made fewer than two requests")
+        XCTAssertGreaterThanOrEqual(rows.count, 2, "the app has made fewer than two requests")
 
-        rows.element(boundBy: 0).click()
+        // The table follows incoming traffic. Keep the same visible pair as new rows arrive.
+        let second = rows.count - 1
+        rows.element(boundBy: second - 1).click()
         XCTAssertTrue(app.staticTexts["detail-path"].waitForExistence(timeout: 5))
 
         // Command-click adds the second row: the comparison.
-        XCUIElement.perform(withKeyModifiers: .command) { rows.element(boundBy: 1).click() }
+        XCUIElement.perform(withKeyModifiers: .command) { rows.element(boundBy: second).click() }
         XCTAssertTrue(app.descendants(matching: .any)["compare-view"].waitForExistence(timeout: 5))
 
         // A plain click on one of the two: that row alone, with its detail.
-        rows.element(boundBy: 1).click()
+        rows.element(boundBy: second).click()
         XCTAssertTrue(app.staticTexts["detail-path"].waitForExistence(timeout: 5),
                       "the inspector closed or did not show the clicked row")
         XCTAssertFalse(app.descendants(matching: .any)["compare-view"].exists)
@@ -57,10 +59,10 @@ final class CompareSelectionUITests: XCTestCase {
             .matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", path, path))
         let deadline = Date().addingTimeInterval(30)
         while rows.count < 3 && Date() < deadline { _ = rows.firstMatch.waitForExistence(timeout: 1) }
-        try XCTSkipIf(rows.count < 3, "the app has made fewer than three requests")
+        XCTAssertGreaterThanOrEqual(rows.count, 3, "the app has made fewer than three requests")
 
-        // Row 2, then shift-down: rows 2 and 3, the comparison.
-        rows.element(boundBy: 1).click()
+        // Leave a row below the pair for the final down arrow when available.
+        rows.element(boundBy: max(1, rows.count - 3)).click()
         XCTAssertTrue(app.staticTexts["detail-path"].waitForExistence(timeout: 5))
         app.outlines.firstMatch.typeKey(.downArrow, modifierFlags: .shift)
         XCTAssertTrue(app.descendants(matching: .any)["compare-view"].waitForExistence(timeout: 5))
