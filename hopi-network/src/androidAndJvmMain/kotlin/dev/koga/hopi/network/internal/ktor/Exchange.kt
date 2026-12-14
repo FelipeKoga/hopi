@@ -62,6 +62,9 @@ internal class Exchange(
     private var responseCode = 0
     private var responseHeaders: List<Pair<String, String>> = emptyList()
     private var protocol: String? = null
+    // Ktor may keep the request attributes (including this exchange) long after completion.
+    // Only the winning terminal path needs this temporary reference.
+    @Volatile
     private var responseBody: CapturedBody? = null
 
     val method: String get() = pending.method
@@ -75,6 +78,7 @@ internal class Exchange(
 
     fun ready(body: CapturedBody?) {
         responseBody = body
+        if (finished.load()) responseBody = null // a concurrent failure already won
         plan = ResponsePlan.Ready
     }
 
@@ -141,6 +145,7 @@ internal class Exchange(
 
     private fun complete(body: CapturedBody?, elapsedMs: Long) {
         if (!finished.compareAndSet(false, true)) return
+        responseBody = null
         store.submit(
             withRequestBody().completed(responseCode, responseHeaders, body, elapsedMs, protocol),
         )
@@ -170,13 +175,15 @@ internal class Exchange(
 
     private fun fail(cause: Throwable, partialBody: CapturedBody?, elapsedMs: Long) {
         if (!finished.compareAndSet(false, true)) return
+        val captured = partialBody ?: responseBody
+        responseBody = null
         val request = withRequestBody()
         val error = describe(cause)
         store.submit(
             if (responseCode == 0) {
                 request.failed(error, elapsedMs)
             } else {
-                request.failedAfterResponse(error, elapsedMs, responseCode, responseHeaders, partialBody ?: responseBody, protocol)
+                request.failedAfterResponse(error, elapsedMs, responseCode, responseHeaders, captured, protocol)
             },
         )
     }

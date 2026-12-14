@@ -69,6 +69,30 @@ final class LogsTests: XCTestCase {
         XCTAssertEqual(rows.first?.id, "r1")
     }
 
+    func testTimelineSearchAgreesWithFoundationAcrossEditsAndReusedIDs() {
+        let samples = ["I", "İ", "ı", "Straße", "STRASSE", "Café", "Cafe\u{301}", "🦊", "123", "A-B", "missing"]
+        for query in samples + ["i", "ss", "é", "AB", "a", "Z"] {
+            let filter = Timeline.Filter(search: " \(query) ")
+            for message in samples {
+                let item = line(1, 10, tag: "", message)
+                let expected: [TimelineRow] = message.localizedCaseInsensitiveContains(query) ? [.log(item)] : []
+                XCTAssertEqual(Timeline.rows(lines: [item], requests: [], events: [], filter: filter), expected)
+            }
+            XCTAssertEqual(Timeline.rows(lines: [], requests: [], events: [], filter: filter), [])
+        }
+    }
+
+    func testSearchWindowAndEventSummaryAreRefreshed() {
+        let filter = Timeline.Filter(search: "needle")
+        let old = request(0, at: 1, url: "needle")
+        let window = (1...Timeline.requestWindow).map { request(Int64($0), at: 1) }
+        let event = AnalyticsEvent(seq: 1, time: 1, provider: "p", name: "n",
+                                   params: ["key": .string("needle")], extras: [:], partial: nil)
+        XCTAssertEqual(Timeline.rows(lines: [], requests: [old] + window, events: [event], filter: filter), [.event(event)])
+        XCTAssertEqual(Timeline.rows(lines: [], requests: [old], events: [], filter: filter), [.request(old)])
+        XCTAssertEqual(Timeline.rows(lines: [], requests: [request(0, at: 1)], events: [], filter: filter), [])
+    }
+
     func testAroundKeepsWhatIsNearNearestFirst() {
         let near = Timeline.around(5000, requests: [request(1, at: 3500), request(2, at: 5100), request(3, at: 9000)], events: [])
         XCTAssertEqual(near.map(\.id), ["r2", "r1"])

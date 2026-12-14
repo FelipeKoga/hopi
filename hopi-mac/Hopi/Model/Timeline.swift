@@ -80,23 +80,39 @@ nonisolated enum Timeline {
         var events = true
     }
 
+    // A necessary condition only. ASCII case pairs share a bit (even I/i, which
+    // can overmatch in Turkish). Leave all possible hits and Unicode to Foundation.
+    private static func letters(_ text: String) -> UInt32 {
+        text.utf8.withContiguousStorageIfAvailable { bytes in
+            var mask: UInt32 = 0
+            for byte in bytes {
+                guard byte < 128 else { return UInt32.max }
+                let index = (byte | 32) &- 97
+                if index < 26 { mask |= 1 &<< index }
+            }
+            return mask
+        } ?? .max
+    }
+
     /// The lines that pass [filter], with requests and events placed by their time. Levels and the
     /// tag narrow the log lines only; the search narrows everything.
     static func rows(lines: [LogLine], requests: [Summary], events: [AnalyticsEvent], filter: Filter) -> [TimelineRow] {
         let query = filter.search.trimmingCharacters(in: .whitespaces)
-        func found(_ texts: String...) -> Bool {
-            query.isEmpty || texts.contains { $0.localizedCaseInsensitiveContains(query) }
+        let required = letters(query)
+        func found(_ text: String) -> Bool {
+            if required != 0, required != .max, letters(text) & required != required { return false }
+            return text.localizedCaseInsensitiveContains(query)
         }
         var rows: [TimelineRow] = (filter.logs ? lines : []).compactMap { line in
-            filter.levels.contains(line.level) && (filter.tag == nil || line.tag == filter.tag) && found(line.tag, line.message)
+            filter.levels.contains(line.level) && (filter.tag == nil || line.tag == filter.tag) && (query.isEmpty || found(line.tag) || found(line.message))
                 ? .log(line) : nil
         }
         if filter.requests {
             // Without a start time (an older Hopi) a request has no place in the timeline.
-            rows += requests.suffix(requestWindow).filter { $0.startedAt != nil && found($0.method, $0.url) }.map(TimelineRow.request)
+            rows += requests.suffix(requestWindow).filter { $0.startedAt != nil && (query.isEmpty || found($0.method) || found($0.url)) }.map(TimelineRow.request)
         }
         if filter.events {
-            rows += events.filter { $0.matches(query) }.map(TimelineRow.event)
+            rows += events.filter { query.isEmpty || found($0.name) || found($0.provider) || found($0.summary) }.map(TimelineRow.event)
         }
         rows.sort { $0.order < $1.order }
         return rows
