@@ -1,19 +1,19 @@
 import XCTest
 
 extension XCUIApplication {
-    /// Chooses [appId] in the toolbar's picker. The scan may still be running, so the picker is
-    /// opened again until the app is listed.
+    func launchViewer() {
+        // A previous session may have closed its last window.
+        launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
+        launch()
+    }
+
+    /// Wait for discovery to attach its first target before clicking the toolbar.
+    /// The picker moves when the requests pane appears.
     func attach(to appId: String, file: StaticString = #filePath, line: UInt = #line) throws {
-        let picker = descendants(matching: .any)["app-picker"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 10), file: file, line: line)
-        let target = descendants(matching: .any)["target:\(appId)"]
-        let deadline = Date().addingTimeInterval(40)
-        while !target.exists && Date() < deadline {
-            picker.click()
-            _ = target.waitForExistence(timeout: 3)
-            if !target.exists { typeKey(.escape, modifierFlags: []) }
-        }
-        try XCTSkipUnless(target.exists, "\(appId) is not in the picker")
+        XCTAssertTrue(radioGroups["requests-pane"].waitForExistence(timeout: 40), file: file, line: line)
+        buttons["app-picker"].click()
+        let target = buttons["target:\(appId)"]
+        XCTAssertTrue(target.waitForExistence(timeout: 10), "\(appId) is not in the picker", file: file, line: line)
         target.click()
     }
 

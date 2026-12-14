@@ -13,7 +13,7 @@ final class DeviceFlowUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launch()
+        app.launchViewer()
     }
 
     override func tearDown() {
@@ -35,10 +35,11 @@ final class DeviceFlowUITests: XCTestCase {
         search.typeText(path)
 
         // A row of the request table (an outline to accessibility, as the sidebar is): its path text.
-        let row = app.outlines.staticTexts
-            .matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", path, path)).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 30), "no request whose path holds \(path)")
-        row.click()
+        let rows = app.outlines.staticTexts
+            .matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", path, path))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30), "no request whose path holds \(path)")
+        // The table scrolls to the newest request as traffic arrives.
+        rows.element(boundBy: rows.count - 1).click()
 
         // The inspector fetched the request with get.
         let detailPath = app.staticTexts["detail-path"]
