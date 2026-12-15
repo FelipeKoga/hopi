@@ -51,13 +51,19 @@ struct AccessibilityView: View {
             Divider()
             HSplitView {
                 findings(audit)
-                    .frame(minWidth: 300, idealWidth: 360)
+                    .frame(minWidth: 300, idealWidth: 360, maxHeight: .infinity, alignment: .top)
                 VStack(spacing: 0) {
-                    treeList(tree)
-                    Divider()
-                    detail(audit)
+                    if tree.tree.isEmpty {
+                        ContentUnavailableView("No Nodes", systemImage: "list.bullet",
+                                               description: Text("Open a screen in the app and choose Read Again."))
+                    } else {
+                        treeList(tree)
+                            .id(session.revision)
+                        Divider()
+                        detail(audit)
+                    }
                 }
-                .frame(minWidth: 380, maxWidth: .infinity)
+                .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
@@ -96,16 +102,17 @@ struct AccessibilityView: View {
             .labelsHidden()
             .padding(8)
             .accessibilityIdentifier("a11y-filter")
-            if session.visibleIndices.isEmpty {
+            let indices = session.visibleIndices
+            if indices.isEmpty {
                 ContentUnavailableView(
                     audit.findings.isEmpty ? "No Findings" : "Nothing Matches",
                     systemImage: "checkmark.seal",
                     description: Text(audit.findings.isEmpty
-                                      ? "Every checked node has a label, a big enough target and a sensible order."
+                                      ? "No issues were reported for the nodes checked."
                                       : "No finding has this severity. Choose All to see them.")
                 )
             } else {
-                List(session.visibleIndices, id: \.self) { index in
+                List(indices, id: \.self) { index in
                     let node = session.node(ofFinding: index)
                     Button {
                         session.select(finding: index)
@@ -118,6 +125,7 @@ struct AccessibilityView: View {
                 }
                 .listStyle(.plain)
                 .accessibilityIdentifier("a11y-list")
+                .id(session.revision)
             }
         }
     }
@@ -128,29 +136,32 @@ struct AccessibilityView: View {
         // Once per tree, not once per row: `parents` walks every node.
         let parents = tree.parents
         return ScrollViewReader { proxy in
-            List(session.rows) { node in
-                TreeRow(node: node,
-                        folded: session.collapsed.contains(node.id),
-                        hasChildren: parents.contains(node.id),
-                        worst: session.worstOfNode[node.id]) { session.toggle(node.id) }
-                    .id(node.id)
-                    .contentShape(Rectangle())
-                    .onTapGesture { session.select(node: node.id) }
-                    .listRowBackground(node.id == session.selected ? Color.accentColor.opacity(0.18) : nil)
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(session.rows) { node in
+                        TreeRow(node: node,
+                                folded: session.collapsed.contains(node.id),
+                                hasChildren: parents.contains(node.id),
+                                worst: session.worstOfNode[node.id]) { session.toggle(node.id) }
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 24)
+                            .background(node.id == session.selected ? Color.accentColor.opacity(0.18) : Color.clear)
+                            .contentShape(Rectangle())
+                            .onTapGesture { session.select(node: node.id) }
+                            .accessibilityAction { session.select(node: node.id) }
+                            .id(node.id)
+                    }
+                }
             }
-            .listStyle(.plain)
-            .environment(\.defaultMinListRowHeight, 22)
             .accessibilityIdentifier("a11y-tree")
-            .onAppear { scroll(proxy) }
-            .onChange(of: session.selected) { _, _ in scroll(proxy) }
+            .task(id: session.selected) {
+                // The list must install newly unfolded rows before scrolling to them.
+                await Task.yield()
+                guard !Task.isCancelled, let selected = session.selected else { return }
+                proxy.scrollTo(selected, anchor: .center)
+            }
         }
         .frame(maxHeight: .infinity)
-    }
-
-    /// Brings the selected node into view, when there is one.
-    private func scroll(_ proxy: ScrollViewProxy) {
-        guard let selected = session.selected else { return }
-        proxy.scrollTo(selected, anchor: .center)
     }
 
     // MARK: Detail
@@ -174,7 +185,8 @@ struct AccessibilityView: View {
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(height: 220)
+        .frame(minHeight: 95, idealHeight: 150, maxHeight: 180)
+        .id(session.selected)
     }
 
     private func nodeDetail(_ node: A11yNode, _ audit: A11yAudit) -> some View {
@@ -238,7 +250,7 @@ private struct FindingRow: View {
                 .accessibilityLabel(finding.level == .error ? "Error" : "Warning")
             VStack(alignment: .leading, spacing: 3) {
                 Text(finding.checkTitle).fontWeight(.medium)
-                Text(finding.message).textSelection(.enabled)
+                Text(finding.message)
                 Text("\(finding.simpleName) \(finding.boundsText)")
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
@@ -248,7 +260,6 @@ private struct FindingRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .textSelection(.enabled)
                 }
             }
             Spacer(minLength: 0)
@@ -282,35 +293,34 @@ private struct TreeRow: View {
                     Color.clear.frame(width: 12, height: 16)
                 }
             }
-            .padding(.leading, CGFloat(min(node.depth, 40)) * 14)
+            .padding(.leading, CGFloat(min(node.depth, 10)) * 10)
             if let worst {
                 Image(systemName: worst.symbol)
                     .font(.caption)
                     .foregroundStyle(worst == .error ? .red : .orange)
                     .accessibilityLabel(worst == .error ? "Has an error" : "Has a warning")
             }
-            Text(node.simpleName).fontWeight(.medium)
-            if let label = node.label {
-                Text(label).lineLimit(1).truncationMode(.tail)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(node.simpleName).fontWeight(.medium).layoutPriority(1)
+                    if let label = node.label { Text(label) }
+                    if let id = node.shortId {
+                        Text(id).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    }
+                }
+                if !node.flags.isEmpty {
+                    Text(node.flags.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
-            if let id = node.shortId {
-                Text(id)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            ForEach(node.flags, id: \.self) { flag in
-                Text(flag)
-                    .font(.caption)
-                    .padding(.horizontal, 5)
-                    .background(.quaternary, in: Capsule())
-            }
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
             Text(node.boundsText)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+                .fixedSize()
         }
-        .textSelection(.enabled)
+        .lineLimit(1)
+        .padding(.vertical, 2)
         .help(node.className)
     }
 }

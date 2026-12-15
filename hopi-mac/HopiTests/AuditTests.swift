@@ -122,3 +122,62 @@ final class AuditTests: XCTestCase {
         XCTAssertEqual(audit.warnings, ["The walk stopped at a limit, so this is not the whole screen."])
     }
 }
+
+extension AuditTests {
+    @MainActor
+    func testFoldRevealAndRefreshToEmpty() throws {
+        let session = AccessibilitySession(target: Target(kind: .android, app: "fixture", device: "d", id: "id",
+                                                        endpoint: BridgeEndpoint(port: 1, token: "t", proof: nil)))
+        let tree = try JSONDecoder().decode(A11yTree.self, from: Data("""
+        {"type":"a11yTree","status":"ok","screen":"MainActivity","nodes":2,"truncated":false,"ms":3,"tree":[
+        {"id":0,"parent":-1,"depth":0,"class":"FrameLayout","bounds":[0,0,100,300],"flags":[]},
+        {"id":1,"parent":0,"depth":1,"class":"android.widget.Button","bounds":[0,200,30,230],"flags":[]}]}
+        """.utf8))
+        session.apply(try audit(), tree)
+        session.select(finding: 1)
+        XCTAssertEqual(session.selected, 1)
+        session.toggle(0)
+        XCTAssertEqual(session.selected, 0)
+        XCTAssertEqual(session.rows.count, 1)
+        session.select(finding: 1)
+        XCTAssertEqual(session.rows.count, 2)
+        session.select(finding: 2)
+        let previousRevision = session.revision
+        XCTAssertNotNil(session.notice)
+        session.apply(try audit(Data("""
+        {"type":"a11y","status":"ok","screen":"S","nodes":0,"truncated":false,"ms":1,"findings":[]}
+        """.utf8)), try JSONDecoder().decode(A11yTree.self, from: Data("""
+        {"type":"a11yTree","status":"ok","screen":"S","nodes":0,"truncated":false,"ms":1,"tree":[]}
+        """.utf8)))
+        XCTAssertNotEqual(session.revision, previousRevision)
+        XCTAssertNil(session.notice)
+        XCTAssertNil(session.selected)
+        XCTAssertTrue(session.rows.isEmpty)
+        XCTAssertTrue(session.visibleIndices.isEmpty)
+        XCTAssertTrue(session.worstOfNode.isEmpty)
+    }
+
+    @MainActor
+    func testDeepTreeWithoutFindingsKeepsSelectionVisibleWhenFolded() throws {
+        let session = AccessibilitySession(target: Target(kind: .android, app: "fixture", device: "d", id: "id",
+                                                        endpoint: BridgeEndpoint(port: 1, token: "t", proof: nil)))
+        let nodes = (0..<100).map { id in
+            """
+            {"id":\(id),"parent":\(id - 1),"depth":\(id),"class":"View","bounds":[0,0,10,10],"flags":[]}
+            """
+        }.joined(separator: ",")
+        let tree = try JSONDecoder().decode(A11yTree.self, from: Data("""
+        {"type":"a11yTree","status":"ok","screen":"S","nodes":100,"truncated":false,"ms":1,"tree":[\(nodes)]}
+        """.utf8))
+        session.apply(try audit(Data("""
+        {"type":"a11y","status":"ok","screen":"S","nodes":100,"truncated":false,"ms":1,"findings":[]}
+        """.utf8)), tree)
+        XCTAssertTrue(session.visibleIndices.isEmpty)
+        session.select(node: 99)
+        session.toggle(50)
+        XCTAssertEqual(session.selected, 50)
+        XCTAssertEqual(session.rows.last?.id, 50)
+        session.toggle(50)
+        XCTAssertEqual(session.rows.last?.id, 99)
+    }
+}
