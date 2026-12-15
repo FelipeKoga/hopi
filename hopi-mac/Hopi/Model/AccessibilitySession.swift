@@ -35,6 +35,8 @@ final class AccessibilitySession {
 
     let target: Target
     private(set) var status: Status = .reading
+    /// Row ids start over on every read, even when the screen changes completely.
+    private(set) var revision = 0
     /// The last check; kept while the next one is read.
     private(set) var audit: A11yAudit?
     /// The last tree; kept while the next one is read.
@@ -52,6 +54,7 @@ final class AccessibilitySession {
     var filter: AuditFilter = .all
 
     @ObservationIgnored private var connection: LineConnection?
+    @ObservationIgnored private var pendingAudit: A11yAudit?
     @ObservationIgnored private var awaiting: Awaiting = .done
 
     init(target: Target) {
@@ -124,7 +127,12 @@ final class AccessibilitySession {
     }
 
     func toggle(_ id: Int) {
-        if collapsed.remove(id) == nil { collapsed.insert(id) }
+        if collapsed.remove(id) == nil {
+            collapsed.insert(id)
+            if let selected, !rows.contains(where: { $0.id == selected }) {
+                select(node: id)
+            }
+        }
     }
 
     func stop() {
@@ -134,6 +142,7 @@ final class AccessibilitySession {
 
     func read() {
         connection?.close()
+        pendingAudit = nil
         status = .reading
         let connection = LineConnection(endpoint: target.endpoint)
         self.connection = connection
@@ -171,15 +180,15 @@ final class AccessibilitySession {
         case .audit:
             // Audit replies are typed "a11y"; the tree's are "a11yTree".
             if type == "a11y", let audit = try? decoder.decode(A11yAudit.self, from: data) {
-                self.audit = audit
+                pendingAudit = audit
                 awaiting = .tree
                 connection.send(["cmd": "a11y.tree"])
             } else {
                 refused(data, "a11y.audit")
             }
         case .tree:
-            if type == "a11yTree", let tree = try? decoder.decode(A11yTree.self, from: data) {
-                apply(tree)
+            if type == "a11yTree", let pendingAudit, let tree = try? decoder.decode(A11yTree.self, from: data) {
+                apply(pendingAudit, tree)
                 awaiting = .done
                 finish(.ready)
             } else {
@@ -191,12 +200,14 @@ final class AccessibilitySession {
     }
 
     /// Ids are positions in one tree: the folds and the selection of the last tree mean nothing now.
-    private func apply(_ tree: A11yTree) {
+    func apply(_ audit: A11yAudit, _ tree: A11yTree) {
+        // Publish a complete pair. During refresh the old indices still address the old audit.
+        self.audit = audit
         collapsed = []
         selected = nil
         notice = nil
         self.tree = tree
-        let findings = audit?.findings ?? []
+        let findings = audit.findings
         nodeOfFinding = Self.nodes(for: findings, in: tree.tree)
         var worst: [Int: AuditSeverity] = [:]
         for (index, node) in nodeOfFinding.enumerated() {
@@ -205,6 +216,7 @@ final class AccessibilitySession {
             if worst[node] != .error { worst[node] = level }
         }
         worstOfNode = worst
+        revision += 1
     }
 
     /// The tree node each finding points at: its own `node` when that node has the same class and
@@ -239,6 +251,7 @@ final class AccessibilitySession {
     }
 
     private func finish(_ status: Status) {
+        pendingAudit = nil
         self.status = status
         // Dropped before closing, so the cancel's own `closed` event is ignored.
         let done = connection

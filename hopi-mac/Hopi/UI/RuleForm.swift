@@ -16,6 +16,7 @@ struct RuleDraft: Identifiable {
         }
     }
 
+    static let bodyLimit = 1_048_576 // RuleLimits.MAX_BODY_BYTES
     static let failures = ["timeout", "reset", "unknown-host", "cancel"]
 
     let id = UUID()
@@ -57,6 +58,13 @@ struct RuleDraft: Identifiable {
 
     /// The rule object for `rules.add`; bodies go through [upload] (inline text or a blob).
     func rule(upload: (Data) async throws -> [String: Any]) async throws -> [String: Any] {
+        // Validate both sides before staging either blob on the bridge.
+        if (kind == .mock || kind == .edit) && body.utf8.count > Self.bodyLimit {
+            throw Problem("Response body exceeds 1 MiB (1,048,576 UTF-8 bytes).")
+        }
+        if kind == .edit && requestBody.utf8.count > Self.bodyLimit {
+            throw Problem("Request body exceeds 1 MiB (1,048,576 UTF-8 bytes).")
+        }
         var rule: [String: Any] = ["match": try MatchShorthand.parse(match)]
         if let label = trimmed(label) { rule["label"] = label }
         if let times = trimmed(times) { rule["times"] = try int(times, "Times", 1...1_000_000) }
@@ -150,28 +158,34 @@ struct RuleFormView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Form {
-                Section {
-                    Picker("Action", selection: $draft.kind) {
-                        ForEach(RuleDraft.Kind.allCases) { Text($0.title).tag($0) }
+            GeometryReader { proxy in
+                ScrollView {
+                    Form {
+                        Section {
+                            Picker("Action", selection: $draft.kind) {
+                                ForEach(RuleDraft.Kind.allCases) { Text($0.title).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
+                            .disabled(draft.fromTransaction != nil)
+                            TextField("Match", text: $draft.match, prompt: Text("GET api.example.com/users/*"))
+                                .font(.system(.body, design: .monospaced))
+                                .accessibilityIdentifier("rule-match")
+                            TextField("Label", text: $draft.label, prompt: Text("Optional"))
+                        } footer: {
+                            Text("Methods (GET, GET|POST or *), then [scheme://]host[:port]path[?query]. * matches one segment, ** any.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        kindSection(height: max(210, proxy.size.height - 350))
+                        Section(header: sectionTitle("Limits")) {
+                            TextField("Times", text: $draft.times, prompt: Text("Every request"))
+                            TextField("Priority", text: $draft.priority, prompt: Text("0"))
+                        }
                     }
-                    .pickerStyle(.segmented)
-                    .disabled(draft.fromTransaction != nil)
-                    TextField("Match", text: $draft.match, prompt: Text("GET api.example.com/users/*"))
-                        .font(.system(.body, design: .monospaced))
-                        .accessibilityIdentifier("rule-match")
-                    TextField("Label", text: $draft.label, prompt: Text("Optional"))
-                } footer: {
-                    Text("Methods (GET, GET|POST or *), then [scheme://]host[:port]path[?query]. * matches one segment, ** any.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    .formStyle(.columns)
+                    .padding(20)
                 }
-                kindSection
-                Section("Limits") {
-                    TextField("Times", text: $draft.times, prompt: Text("Every request"))
-                    TextField("Priority", text: $draft.priority, prompt: Text("0"))
-                }
+                .disabled(saving)
             }
-            .formStyle(.grouped)
             Divider()
             HStack {
                 if let problem {
@@ -185,27 +199,32 @@ struct RuleFormView: View {
                 Button("Cancel", role: .cancel, action: dismiss)
                     .keyboardShortcut(.cancelAction)
                 Button("Add Rule", action: save)
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(.return, modifiers: .command)
                     .buttonStyle(.glassProminent)
                     .disabled(saving || draft.match.trimmingCharacters(in: .whitespaces).isEmpty)
                     .accessibilityIdentifier("rule-save")
             }
             .padding(14)
         }
-        .frame(width: 520, height: 560)
+        .frame(minWidth: 560, idealWidth: 760, maxWidth: .infinity,
+               minHeight: 460, idealHeight: 730, maxHeight: .infinity)
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title).font(.headline).padding(.top, 10)
     }
 
     @ViewBuilder
-    private var kindSection: some View {
+    private func kindSection(height: CGFloat) -> some View {
         switch draft.kind {
         case .mock:
             Section {
                 TextField("Status", text: $draft.status, prompt: Text(draft.fromTransaction == nil ? "200" : "As recorded"))
                     .accessibilityIdentifier("rule-status")
                 editor("Headers", $draft.headers, prompt: "Content-Type: application/json")
-                editor("Body", $draft.body, prompt: draft.fromTransaction == nil ? "{}" : "As recorded", height: 140, id: "rule-body")
+                bodyEditor($draft.body, prompt: draft.fromTransaction == nil ? "{}" : "As recorded", height: height, id: "rule-body")
             } header: {
-                Text("Response")
+                sectionTitle("Response")
             } footer: {
                 if let id = draft.fromTransaction {
                     Text("Status, headers and body are copied from request #\(id) in the app; what you give here replaces them.")
@@ -213,18 +232,18 @@ struct RuleFormView: View {
                 }
             }
         case .fail:
-            Section("Failure") {
+            Section(header: sectionTitle("Failure")) {
                 Picker("Fail with", selection: $draft.failure) {
                     ForEach(RuleDraft.failures, id: \.self) { Text($0).tag($0) }
                 }
             }
         case .delay:
-            Section("Delay, in milliseconds") {
+            Section(header: sectionTitle("Delay, in milliseconds")) {
                 TextField("Before request", text: $draft.beforeRequestMs, prompt: Text("0"))
                 TextField("Before response", text: $draft.beforeResponseMs, prompt: Text("0"))
             }
         case .edit:
-            Section("Request") {
+            Section(header: sectionTitle("Request")) {
                 TextField("Method", text: $draft.requestMethod, prompt: Text("Unchanged"))
                 TextField("Host", text: $draft.requestHost, prompt: Text("Unchanged"))
                 TextField("Port", text: $draft.requestPort, prompt: Text("Unchanged"))
@@ -233,23 +252,43 @@ struct RuleFormView: View {
                 TextField("Path", text: $draft.requestPath, prompt: Text("Unchanged"))
                 editor("Set headers", $draft.requestHeaders, prompt: "Authorization: Bearer test")
                 TextField("Remove headers", text: $draft.removeRequestHeaders, prompt: Text("Cookie, X-Trace"))
-                editor("Body", $draft.requestBody, prompt: "Unchanged", height: 80)
+                bodyEditor($draft.requestBody, prompt: "Unchanged", height: height, id: "rule-request-body")
             }
-            Section("Response") {
+            Section(header: sectionTitle("Response")) {
                 TextField("Status", text: $draft.status, prompt: Text("Unchanged"))
                 editor("Set headers", $draft.headers, prompt: "Cache-Control: no-store")
-                editor("Body", $draft.body, prompt: "Unchanged", height: 120)
+                bodyEditor($draft.body, prompt: "Unchanged", height: height, id: "rule-response-body")
             }
         }
     }
 
-    private func editor(_ title: String, _ text: Binding<String>, prompt: String, height: CGFloat = 54, id: String = "") -> some View {
+    private func editor(_ title: String, _ text: Binding<String>, prompt: String, height: CGFloat = 54) -> some View {
         LabeledContent(title) {
             TextField(title, text: text, prompt: Text(prompt), axis: .vertical)
                 .labelsHidden()
-                .accessibilityIdentifier(id)
                 .font(.system(.callout, design: .monospaced))
                 .lineLimit(3...(Int(height / 14)))
+        }
+    }
+
+    private func bodyEditor(_ text: Binding<String>, prompt: String, height: CGFloat, id: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Body")
+                Spacer()
+                Text("1 MiB per body · 8 MiB across rules")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            RuleBodyEditor(text: text, identifier: id)
+                .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+                .overlay(alignment: .topLeading) {
+                    if text.wrappedValue.isEmpty {
+                        Text(prompt).font(.body.monospaced()).foregroundStyle(.tertiary)
+                            .padding(10).allowsHitTesting(false)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator))
         }
     }
 
@@ -266,5 +305,60 @@ struct RuleFormView: View {
                 problem = error.localizedDescription
             }
         }
+    }
+}
+
+/// Keep AppKit's text storage, selection and undo stack alive across form updates.
+struct RuleBodyEditor: NSViewRepresentable {
+    @Binding var text: String
+    let identifier: String
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var value: Binding<String>
+
+        init(_ value: Binding<String>) { self.value = value }
+
+        func textDidChange(_ notification: Notification) {
+            guard let view = notification.object as? NSTextView else { return }
+            value.wrappedValue = view.string
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator($text) }
+
+    static func makeEditor() -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView()
+        let view = scroll.documentView as! NSTextView
+        view.isRichText = false
+        view.importsGraphics = false
+        view.allowsUndo = true
+        view.isAutomaticQuoteSubstitutionEnabled = false
+        view.isAutomaticDashSubstitutionEnabled = false
+        view.isAutomaticTextReplacementEnabled = false
+        view.isAutomaticSpellingCorrectionEnabled = false
+        view.isContinuousSpellCheckingEnabled = false
+        view.smartInsertDeleteEnabled = false
+        view.textContainerInset = NSSize(width: 5, height: 10)
+        view.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        view.isHorizontallyResizable = false
+        view.textContainer?.widthTracksTextView = true
+        scroll.hasVerticalScroller = true
+        return scroll
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = Self.makeEditor()
+        let view = scroll.documentView as! NSTextView
+        view.setAccessibilityIdentifier(identifier)
+        view.setAccessibilityLabel(identifier == "rule-request-body" ? "Request body" : "Response body")
+        view.delegate = context.coordinator
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.value = $text
+        let view = scroll.documentView as! NSTextView
+        view.isEditable = context.environment.isEnabled
+        if !(view.string as NSString).isEqual(to: text) { view.string = text }
     }
 }

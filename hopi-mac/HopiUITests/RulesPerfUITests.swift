@@ -83,14 +83,15 @@ final class RulesPerfUITests: XCTestCase {
         status.click()
         status.typeText("418")
         // A body too long for one command line: it goes up as a blob, in slices.
-        let body = "{\"pad\":\"" + String(repeating: "x", count: 4986) + "\"}"
+        let body = "{\"pad\":\"" + String(repeating: "x", count: 4989) + "\"}"
         NSPasteboard.general.clearContents()
         XCTAssertTrue(NSPasteboard.general.setString(body, forType: .string))
-        let bodyField = app.textFields["rule-body"]
+        let bodyField = app.textViews["rule-body"]
         XCTAssertTrue(bodyField.exists)
         bodyField.click()
         app.typeKey("v", modifierFlags: .command)
-        let pasted = NSPredicate(format: "value == %@", body)
+        app.typeKey(.return, modifierFlags: [])
+        let pasted = NSPredicate(format: "value == %@", body + "\n")
         let ready = XCTNSPredicateExpectation(predicate: pasted, object: bodyField)
         wait(for: [ready], timeout: 5)
         app.buttons["rule-save"].click()
