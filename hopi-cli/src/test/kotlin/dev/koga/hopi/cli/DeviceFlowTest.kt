@@ -85,9 +85,12 @@ class DeviceFlowTest {
         private val forwardList: () -> ProcessResult = { ProcessResult(1, "", "unexpected") },
         private val proof: () -> ProcessResult = { ok("$PROOF\n$KEY\n") },
         private val remove: () -> ProcessResult = { ok() },
+        /** Host tools (lsof, ps) for APKSim detection: null answers "unexpected". */
+        private val host: (List<String>) -> ProcessResult? = { null },
         private val forwardPort: () -> ProcessResult,
     ) {
         val runner = FakeProcessRunner { args ->
+            host(args)?.let { return@FakeProcessRunner it }
             when {
                 args == listOf("devices", "-l") -> ok(devices)
                 args.size == 4 && args[2] == "forward" && args[3] == "--list" -> forwardList()
@@ -102,8 +105,11 @@ class DeviceFlowTest {
         val proofReads get() = runner.calls.map { it.drop(1) }.filter { it.getOrNull(3) == "run-as" }
     }
 
-    private fun android(vararg argv: String, adb: Adb, hooks: RecordingShutdownHooks = RecordingShutdownHooks()) =
-        runCapturing(*argv, processes = adb.runner, hooks = hooks, env = mapOf("ANDROID_HOME" to "/sdk"), executables = setOf(ADB))
+    private fun android(vararg argv: String, adb: Adb, hooks: RecordingShutdownHooks = RecordingShutdownHooks(), apksimSockets: Path? = null) =
+        runCapturing(
+            *argv, processes = adb.runner, hooks = hooks, env = mapOf("ANDROID_HOME" to "/sdk"), executables = setOf(ADB),
+            apksimSockets = apksimSockets ?: root, uid = UID,
+        )
 
     @Test
     fun androidForwardsTheAppSocketAndRemovesTheForward() {
@@ -162,6 +168,227 @@ class DeviceFlowTest {
                 "(another app may hold the socket name)\n",
             run.stderr,
         )
+    }
+
+    @Test
+    fun androidRefusesUnsupportedRunAsWithoutEchoingEitherStream() {
+        val adb = Adb(
+            fixture("adb-devices.txt"),
+            proof = { ProcessResult(1, "run-as: not supported by droidsim adbd $PROOF", KEY) },
+        ) { ok("12345\n") }
+        val run = android("list", "--app", APP, adb = adb)
+        assertEquals(ExitCode.NOT_REACHABLE, run.exitCode)
+        assertEquals("", run.stdout)
+        assertTrue("could not detect APKSim" in run.stderr, run.stderr)
+        assertFalse(PROOF in run.stderr || KEY in run.stderr)
+        assertEquals(1, adb.removals.size)
+    }
+
+    @Test
+    fun androidNeverEchoesPartialProofOutput() {
+        val fragment = KEY.take(32)
+        val adb = Adb(fixture("adb-devices.txt"), proof = { ProcessResult(0, fragment, PROOF) }) { ok("12345\n") }
+        val run = android("list", "--app", APP, adb = adb)
+        assertEquals(ExitCode.NOT_REACHABLE, run.exitCode)
+        assertEquals("", run.stdout)
+        assertTrue("the proof file is unreadable or malformed" in run.stderr, run.stderr)
+        assertFalse(PROOF in run.stderr || fragment in run.stderr)
+        assertEquals(1, adb.removals.size)
+    }
+
+    /**
+     * A fake APKSim as the host sees it: adbd listening on [port], the engine of [instance] (pid
+     * [pid]) running [app], the bridge's proof file under the run directory, and the engine's host
+     * sockets: a decoy (another abstract name, which must never get a byte) and the one named after
+     * `@hopi.<app>`, carrying the app's bridge.
+     */
+    private inner class FakeApksim(
+        port: Int = 16191,
+        instance: String = "probe",
+        pid: Long = 4242,
+        val app: String = APP,
+        adbdCommand: String = "/opt/apksim/bin/apksim adbd --port $port --instance $instance",
+        val sockets: Path = Files.createTempDirectory(Paths.get("/tmp"), "hs"),
+        proof: String = PROOF,
+        key: String = KEY,
+    ) {
+        private val run = root.resolve("home/.apksim/run/$instance")
+        private val adbdPid = pid - 100
+        val decoyBytes = java.util.concurrent.atomic.AtomicInteger(0)
+        val host: (List<String>) -> ProcessResult? = { args ->
+            when {
+                args == listOf("-nP", "-t", "-a", "-iTCP@127.0.0.1:$port", "-sTCP:LISTEN") -> ok("$adbdPid\n")
+                args == listOf("-A", "-o", "pid=,uid=,command=") -> ok(
+                    "  $adbdPid $UID $adbdCommand\n" +
+                        "  $pid $UID /opt/apksim/host/bin/apksim_engine --config $run/launcher.conf --set sysprop = a=b -- --run=$app --install=\n" +
+                        "  ${pid + 1} $UID /opt/apksim/host/bin/apksim_engine --config ${root}/home/.apksim/run/other/launcher.conf -- --run=$app\n",
+                )
+                else -> null
+            }
+        }
+        lateinit var server: AgentBridgeServer
+
+        init {
+            closeables += AutoCloseable { sockets.toFile().deleteRecursively() }
+            val cache = run.resolve("data/data/$app/cache/hopi")
+            Files.createDirectories(cache)
+            Files.writeString(cache.resolve("$app.proof"), "$proof\n$key\n")
+            Files.writeString(run.resolve("launcher.conf"), "")
+            unixServer(sockets.resolve("ds-abs-$pid-0000000000000000.sock")) { client ->
+                val buffer = java.nio.ByteBuffer.allocate(256)
+                runCatching { decoyBytes.addAndGet(maxOf(0, client.read(buffer))) }
+                client.close()
+            }
+            val listener = LoopbackListener()
+            server = AgentBridgeServer(listener, store, BridgeInfo(app, "android", proof), token = BridgeToken.of(key))
+            server.start()
+            closeables += AutoCloseable { server.close() }
+            unixServer(sockets.resolve("ds-abs-$pid-${fnv1a64("hopi.$app")}.sock")) { client -> pipe(client, listener.port) }
+        }
+
+        private fun pipe(client: java.nio.channels.SocketChannel, port: Int) {
+            val tcp = java.net.Socket(BridgeClient.LOOPBACK, port)
+            fun end() {
+                runCatching { client.close() }
+                runCatching { tcp.close() }
+            }
+            // Channel reads and writes directly: Channels' streams on one channel can block each other.
+            thread(isDaemon = true) {
+                val buffer = java.nio.ByteBuffer.allocate(8192)
+                runCatching {
+                    while (client.read(buffer.clear()) >= 0) tcp.getOutputStream().write(buffer.array(), 0, buffer.position())
+                }
+                end()
+            }
+            thread(isDaemon = true) {
+                val bytes = ByteArray(8192)
+                runCatching {
+                    while (true) {
+                        val n = tcp.getInputStream().read(bytes)
+                        if (n < 0) break
+                        val buffer = java.nio.ByteBuffer.wrap(bytes, 0, n)
+                        while (buffer.hasRemaining()) client.write(buffer)
+                    }
+                }
+                end()
+            }
+        }
+
+        private fun unixServer(path: Path, serve: (java.nio.channels.SocketChannel) -> Unit) {
+            val server = java.nio.channels.ServerSocketChannel.open(java.net.StandardProtocolFamily.UNIX)
+            server.bind(java.net.UnixDomainSocketAddress.of(path))
+            closeables += AutoCloseable { server.close() }
+            thread(isDaemon = true) {
+                while (true) {
+                    val client = runCatching { server.accept() }.getOrNull() ?: break
+                    thread(isDaemon = true) { serve(client) }
+                }
+            }
+        }
+    }
+
+    private fun droidsim(vararg ports: Int) = "List of devices attached\n" +
+        ports.joinToString("") { "127.0.0.1:$it        device product:droidsim_x86_64 model:droidsim device:droidsim transport_id:$it\n" }
+
+    @Test
+    fun aDetectedApksimIsReachedThroughItsHostSocketWithoutAWarning() {
+        val transaction = record()
+        val apksim = FakeApksim()
+        val adb = Adb(droidsim(16191), host = apksim.host) { ok("12345\n") }
+        val run = android("list", "--app", APP, "--device", "127.0.0.1:16191", "--json", adb = adb, apksimSockets = apksim.sockets)
+        assertEquals(ExitCode.OK, run.exitCode, run.toString())
+        assertEquals(transaction.id.toString(), Json.parseToJsonElement(run.lines.single()).jsonObject["id"]!!.jsonPrimitive.content)
+        assertEquals("", run.stderr)
+        assertEquals(0, adb.forwards.size, "a forward was opened to APKSim")
+        assertEquals(0, adb.proofReads.size, "run-as was tried on APKSim")
+        assertEquals(0, apksim.decoyBytes.get(), "the key went to a socket other than the bridge's")
+        // Without --app: apps finds it by the engine's package.
+        val apps = android("apps", "--json", adb = Adb(droidsim(16191), host = apksim.host) { ok("12345\n") }, apksimSockets = apksim.sockets)
+        assertEquals(ExitCode.OK, apps.exitCode, apps.toString())
+        assertTrue("\"app\":\"$APP\"" in apps.stdout && "APKSim probe" in apps.stdout, apps.stdout)
+        assertEquals("", apps.stderr)
+
+        // A running engine with a mismatched proof must not be listed.
+        Files.writeString(root.resolve("home/.apksim/run/probe/data/data/$APP/cache/hopi/$APP.proof"), "$KEY\n$KEY\n")
+        val mismatch = android("apps", "--platform", "android", adb = Adb(droidsim(16191), host = apksim.host) { ok("12345\n") }, apksimSockets = apksim.sockets)
+        assertEquals(ExitCode.NOT_REACHABLE, mismatch.exitCode)
+        assertEquals("", mismatch.stdout)
+    }
+
+    /**
+     * Two APKSim instances, each with its own app, reached by CLIs running at the same time (as two
+     * worktrees or two agents do): every run reaches its own app only, none sees the other's
+     * session, and stopping one instance's bridge leaves the other serving.
+     */
+    @Test
+    fun twoApksimInstancesServeTheirOwnAppsToParallelClis() {
+        record()
+        val a = FakeApksim(port = 16191, instance = "a", pid = 5000)
+        val b = FakeApksim(port = 16192, instance = "b", pid = 6000, app = OTHER_APP, sockets = a.sockets, proof = "d4".repeat(32), key = "e5".repeat(32))
+        val host: (List<String>) -> ProcessResult? = { args ->
+            if (args.firstOrNull() == "-A") {
+                ok(a.host(args)!!.stdout + b.host(args)!!.stdout)
+            } else {
+                a.host(args) ?: b.host(args)
+            }
+        }
+        fun run(serial: String, app: String, vararg extra: String) =
+            android("list", "--app", app, "--device", serial, "--json", *extra, adb = Adb(droidsim(16191, 16192), host = host) { ok("1\n") }, apksimSockets = a.sockets)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+        try {
+            val runs = (0 until 16).map { i ->
+                val (serial, app) = if (i % 2 == 0) "127.0.0.1:16191" to APP else "127.0.0.1:16192" to OTHER_APP
+                pool.submit<CliRun> { run(serial, app) }
+            }.map { it.get(60, TimeUnit.SECONDS) }
+            runs.forEach { assertEquals(ExitCode.OK, it.exitCode, it.toString()) }
+            // Each instance only runs its own app: asking one for the other's is refused, not crossed.
+            val crossed = run("127.0.0.1:16191", OTHER_APP)
+            assertEquals(ExitCode.NOT_REACHABLE, crossed.exitCode, crossed.toString())
+            assertTrue("$OTHER_APP is not running on APKSim instance a" in crossed.stderr, crossed.stderr)
+            // apps lists both, each on its own instance.
+            val apps = android("apps", "--json", adb = Adb(droidsim(16191, 16192), host = host) { ok("1\n") }, apksimSockets = a.sockets)
+            assertTrue("APKSim a" in apps.stdout && "APKSim b" in apps.stdout && OTHER_APP in apps.stdout, apps.stdout)
+            // Stopping a's bridge leaves b serving.
+            a.server.close()
+            assertEquals(ExitCode.NOT_REACHABLE, run("127.0.0.1:16191", APP).exitCode)
+            assertEquals(ExitCode.OK, run("127.0.0.1:16192", OTHER_APP).exitCode)
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun turningHostTrustOffRefusesADetectedApksim() {
+        val apksim = FakeApksim()
+        val adb = Adb(droidsim(16191), host = apksim.host) { ok("12345\n") }
+        val run = android("list", "--app", APP, "--device", "127.0.0.1:16191", "--no-trust-host-simulator", adb = adb, apksimSockets = apksim.sockets)
+        assertEquals(ExitCode.NOT_REACHABLE, run.exitCode, run.toString())
+        assertTrue(run.stderr.startsWith("hopi: APKSim host trust is off (--no-trust-host-simulator): 127.0.0.1:16191"), run.stderr)
+        assertEquals(0, adb.forwards.size)
+        val none = android("apps", "--platform", "android", "--no-trust-host-simulator", adb = Adb(droidsim(16191), host = apksim.host) { ok("1\n") }, apksimSockets = apksim.sockets)
+        assertEquals(ExitCode.NOT_REACHABLE, none.exitCode, none.toString())
+        assertTrue(none.stderr.startsWith("hopi: APKSim host trust is off"), none.stderr)
+    }
+
+    @Test
+    fun aDeviceThatOnlyLooksLikeApksimKeepsTheNormalFlow() {
+        // Model droidsim on an emulator serial: no host check at all, the normal adb flow.
+        val port = androidBridge()
+        val emulator = Adb("List of devices attached\nemulator-5554 device product:droidsim_x86_64 model:droidsim device:droidsim\n") { ok("$port\n") }
+        val normal = android("list", "--app", APP, "--device", "emulator-5554", adb = emulator)
+        assertEquals(ExitCode.OK, normal.exitCode, normal.toString())
+        assertFalse("warning" in normal.stderr, normal.stderr)
+        assertEquals(1, emulator.forwards.size)
+        assertTrue(emulator.runner.calls.none { it.first() == "/usr/sbin/lsof" || it.first() == "/bin/ps" })
+        // A loopback droidsim serial whose listener is not APKSim's adbd: normal flow, no host trust.
+        for (adbd in listOf("/usr/bin/nc -l 16191", "/opt/apksim/bin/apksim adbd --port 16191", "/opt/other/apksim adbd --instance missing")) {
+            val apksim = FakeApksim(adbdCommand = adbd)
+            val lookalike = Adb(droidsim(16191), host = apksim.host, proof = { ProcessResult(1, "", "run-as: unknown package") }) { ok("1\n") }
+            val run = android("list", "--app", APP, "--device", "127.0.0.1:16191", adb = lookalike, apksimSockets = apksim.sockets)
+            assertEquals(ExitCode.NOT_REACHABLE, run.exitCode, run.toString())
+            assertFalse("warning" in run.stderr || "APKSim" in run.stderr, run.stderr)
+            assertEquals(1, lookalike.forwards.size, adbd)
+        }
     }
 
     @Test
@@ -679,7 +906,15 @@ class DeviceFlowTest {
     }
 
     private companion object {
+        val UID: Long = (Files.getAttribute(Paths.get(System.getProperty("user.home")), "unix:uid") as Number).toLong()
+
+        fun fnv1a64(text: String): String {
+            var hash = -0x340d631b7bdddcdbL
+            for (byte in text.encodeToByteArray()) hash = (hash xor (byte.toLong() and 0xff)) * 0x100000001b3L
+            return java.lang.Long.toUnsignedString(hash, 16).padStart(16, '0')
+        }
         const val APP = "com.example.app"
+        const val OTHER_APP = "com.example.second"
         const val UDID = "90E767A1-5F25-4E8E-B1B2-D1A8F53295FA"
         const val IPHONE = "00008140-001A2B3C4D5E801E"
         val PROOF = "5e".repeat(32)

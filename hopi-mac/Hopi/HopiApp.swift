@@ -8,8 +8,20 @@ struct HopiApp: App {
         // Bodies opened in an editor live in this viewer's own folder until it quits; the folders of viewers that crashed go at launch.
         BodyFile.removeStale()
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
-                                               object: nil, queue: .main) { _ in BodyFile.removeAll() }
+                                               object: nil, queue: .main) { _ in
+            BodyFile.removeAll()
+            Forwards.removeAll()
+        }
+        // `kill` (SIGTERM) quits like Quit, so the adb forwards this viewer made go with it.
+        signal(SIGTERM, SIG_IGN)
+        let terminate = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        terminate.setEventHandler { NSApplication.shared.terminate(nil) }
+        terminate.resume()
+        Self.terminateSource = terminate
     }
+
+    /// Kept alive for the whole run: a released source stops delivering the signal.
+    nonisolated(unsafe) private static var terminateSource: DispatchSourceSignal?
 
     var body: some Scene {
         WindowGroup("Hopi") {

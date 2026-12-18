@@ -36,12 +36,17 @@ internal class CliEnvironment(
     usbmuxdSocket: Path = HostEnvironment.USBMUXD_SOCKET,
     /** Where JVM processes write `<pid>/bridge.json`, for `hopi apps`. */
     jvmBridgeRoot: Path? = null,
+    /** Where APKSim's host sockets are, and this user's uid: tests point them at their own. */
+    apksimSockets: Path? = null,
+    uid: Long? = null,
 ) {
-    val host: HostEnvironment = if (jvmBridgeRoot == null) {
-        HostEnvironment(processes, env, userHome, isMac, isExecutable, shutdownHooks, usbmuxdSocket = usbmuxdSocket)
-    } else {
-        HostEnvironment(processes, env, userHome, isMac, isExecutable, shutdownHooks, usbmuxdSocket = usbmuxdSocket, jvmBridgeRoot = jvmBridgeRoot)
-    }
+    val host: HostEnvironment = HostEnvironment(
+        processes, env, userHome, isMac, isExecutable, shutdownHooks,
+        usbmuxdSocket = usbmuxdSocket,
+        jvmBridgeRoot = jvmBridgeRoot ?: HostEnvironment(userHome = userHome).jvmBridgeRoot,
+        apksimSockets = apksimSockets ?: HostEnvironment(userHome = userHome).apksimSockets,
+        uid = uid ?: HostEnvironment(userHome = userHome).uid,
+    )
 
     companion object {
         /**

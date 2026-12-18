@@ -35,6 +35,14 @@ internal fun parseAdbDevices(output: String): List<AdbDevice> = output.lineSeque
     }
     .toList()
 
+/** `adb devices -l` names an APKSim (droidsim) endpoint by its model; [Apksim] checks the rest. */
+internal const val APKSIM_MODEL = "droidsim"
+
+/** The host simulator mode was turned off for an APKSim device the host detected. */
+internal fun apksimRefused(serial: String): String =
+    "APKSim host trust is off (--no-trust-host-simulator): $serial is an APKSim device, whose app " +
+        "runs as a host process without Android uid isolation, so Hopi does not connect to it (docs/APKSIM.md)"
+
 /** `adb forward tcp:0 …` prints the host port it picked, alone on a line. */
 internal fun parseForwardPort(output: String): Int? =
     output.trim().takeIf { it.isNotEmpty() && it.all(Char::isDigit) && it.length <= 5 }
@@ -61,11 +69,16 @@ internal fun parseUnixSocketBridges(output: String): List<String> = output.lineS
 
 private const val BRIDGE_SOCKET_PREFIX = "@hopi."
 
-private val WHITESPACE = Regex("\\s+")
-private val PROOF = Regex("[0-9a-f]{64}")
+/** What APKSim's adbd answers to `run-as`. */
+private const val DROIDSIM_RUN_AS = "run-as: not supported by droidsim adbd"
 
+private val WHITESPACE = Regex("\\s+")
 /** The proof file: the proof `hello` shows, then the key a client sends first. */
 private val PROOF_FILE = Regex("([0-9a-f]{64})\\n([0-9a-f]{64})")
+
+/** The proof file's two lines, or null when it is not one; its content is never echoed. */
+internal fun parseProofFile(text: String): BridgeSecrets? =
+    PROOF_FILE.matchEntire(text.trim())?.let { BridgeSecrets(it.groupValues[1], it.groupValues[2]) }
 
 /** What the app's bridge wrote to its private storage; never printed. */
 public class BridgeSecrets(public val proof: String, public val key: String) {
@@ -135,11 +148,19 @@ internal class Adb(private val path: Path, private val processes: ProcessRunner)
     fun readProof(serial: String, app: String): BridgeSecrets? {
         val packageName = app.substringBefore(':')
         val result = run("-s", serial, "exec-out", "run-as", packageName, "cat", "cache/hopi/$app.proof")
-        PROOF_FILE.matchEntire(result.stdout.trim())?.takeIf { result.exitCode == 0 }?.let { return BridgeSecrets(it.groupValues[1], it.groupValues[2]) }
+        if (result.exitCode == 0) parseProofFile(result.stdout)?.let { return it }
         // The app deletes the file when its bridge stops, and never wrote one if it never started.
         if ("No such file" in result.stdout || "No such file" in result.stderr) return null
-        // Whatever went wrong, a proof-like value is never echoed into the message.
-        val reason = visible(firstLine(result.stdout.takeUnless { PROOF.containsMatchIn(it) }.orEmpty() + "\n" + result.stderr))
+        // Neither stream is echoed: a partial or malformed file can still hold the key.
+        val notDebuggable = "run-as: package not debuggable: $packageName"
+        val reason = when {
+            result.stdout.trim() == notDebuggable || result.stderr.trim() == notDebuggable -> notDebuggable
+            DROIDSIM_RUN_AS in result.stdout || DROIDSIM_RUN_AS in result.stderr -> throw notReachable(
+                "$serial has no run-as (droidsim adbd), but Hopi could not detect APKSim from this host " +
+                    "(its adbd and engine processes), so it does not trust it (docs/APKSIM.md)",
+            )
+            else -> "the proof file is unreadable or malformed"
+        }
         throw notReachable(
             "cannot verify the bridge of $app on $serial: run-as $packageName could not read its proof ($reason); " +
                 "the app must be a debuggable build whose bridge started (another app may hold the socket name)",

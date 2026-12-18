@@ -27,6 +27,11 @@ nonisolated enum Adb {
         guard let adb = path else { return [] }
         var found: [Target] = []
         for (serial, model) in devices(adb) {
+            // APKSim, as the host itself detects it: no forward and no run-as, which it cannot serve.
+            if let simulated = Apksim.detect(serial: serial, model: model, app: nil) {
+                if let target = await apksimTarget(simulated) { found.append(target) }
+                continue
+            }
             let forwards = existingForwards(adb, serial: serial)
             let avd = avdName(adb, serial: serial)
             for app in bridges(adb, serial: serial) {
@@ -44,6 +49,29 @@ nonisolated enum Adb {
             }
         }
         return found
+    }
+
+    /// The app of an APKSim instance the host detected, unless host trust is off: its proof file
+    /// and its bridge socket are host files of this user (see [Apksim]).
+    private static func apksimTarget(_ simulated: Apksim.App) async -> Target? {
+        guard Apksim.trusted else { return nil }
+        let app = simulated.packageName
+        guard let secrets = Apksim.readProof(simulated, appId: app),
+              let socket = Apksim.socket(simulated, appId: app) else { return nil }
+        var endpoint = BridgeEndpoint(port: 0, token: secrets.key, proof: secrets.proof)
+        endpoint.unixSocket = socket
+        guard let hello = await Discovery.probe(endpoint), hello.app == app else { return nil }
+        return Target(kind: .android, app: app, device: "APKSim \(simulated.instance)",
+                      id: "apksim:\(simulated.instance):\(app)", endpoint: endpoint)
+    }
+
+    /// Why no Android app can be found: an APKSim device the host detects while host trust is off.
+    static func refusal() -> String? {
+        guard !Apksim.trusted, let adb = path else { return nil }
+        for (serial, model) in devices(adb) where Apksim.detect(serial: serial, model: model, app: nil) != nil {
+            return Apksim.refusal(serial: serial)
+        }
+        return nil
     }
 
     /// A target's id: the device and the app. An emulator's serial is only the port it took
@@ -122,6 +150,20 @@ nonisolated enum Forwards {
 
     static func remember(serial: String, remote: String, port: UInt16) {
         lock.withLock { ports["\(serial) \(remote)"] = port }
+    }
+
+    /// Removes every forward this viewer made, so none outlives it (another viewer or a CLI never
+    /// reuses them). Each is removed by its own device and host port, never with `--remove-all`.
+    static func removeAll() {
+        let made = lock.withLock { () -> [String: UInt16] in
+            defer { ports.removeAll() }
+            return ports
+        }
+        guard !made.isEmpty, let adb = Adb.path else { return }
+        for (key, port) in made {
+            guard let serial = key.split(separator: " ").first else { continue }
+            _ = Shell.data(adb, ["-s", String(serial), "forward", "--remove", "tcp:\(port)"])
+        }
     }
 }
 

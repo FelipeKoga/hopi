@@ -199,6 +199,8 @@ final class Session {
 
     private func streamLine(_ data: Data) {
         guard let type = try? JSONDecoder().decode(WireType.self, from: data).type else { return }
+        // Nothing but the hello counts until the hello proved this is the app's bridge.
+        if status == .connecting && type != "hello" { return }
         switch type {
         case "transaction":
             guard let summary = try? JSONDecoder().decode(Summary.self, from: data) else { return }

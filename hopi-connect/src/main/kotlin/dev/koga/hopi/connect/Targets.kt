@@ -33,6 +33,8 @@ public class BridgeEndpoint(
     public val transportLost: () -> String? = { null },
     /** Android: `hello` must carry the proof the app wrote to its private storage. */
     public val proof: ProofCheck? = null,
+    /** APKSim: the host socket that stands in for the app's abstract socket; null: [port] on loopback. */
+    public val unixSocket: Path? = null,
     private val cleanup: () -> Unit = {},
 ) : AutoCloseable {
     override fun close(): Unit = cleanup()
@@ -42,7 +44,12 @@ public class BridgeEndpoint(
 
 /** Finds the attached targets and opens the bridge endpoint a command asked for. */
 @HopiInternalApi
-public class Targets(private val environment: HostEnvironment) {
+public class Targets(
+    private val environment: HostEnvironment,
+    /** Trust the host for an app on a detected APKSim device (docs/APKSIM.md); off refuses it. */
+    private val trustHostSimulator: Boolean = true,
+) {
+    private val apksim by lazy { Apksim(environment.processes, environment.uid, environment.apksimSockets) }
     private val adb: Adb? by lazy { locateAdb(environment)?.let { Adb(it, environment.processes) } }
     private val simctl: Simctl? by lazy {
         if (environment.isMac && environment.isExecutable(Simctl.XCRUN)) Simctl(Simctl.XCRUN, environment.processes) else null
@@ -143,11 +150,48 @@ public class Targets(private val environment: HostEnvironment) {
         }
     }
 
+    /**
+     * Why no app was found when an APKSim device was detected and host trust is off: [apps] skips
+     * it (docs/APKSIM.md). Null otherwise.
+     */
+    public fun apksimRefusal(platform: Platform? = null, device: String? = null): String? {
+        if (trustHostSimulator || platform != null && platform != Platform.Android) return null
+        val serial = discover { androidDevices() }
+            ?.firstOrNull { (device == null || it.serial == device) && apksim.detect(it, null) != null }
+            ?.serial ?: return null
+        return apksimRefused(serial)
+    }
+
     /** A tool that fails while inferring counts as having no targets; an explicit platform reports it. */
     private fun <T> discover(list: () -> List<T>?): List<T>? = try {
         list()
     } catch (_: CliException) {
         emptyList()
+    }
+
+    /**
+     * The app's bridge on APKSim: its proof file and its socket are host files of this user, read
+     * without run-as or adb forward, which APKSim cannot serve. The key still goes first and the
+     * proof is still checked; what the host cannot prove is that only the app holds them, since
+     * any process of this user can read the instance's files.
+     */
+    private fun openApksim(simulated: ApksimApp, app: String): BridgeEndpoint {
+        val unreachable = "app not running or agentBridge = false: no bridge answers for $app on APKSim instance ${simulated.instance}"
+        val secrets = apksim.readProof(simulated, app) ?: throw notReachable(unreachable)
+        val socket = apksim.socket(simulated, app) ?: throw notReachable(unreachable)
+        return BridgeEndpoint(
+            port = 0,
+            token = secrets.key,
+            platform = Platform.Android,
+            app = app,
+            unreachableMessage = unreachable,
+            proof = ProofCheck(
+                expected = { secrets.proof },
+                mismatch = "the socket of $app on APKSim instance ${simulated.instance} is not $app's bridge (its hello lacks the proof $app wrote); " +
+                    "if $app just restarted, run the command again",
+            ),
+            unixSocket = socket,
+        )
     }
 
     private fun openAndroid(app: String, device: String?): BridgeEndpoint {
@@ -159,6 +203,14 @@ public class Targets(private val environment: HostEnvironment) {
             kind = "Android device",
             none = "no Android device is ready: start an emulator or connect a phone (adb devices)",
         )
+        // APKSim, as the host itself detects it: no forward and no run-as, which it cannot serve.
+        devices.firstOrNull { it.serial == serial }?.let { apksim.detect(it, null) }?.let { simulated ->
+            if (!trustHostSimulator) throw notReachable(apksimRefused(serial))
+            if (simulated.packageName != app.substringBefore(':')) {
+                throw notReachable("$app is not running on APKSim instance ${simulated.instance} ($serial runs ${simulated.packageName})")
+            }
+            return openApksim(simulated, app)
+        }
         val socketName = "hopi.$app"
         val unreachable = "app not running or agentBridge = false: nothing serves localabstract:$socketName on $serial"
         // The hook is registered before the forward exists. A SIGINT while adb forward runs reaches
@@ -323,7 +375,14 @@ public class Targets(private val environment: HostEnvironment) {
         val found = ArrayList<FoundApp>()
         if (platform == null || platform == Platform.Android) {
             discover { androidDevices() }?.filter { it.isReady && (device == null || it.serial == device) }?.let(::onePerPhone)?.forEach { d ->
-                androidBridges(d.serial).forEach { app -> found += FoundApp(Platform.Android, d.serial, d.model ?: d.serial, app, null) }
+                val simulated = apksim.detect(d, null)
+                if (simulated != null) {
+                    if (trustHostSimulator && probe { openApksim(simulated, simulated.packageName) } == simulated.packageName) {
+                        found += FoundApp(Platform.Android, d.serial, "APKSim ${simulated.instance}", simulated.packageName, null)
+                    }
+                } else {
+                    androidBridges(d.serial).forEach { app -> found += FoundApp(Platform.Android, d.serial, d.model ?: d.serial, app, null) }
+                }
             }
         }
         if (platform == null || platform == Platform.Ios) {
@@ -373,8 +432,12 @@ public class Targets(private val environment: HostEnvironment) {
         } catch (_: CliException) {
             return null
         }
+        return probe { BridgeEndpoint(port, token, platform, null, "") }
+    }
+
+    private fun probe(endpoint: () -> BridgeEndpoint): String? {
         return try {
-            BridgeClient.connect(BridgeEndpoint(port, token, platform, null, ""), PROBE_TIMEOUT_MS).use { client ->
+            BridgeClient.connect(endpoint(), PROBE_TIMEOUT_MS).use { client ->
                 client.handshake(null).json.str("app")?.takeIf { TargetIds.APP.matches(it) }
             }
         } catch (_: CliException) {

@@ -8,6 +8,8 @@ nonisolated struct BridgeEndpoint: Sendable, Hashable {
     var proof: String? = nil
     /// An iPhone on USB: usbmuxd's id for it; [port] is then the bridge's port on the iPhone.
     var usbDevice: Int? = nil
+    /// An app on APKSim: the host socket of its bridge ([port] is then unused).
+    var unixSocket: String? = nil
 
     init(port: UInt16, token: String, proof: String?) {
         self.port = port
@@ -53,6 +55,9 @@ nonisolated enum Discovery {
         let files = await fileTargets()
         return await android + iphones + files
     }
+
+    /// Why no app was found, when that is a choice: an APKSim device while host trust is off.
+    @concurrent static func refusal() async -> String? { Adb.refusal() }
 
     private static func fileTargets() async -> [Target] {
         let candidates = jvmFiles() + simulatorFiles()

@@ -1368,6 +1368,8 @@ scripts. What changed, by the plan's stage:
 
 ## Building
 
+To run an app on APKSim (host trust mode, its risk and how to turn it off), see [APKSim](APKSIM.md).
+
 JDK 17, Gradle through `./gradlew` (9.7.1), Kotlin 2.2.21, Compose Multiplatform 1.12.0 (1.10.3 in
 the sample, whose iOS klibs Kotlin/Native 2.2 reads), Ktor 3.3.3 (`-Phopi.ktorForward=true` runs
 `hopi-network`'s and `hopi-ktor`'s tests on 3.5.2). `./gradlew check` runs the tests (including the

@@ -14,7 +14,7 @@ internal enum class Ids { NONE, ONE, MANY }
 
 internal enum class Command(val wireName: String, val ids: Ids, val flags: Set<String>) {
     Devices("devices", Ids.NONE, setOf("--json", "--platform")),
-    Apps("apps", Ids.NONE, setOf("--json", "--platform", "--device")),
+    Apps("apps", Ids.NONE, setOf("--json", "--platform", "--device", "--no-trust-host-simulator")),
     Diagnose("diagnose", Ids.NONE, TARGET_FLAGS + "--json"),
     Timeline("timeline", Ids.NONE, TARGET_FLAGS + setOf("--json", "--limit", "--source", "--grep")),
     List("list", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--json", "--limit", "--since")),
@@ -24,7 +24,7 @@ internal enum class Command(val wireName: String, val ids: Ids, val flags: Set<S
     Curl("curl", Ids.ONE, TARGET_FLAGS),
     Clear("clear", Ids.NONE, TARGET_FLAGS + "--json"),
     Export("export", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--format", "--limit", "--since", "--output")),
-    Viewer("viewer", Ids.NONE, setOf("--app", "--platform", "--device")),
+    Viewer("viewer", Ids.NONE, setOf("--app", "--platform", "--device", "--no-trust-host-simulator")),
     Mark("mark", Ids.NONE, TARGET_FLAGS + "--json"),
     MockAdd("mock add", Ids.NONE, RULE_FLAGS + setOf("--status", "--header", "--body", "--from", "--delay")),
     FailAdd("fail add", Ids.NONE, RULE_FLAGS + setOf("--with", "--after")),
@@ -94,7 +94,7 @@ internal val REPEATABLE: Set<String> = setOf(
 
 /** Flags without a value. */
 private val SWITCHES = setOf(
-    "--json", "--disabled", "--allow-other-origin", "--full-bodies", "--headers-only", "--frames", "--hangs", "--cpu", "--memory", "--no-expiry", "--threads", "--pss", "--samples", "--fps", "--on", "--off",
+    "--json", "--no-trust-host-simulator", "--disabled", "--allow-other-origin", "--full-bodies", "--headers-only", "--frames", "--hangs", "--cpu", "--memory", "--no-expiry", "--threads", "--pss", "--samples", "--fps", "--on", "--off",
 )
 
 /** `perf start` and `perf stop`: one switch per monitor, named as on the wire. */
@@ -108,7 +108,7 @@ private val REQUEST_EDIT_FLAGS: Set<String>
         "--method", "--host", "--port", "--path", "--set-query", "--remove-query", "--set-header", "--add-header", "--remove-header", "--body",
     )
 
-private val TARGET_FLAGS: Set<String> get() = setOf("--app", "--platform", "--device", "--bridge-file")
+private val TARGET_FLAGS: Set<String> get() = setOf("--app", "--platform", "--device", "--bridge-file", "--no-trust-host-simulator")
 
 /** `hopi events`: an exact provider and an exact event name (docs/design/analytics-debugger.md). */
 private val EVENT_FILTER_FLAGS: Set<String> get() = setOf("--provider", "--name")
@@ -359,6 +359,8 @@ internal val USAGE_TEXT: String = """
     |  --device <id>           adb serial, simulator UDID or USB iPhone UDID, when several are attached;
     |                          an iPhone is picked unnamed only when no adb device or simulator is ready
     |  --bridge-file <path>    bridge.json of a JVM process (implies --platform jvm)
+    |  --no-trust-host-simulator  refuse an app on a detected APKSim device instead of trusting the
+    |                          host for it (on by default; docs/APKSIM.md)
     |  --json                  NDJSON output, one object per line (the stable contract for agents);
     |                          null fields left out; a failure is also one object on stderr:
     |                          {"type":"error","exit":2,"code":"not_reachable","message":...}

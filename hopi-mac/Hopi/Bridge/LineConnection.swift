@@ -23,7 +23,11 @@ final class LineConnection {
     static let answerTimeout: TimeInterval = 10
 
     init(endpoint: BridgeEndpoint) {
-        if let device = endpoint.usbDevice {
+        if let path = endpoint.unixSocket {
+            // An app on APKSim: the host socket that stands in for its abstract socket.
+            connection = NWConnection(to: .unix(path: path), using: .tcp)
+            usbmuxConnect = nil
+        } else if let device = endpoint.usbDevice {
             // An iPhone on USB: usbmuxd's socket, turned into a stream to the bridge's port.
             connection = NWConnection(to: .unix(path: Usbmux.socketPath), using: .tcp)
             usbmuxConnect = Usbmux.connect(device: device, port: endpoint.port)

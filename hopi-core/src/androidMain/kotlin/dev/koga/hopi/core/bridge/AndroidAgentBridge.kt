@@ -17,13 +17,18 @@ import kotlin.concurrent.thread
 /**
  * `LocalServerSocket` on the abstract name `hopi.<process name>`: no TCP listener, and the
  * kernel reports each peer's uid. Only the shell uid (adbd forwarding the CLI's `adb forward`) and
- * the app's own uid are served; anything else is closed unread. adbd forwards whatever reaches the
+ * the app's own uid are served (every peer on APKSim, see [AndroidPeers]); anything else is closed unread. adbd forwards whatever reaches the
  * forward's port on the host, so a connection also sends the key of the proof file first, as a
  * token transport's token. The name itself is not owned by anyone, so `hello` carries the file's
  * proof (see [BridgeInfo.proof]).
  */
 private class AndroidListener(private val socket: LocalServerSocket) : BridgeListener {
     private val ownUid = Process.myUid()
+
+    /** APKSim shows every peer as the host user; the key line still decides (docs/APKSIM.md). */
+    private val hostSimulator = AndroidPeers.hostSimulator(Build.MODEL, Build.HARDWARE).also {
+        if (it) emitBridgeNotice("agent bridge on APKSim (droidsim): peers are host processes, so only the key decides", null)
+    }
 
     override fun accept(): BridgeConnection? {
         while (true) {
@@ -33,7 +38,7 @@ private class AndroidListener(private val socket: LocalServerSocket) : BridgeLis
             } catch (_: IOException) {
                 -1
             }
-            if (uid == SHELL_UID || uid == ownUid) return LocalConnection(client)
+            if (AndroidPeers.admits(uid, ownUid, hostSimulator)) return LocalConnection(client)
             try {
                 client.close()
             } catch (_: IOException) {
@@ -48,10 +53,6 @@ private class AndroidListener(private val socket: LocalServerSocket) : BridgeLis
     // closes it otherwise, and LocalServerSocket.close() may not unblock a parked accept().
     override fun close() {
         if (closed.compareAndSet(false, true)) socket.close()
-    }
-
-    private companion object {
-        const val SHELL_UID = 2000
     }
 }
 

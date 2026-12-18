@@ -65,6 +65,8 @@ final class Viewer {
 
     private(set) var targets: [Target] = []
     private(set) var scanning = false
+    /// Why no app can be found: an APKSim device the host detected while host trust is off; nil otherwise.
+    private(set) var refusal: String?
     private(set) var session: Session?
     var selectedTarget: Target.ID? {
         didSet {
@@ -76,9 +78,12 @@ final class Viewer {
     @ObservationIgnored private var scanSelecting = false
     @ObservationIgnored private var runningScan: Task<Void, Never>?
     @ObservationIgnored private let discover: @Sendable () async -> [Target]
+    @ObservationIgnored private let refuse: @Sendable () async -> String?
 
-    init(discover: @escaping @Sendable () async -> [Target] = { await Discovery.scan() }) {
+    init(discover: @escaping @Sendable () async -> [Target] = { await Discovery.scan() },
+         refuse: @escaping @Sendable () async -> String? = { await Discovery.refusal() }) {
         self.discover = discover
+        self.refuse = refuse
     }
 
     /// The rows selected in the table: one opens its detail, two compare, more only a message.
@@ -124,6 +129,7 @@ final class Viewer {
     private func findTargets() async {
         scanning = true
         targets = await discover()
+        refusal = targets.isEmpty ? await refuse() : nil
         scanning = false
         scanSelecting = true
         defer { scanSelecting = false }
