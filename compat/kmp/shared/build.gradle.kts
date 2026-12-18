@@ -22,7 +22,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation("io.github.felipekoga.hopi:hopi-ktor:0.1.0")
+            implementation("io.github.felipekoga.hopi:hopi-ktor:0.2.0")
             implementation("io.ktor:ktor-client-core:$ktor")
         }
     }
@@ -30,6 +30,6 @@ kotlin {
 
 // The runtimes, Debug frameworks only, declared as an Android app declares them.
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.1.0")
-    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.1.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.2.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.2.0")
 }

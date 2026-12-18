@@ -75,7 +75,7 @@ Hopi is published to Maven Central, the Gradle plugin included (it is not on the
 Portal), from its first tagged release on ([`docs/RELEASING.md`](RELEASING.md); until that
 release is out, publish it [from source](#from-source)). Every artifact has the group
 `io.github.felipekoga.hopi` and the version of `hopi.version` in this repository's
-`gradle.properties` (`0.1.0`, the plugin's version too); use one version for every Hopi artifact
+`gradle.properties` (`0.2.0`, the plugin's version too); use one version for every Hopi artifact
 (on Android the plugin holds every Hopi module of a debuggable build type at its own version). In
 your app's `settings.gradle.kts`, `mavenCentral()` goes in both repository lists, the plugins' (for
 the plugin and its marker) and the dependencies' (for the libraries you name and, on iOS,
@@ -102,11 +102,11 @@ Then the plugin, in the module the platform sections below name:
 
 ```kotlin
 plugins {
-    id("io.github.felipekoga.hopi") version "0.1.0"
+    id("io.github.felipekoga.hopi") version "0.2.0"
 }
 ```
 
-and the libraries by their coordinates, `io.github.felipekoga.hopi:<artifact>:0.1.0` (the runtimes
+and the libraries by their coordinates, `io.github.felipekoga.hopi:<artifact>:0.2.0` (the runtimes
 `hopi-network` and `hopi-perf` as `debugImplementation`, on Android and in a KMP module for iOS;
 where your code calls them,
 `hopi-api`, `hopi-ktor`, `hopi-start`; [What an app adds](#what-an-app-adds) says which an app
@@ -213,7 +213,7 @@ module or a library): the plugin fails an Android release
 variant whose runtime classpath holds `hopi-core`, `hopi-network`, `hopi-perf`, `hopi-analytics`, `hopi-logs` or `hopi-start`, and
 the iOS release guard a Release framework link whose classpath does. Each KMP artifact has its
 Android, JVM, `iosArm64` and `iosSimulatorArm64` publications with sources and Gradle module
-metadata (`hopi-start` has the JVM and the two iOS ones), so `io.github.felipekoga.hopi:hopi-ktor:0.1.0` in
+metadata (`hopi-start` has the JVM and the two iOS ones), so `io.github.felipekoga.hopi:hopi-ktor:0.2.0` in
 `commonMain` resolves the right one per target.
 
 The `hopi` CLI, which reads a running app's records (headers, bodies) and drives its rules, is
@@ -229,16 +229,16 @@ LeakCanary:
 ```kotlin
 plugins {
     id("com.android.application")
-    id("io.github.felipekoga.hopi") version "0.1.0"
+    id("io.github.felipekoga.hopi") version "0.2.0"
 }
 
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.1.0")   // network capture and rules
-    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.1.0")      // optional: performance monitors
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.2.0")   // network capture and rules
+    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.2.0")      // optional: performance monitors
 }
 ```
 
-(or `id("io.github.felipekoga.hopi") version "0.1.0" apply false` in the root `build.gradle.kts`
+(or `id("io.github.felipekoga.hopi") version "0.2.0" apply false` in the root `build.gradle.kts`
 and `id("io.github.felipekoga.hopi")` here.) That is the whole setup. The plugin adds no runtime:
 it reads which runtimes the variant's runtime configuration declares (this module's dependencies,
 not what they bring transitively), and in a debuggable variant generates the start configuration
@@ -270,7 +270,7 @@ runtimes.
 Every release variant also gets the release guard, `hopiReleaseGuard<Variant>`, which runs before
 the variant's build (before any compile or dex task of the variant) and fails it when its runtime
 classpath holds `hopi-core`, `hopi-network`, `hopi-perf`, `hopi-analytics`, `hopi-logs` or `hopi-start`, as a project or by its
-coordinates, naming each with what brings it (`io.github.felipekoga.hopi:hopi-network:0.1.0 (via project ':sdk')`)
+coordinates, naming each with what brings it (`io.github.felipekoga.hopi:hopi-network:0.2.0 (via project ':sdk')`)
 and saying which to declare as `debugImplementation` instead of `implementation` or
 `<buildType>Implementation` (those something other than a runtime brings, not the `hopi-core` a
 runtime brings with it), in your module or the one that brings it. There is no opt-out. A runtime
@@ -321,8 +321,8 @@ plugins {
 }
 
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.1.0")   // URLSession capture and rules
-    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.1.0")      // optional: performance monitors
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.2.0")   // URLSession capture and rules
+    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.2.0")      // optional: performance monitors
 }
 ```
 
@@ -436,7 +436,7 @@ be compiled either, so it sits in a source folder of its own, which a stand-in r
 ```kotlin
 // desktop/build.gradle.kts
 val hopiEnabled = providers.gradleProperty("hopi.enabled").orNull?.toBoolean() ?: false
-val v = "0.1.0"
+val v = "0.2.0"
 dependencies {
     implementation("io.github.felipekoga.hopi:hopi-ktor:$v")
     if (hopiEnabled) implementation("io.github.felipekoga.hopi:hopi-start:$v")
@@ -850,7 +850,7 @@ measured so far under "As built"). Nothing is persisted or sent anywhere: the da
 bounded rings in memory.
 
 Android, with the `io.github.felipekoga.hopi` plugin: declare
-`debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.1.0")` and the plugin lists perf's
+`debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.2.0")` and the plugin lists perf's
 tool in debug builds, which registers the monitors, so the CLI, the macOS viewer and `HopiPerf`
 can start them with no other code; without it `HopiPerf` does nothing in any build, since only
 perf's tool registers its runtime. `perf { }` holds the monitors' settings only. `autoStart`
@@ -874,7 +874,7 @@ hopi {
 
 iOS: `Hopi.shared.start()` (see [iOS](#ios-every-urlsession-request-automatically)) registers
 the monitors, none started, only when the shared module declares
-`debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.1.0")`, as on Android, so the CLI, the macOS viewer and `HopiPerf` can start them with no other code
+`debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.2.0")`, as on Android, so the CLI, the macOS viewer and `HopiPerf` can start them with no other code
 (`perf { remoteControl = false }` refuses the bridge's starts and stops); with it,
 `xcrun simctl launch booted <bundle id> -hopiPerf frames,hangs` starts monitors at launch.
 
@@ -940,8 +940,7 @@ against them; see [Sample app](#sample-app) and `benchmark/perf/`.
 
 Checks the screen in front against what a screen reader would get. Android 14 (API 34) or newer,
 and iOS; debug builds only. Add the runtime beside `hopi-network`, in the Android app module or in
-the KMP module that builds the iOS framework (not in 0.1.0; it comes with the next release, or
-build from source):
+the KMP module that builds the iOS framework.
 
 ```kotlin
 dependencies {
@@ -991,8 +990,7 @@ Design and measured cost: [accessibility-audit.md](design/accessibility-audit.md
 
 A live list of the events your analytics wrapper sends, in debug builds only. Hopi reads no traffic:
 it shows what your code passes to `HopiAnalytics.track`, and nothing an SDK logs by itself. Off by
-default (not in 0.1.0; it comes with the next release, or build from source). Add the runtime and
-turn it on:
+default. Add the runtime and enable analytics in your debug build.
 
 ```kotlin
 hopi {
@@ -1099,8 +1097,8 @@ Requests without start times on older bridges are skipped. No source is enabled 
 
 ## Logs
 
-Your app's log lines next to its requests and analytics events, in debug builds only. Off by default
-(not in 0.1.0; it comes with the next release, or build from source). Add the runtime and turn it on:
+View your app's log lines next to requests and analytics events in debug builds. Logs are off by
+default. Add the runtime and enable logging in your debug build.
 
 ```kotlin
 hopi {
@@ -1306,7 +1304,7 @@ scripts. What changed, by the plan's stage:
 
 - 2026-11-05: the app names its runtimes, debug only, as with LeakCanary, on Android and iOS alike.
   The plugin no longer chooses them: add
-  `debugImplementation("io.github.felipekoga.hopi:hopi-network:0.1.0")` and, for the monitors,
+  `debugImplementation("io.github.felipekoga.hopi:hopi-network:0.2.0")` and, for the monitors,
   `hopi-perf` likewise, in the Android application module and in the KMP shared module whose
   framework iOS links, and drop `perf { enabled }` and `network { enabled }`, which no longer exist
   (`network { }` and `perf { }` keep their other settings). A custom debuggable Android build type
