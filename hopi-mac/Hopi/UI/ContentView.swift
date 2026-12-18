@@ -95,6 +95,16 @@ struct ContentView: View {
                     }
                 }
             }
+        } else if let refusal = viewer.refusal {
+            ContentUnavailableView {
+                Label("APKSim Host Trust Is Off", systemImage: "exclamationmark.shield")
+            } description: {
+                Text(refusal)
+                    .accessibilityIdentifier("apksim-refusal")
+            } actions: {
+                Button("Look Again") { Task { await viewer.scan() } }
+                    .disabled(viewer.scanning)
+            }
         } else {
             ContentUnavailableView {
                 Label(viewer.targets.isEmpty ? "No Apps Found" : "No App Selected", systemImage: "network")

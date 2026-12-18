@@ -1804,6 +1804,19 @@ as log lines and analytics events; it is absent on an older app.
 
 The app runs a bridge server; the host CLI connects to it.
 
+#### Threat model
+
+The bridge serves the developer of a debug build on their own machine. It trusts **the host user**
+(any process running as the macOS or Linux user that runs the CLI or the viewer) and **adb** (the
+adb server and whatever it is connected to). Every transport keeps out other apps on the device,
+web pages that reach host loopback and anything that has neither the key nor the token; none tries
+to keep out a process of the host user, which can read the same files the CLI reads. Out of scope:
+other users of the same Mac, an adb server shared with others or reached over the network (adb over
+Wi-Fi to a phone included: adbd forwards anyone who reaches it), and apps on the device that run
+code as the shell uid (Shizuku and similar). Nothing needs a manual step: the CLI and the viewer
+find each target, its key or token and its socket by themselves, so agents can use them
+unattended.
+
 - **Android:** `LocalServerSocket` on the abstract name `hopi.<process name>` (the
   applicationId for the main process, see below). No TCP listener; a key as the first line.
   Each accepted connection's peer uid (`LocalSocket.peerCredentials.uid`) must be the shell uid
@@ -1839,6 +1852,15 @@ categories (`avc: denied { connectto } … tclass=unix_stream_socket`, the calle
   logs `agent bridge failed to start: the abstract socket @hopi.<name> is already bound
   (another process, possibly another app, holds it; …)`; the CLI then reports the bridge as
   unverifiable. A squatter can still deny the bridge (it holds the name), never impersonate it.
+  The key itself goes to whatever holds the name: a squatter learns this start's key, which opens
+  nothing (the real bridge never started), and is refused by the proof check.
+- **APKSim** (droidsim, [APKSIM.md](APKSIM.md)): the app runs as one macOS process, so adb forward,
+  `run-as` and the uid check cannot work there. The CLI and the viewer detect APKSim from their own
+  view of the host (the adb serial, the listening adbd and the engine process, all of this user),
+  read the proof file as a host file and connect to the engine's host socket for `@hopi.<app>`;
+  the key and the proof work as above. On droidsim the runtime reads the key line from any peer
+  (`AndroidPeers`). Host trust mode is on by default, silent at run time (its risk is in APKSIM.md);
+  `--no-trust-host-simulator` refuses it.
 - **iOS simulator:** macOS caps `sun_path` at 104 bytes and simulator container paths are longer, so
   the bridge listens on `127.0.0.1` port 0 (loopback only, never `0.0.0.0`) and writes
   `{"port":N,"token":"…"}` to `<app data container>/Library/Caches/hopi/bridge.json`. The CLI

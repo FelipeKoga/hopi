@@ -32,6 +32,7 @@ import dev.koga.hopi.connect.RemotePerfSummary
 import dev.koga.hopi.connect.RemotePerfThread
 import dev.koga.hopi.connect.RuleClient
 import dev.koga.hopi.connect.SlowClientException
+import dev.koga.hopi.connect.Targets
 import dev.koga.hopi.connect.str
 import dev.koga.hopi.connect.long
 import dev.koga.hopi.connect.bool
@@ -140,6 +141,8 @@ internal const val DEFAULT_STACK_FRAMES: Int = 20
 /** `perf snapshot` shows the newest this many events. */
 internal const val DEFAULT_SNAPSHOT_EVENTS: Int = 20
 
+internal const val NO_HOST_TRUST = "--no-trust-host-simulator"
+
 private const val NO_APPS = "no app with a Hopi bridge found: run a debug build of the app (hopi devices lists the targets)"
 
 /** Precedes a `curl` command whose request held control characters, now shown as `\uXXXX`. */
@@ -206,6 +209,7 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
     private fun viewer() {
         if (!environment.host.isMac) throw usageError("viewer is macOS only: the viewer is a macOS app; on other systems use list, tail and get")
         val target = listOfNotNull(
+            if (NO_HOST_TRUST in args.switches) listOf(NO_HOST_TRUST) else null,
             args.app?.let { listOf("--app", it) },
             args.platform?.let { listOf("--platform", it.id) },
             args.device?.let { listOf("--device", it) },
@@ -690,7 +694,7 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
     private inline fun withRules(block: (RuleClient) -> Unit) = withBridge(request = null) { client -> block(RuleClient(client)) }
 
     private fun devices() {
-        val targets = Targets(environment)
+        val targets = hostTargets()
         val lines = mutableListOf<List<String?>>()
         if (args.platform != Platform.Ios) {
             listOrNote("adb") { targets.androidDevices() }?.forEach {
@@ -1131,8 +1135,10 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
     }
 
     private fun apps() {
-        val found = Targets(environment).apps(args.platform, args.device)
+        val targets = hostTargets()
+        val found = targets.apps(args.platform, args.device)
         // Exit 2, as every command that finds no app: an agent tests the exit code, not the text.
+        if (found.isEmpty()) targets.apksimRefusal(args.platform, args.device)?.let { throw notReachable(it) }
         if (found.isEmpty()) throw notReachable("$NO_APPS; an iPhone on USB is not listed: pass its --device and --app")
         if (args.json) {
             found.forEach { out.line(appLine(it)) }
@@ -1147,12 +1153,12 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
      * found the same way, by --app when given. Several or none stop with the list.
      */
     private fun openTarget(): BridgeEndpoint {
-        val targets = Targets(environment)
+        val targets = hostTargets()
         if (args.bridgeFile != null || args.app != null && args.platform != Platform.Jvm) return targets.open(args)
         val found = targets.apps(args.platform, args.device).filter { args.app == null || it.app == args.app }
         val app = when (found.size) {
             1 -> found[0]
-            0 -> throw notReachable("${args.command.wireName}: $NO_APPS; an iPhone on USB needs --app")
+            0 -> throw notReachable(targets.apksimRefusal(args.platform, args.device) ?: "${args.command.wireName}: $NO_APPS; an iPhone on USB needs --app")
             else -> throw AmbiguousTargetException(
                 found,
                 "several apps have a Hopi bridge, pass one: " +
@@ -1161,6 +1167,9 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         }
         return targets.open(app.platform, app.app, app.device, app.bridgeFile)
     }
+
+    /** Host trust for a detected APKSim device is on unless --no-trust-host-simulator (docs/APKSIM.md). */
+    private fun hostTargets(): Targets = Targets(environment.host, trustHostSimulator = NO_HOST_TRUST !in args.switches)
 
     private inline fun <T> withBridge(request: String?, block: (BridgeClient) -> T): T =
         openTarget().use { endpoint ->

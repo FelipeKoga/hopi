@@ -177,13 +177,24 @@ public class BridgeClient private constructor(
         private val HELLO = request("hello").endObject().toString()
 
         public fun connect(endpoint: BridgeEndpoint, readTimeoutMs: Int): BridgeClient {
-            val socket = Socket()
+            val unix = endpoint.unixSocket
+            return connect(endpoint, readTimeoutMs) {
+                if (unix != null) {
+                    UnixRelay.open(unix, CONNECT_TIMEOUT_MS)
+                } else {
+                    Socket().also { it.connect(InetSocketAddress(LOOPBACK, endpoint.port), CONNECT_TIMEOUT_MS) }
+                }
+            }
+        }
+
+        private fun connect(endpoint: BridgeEndpoint, readTimeoutMs: Int, open: () -> Socket): BridgeClient {
+            var socket: Socket? = null
             try {
-                socket.connect(InetSocketAddress(LOOPBACK, endpoint.port), CONNECT_TIMEOUT_MS)
+                socket = open()
                 socket.soTimeout = readTimeoutMs
                 socket.tcpNoDelay = true
             } catch (_: IOException) {
-                socket.close()
+                socket?.close()
                 throw notReachable(endpoint.unreachableMessage)
             }
             return BridgeClient(socket, endpoint, readTimeoutMs)

@@ -84,6 +84,10 @@ public class HostEnvironment(
     public val usbmuxdSocket: Path = USBMUXD_SOCKET,
     /** Where JVM processes on this host write `<pid>/bridge.json` (the JVM bridge's default directory). */
     public val jvmBridgeRoot: Path = Paths.get(System.getProperty("java.io.tmpdir") ?: "/tmp", "hopi"),
+    /** Where APKSim puts the host sockets that stand in for its apps' abstract sockets. */
+    public val apksimSockets: Path = Paths.get("/tmp"),
+    /** This user's uid (the owner of the home directory), null when the file system cannot tell. */
+    public val uid: Long? = Apksim.ownerUid(Paths.get(userHome)),
 ) {
     public companion object {
         /** Where macOS's usbmuxd (launchd starts it on demand) listens. */

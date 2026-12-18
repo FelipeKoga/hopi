@@ -30,9 +30,12 @@ nonisolated enum Usbmux {
         message(["MessageType": "Connect", "DeviceID": id, "PortNumber": Int(port.bigEndian)])
     }
 
-    /// The `Result` of a reply body (the bytes after the header); 0 is success.
+    /// The code of a `Result` reply body (the bytes after the header), its `Number` as usbmuxd and
+    /// the CLI's client spell it; 0 is success.
     static func result(_ body: Data) -> Int? {
-        (try? PropertyListSerialization.propertyList(from: body, format: nil) as? [String: Any])?["Result"] as? Int
+        guard let reply = try? PropertyListSerialization.propertyList(from: body, format: nil) as? [String: Any],
+              reply["MessageType"] as? String == "Result" else { return nil }
+        return reply["Number"] as? Int
     }
 
     /// The body length a 16-byte header announces.

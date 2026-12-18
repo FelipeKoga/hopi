@@ -37,6 +37,8 @@ internal fun runCapturing(
     executables: Set<Path> = emptySet(),
     usbmuxdSocket: Path = NO_USBMUXD,
     jvmBridgeRoot: Path = Paths.get("/hopi-test/no-jvm-bridges"),
+    apksimSockets: Path? = null,
+    uid: Long? = null,
 ): CliRun {
     val stdout = ByteArrayOutputStream()
     val stderr = ByteArrayOutputStream()
@@ -52,6 +54,8 @@ internal fun runCapturing(
         readTimeoutMs = 10_000,
         usbmuxdSocket = usbmuxdSocket,
         jvmBridgeRoot = jvmBridgeRoot,
+        apksimSockets = apksimSockets,
+        uid = uid,
     )
     val code = runCli(argv.toList(), environment)
     return CliRun(code, stdout.toString(Charsets.UTF_8), stderr.toString(Charsets.UTF_8))
