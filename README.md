@@ -18,27 +18,27 @@ native macOS viewer and a CLI built for AI agents.
   included), Ktor on the JVM. No per-client code.
 - **Rules**: mock, fail, delay or edit requests and responses; kept across restarts in debug builds, bodies included (they can hold tokens and personal data; turn it off with `persistRules = false`).
 - **Performance**: frames, hangs (with main-thread stacks), CPU and memory, off until started.
-- **Accessibility audit** (Android 14+ and iOS, not in 0.1.0): missing labels, small touch targets,
+- **Accessibility audit** (Android 14+ and iOS): missing labels, small touch targets,
   unlabeled inputs and focus order, plus the screen's accessibility tree.
-- **Analytics events** (not in 0.1.0): what your analytics wrapper sends, live, with every value; off by default.
-- **Logs** (not in 0.1.0): your app's log lines next to its requests and events, on one time line; off by default.
+- **Analytics events**: what your analytics wrapper sends, live, with every value; off by default.
+- **Logs**: your app's log lines next to its requests and events, on one time line; off by default.
 - **Safe by default**: credentials redacted everywhere, nothing leaves the device, no runtime in
   release builds, zero cost while idle.
 
 ## Setup
 
-Group `io.github.felipekoga.hopi`, version `0.1.0`, from `mavenCentral()` (plugin included; add it
-to `pluginManagement` too). Before the first release: `./gradlew publishToMavenLocal` here and
-`mavenLocal()` in your repositories.
+Use version `0.2.0` for the plugin and every library in `io.github.felipekoga.hopi`. Add
+`mavenCentral()` to both `pluginManagement` and your dependency repositories. If this version
+is still awaiting publication, follow the [source build instructions](docs/GUIDE.md#from-source).
 
 **Android** (application module):
 
 ```kotlin
-plugins { id("io.github.felipekoga.hopi") version "0.1.0" }
+plugins { id("io.github.felipekoga.hopi") version "0.2.0" }
 
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.1.0")
-    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.1.0")   // optional
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.2.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.2.0")   // optional
 }
 ```
 

@@ -24,7 +24,7 @@ pluginManagement {
     }
     plugins {
         id("org.jetbrains.kotlin.multiplatform") version kgp
-        id("io.github.felipekoga.hopi") version "0.1.0"
+        id("io.github.felipekoga.hopi") version "0.2.0"
     }
 }
 

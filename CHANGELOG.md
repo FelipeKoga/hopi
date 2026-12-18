@@ -6,7 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
 ### Added
+- The CLI and macOS viewer automatically detect [APKSim debug bridges](docs/APKSIM.md). Processes running as your macOS user can read the app's key. Use synthetic data on a trusted host or pass `--no-trust-host-simulator` to refuse these connections.
+- The session timeline combines requests, logs and analytics events. Use `hopi diagnose --json` to inspect findings from a session.
+- Debug rules persist across restarts by default. Set `persistRules = false` to keep rule bodies in memory only.
+- The macOS viewer can compare two transactions and open bodies in an external editor.
 - Log viewer, in the new `hopi-logs` runtime (debug builds only, off by default): the app's log lines (logcat on Android, standard output and error on the JVM, standard output on iOS, and `HopiLogs.log` from `hopi-api`) with `hopi logs` (NDJSON with `--json`), the `logs.*` bridge commands and a Logs view in the macOS viewer (⌘4), where they sit on one time line with requests and analytics events. Credential keys are redacted, as a best effort over free text.
 - Transaction summaries on the bridge carry `startedAt` (epoch milliseconds).
 - Analytics debugger, in the new `hopi-analytics` runtime (debug builds only, off by default): `HopiAnalytics.track` in `hopi-api` for the app's own analytics wrapper, with `hopi events` (NDJSON with `--json`), the `events.*` bridge commands, a log line and an Events view in the macOS viewer (⌘3). Values are shown in full; credential keys are redacted. It reads no traffic.
@@ -16,12 +22,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - API docs in the `-javadoc.jar` of every artifact and of the Gradle plugin: Dokka's pages for the public API, with links to the sources at the release's tag. They were empty placeholders.
 
 ### Changed
+- Recompile clients that use the changed `hopi-connect` constructors for `BridgeEndpoint`, `HostEnvironment` or `Targets`.
 - **BREAKING:** the `hopi` CLI bounds its output by default. `get` cuts each body to 8 KB (`--max-body N`, `0` for whole), `list` shows 20 rows, `tail` and `perf tail` start from now (`--since 0` replays), and `perf snapshot` keeps the newest 20 events and 5 hangs.
 - **BREAKING:** with `--json`, an error is one JSON object on stderr. New exit codes: 5 (rejected by the app) and 6 (`wait` timed out); `apps` with nothing found exits 2 and `get --body` with no body exits 3.
 - Added `hopi mark` and `hopi wait --since`, so a wait started after an action no longer races it, and `export --output FILE`.
 - `hopi-cli`, `hopi-connect` and the `jvm()` targets of the Kotlin Multiplatform modules emit JDK 17 bytecode whatever JDK builds them. The published 0.1.0 jars are unaffected.
 
 ### Fixed
+- The viewer preserves multiline rule bodies and refreshes accessibility findings alongside the tree.
+- Ktor releases staged response bodies after capture.
 - The macOS viewer's Reconnect no longer attaches to another app or device when the chosen one is not found: it stays disconnected, and attaches when a later Reconnect, Find Apps or return to the window finds that app again. An app reinstalled on the same simulator counts as the same one; a restarted JVM app is a new process, to choose again in the toolbar. Another Android emulator that took the port of the chosen one is told apart by its AVD, which the app list now shows.
 - The macOS viewer's window no longer freezes while it looks for apps, and Reconnect pressed during that search looks again instead of using an old address.
 
@@ -52,5 +61,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The in-app inspector UI.
 - The Compose Desktop viewer; the macOS app is the viewer.
 
-[Unreleased]: https://github.com/FelipeKoga/hopi/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/FelipeKoga/hopi/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/FelipeKoga/hopi/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/FelipeKoga/hopi/releases/tag/v0.1.0

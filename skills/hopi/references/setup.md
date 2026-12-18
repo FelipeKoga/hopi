@@ -1,7 +1,7 @@
 # Add Hopi to an app
 
 Follow these steps only when the user wants Hopi in their project. Every artifact has the group
-`io.github.felipekoga.hopi` and the same version (`0.1.0` at the time of writing; check
+`io.github.felipekoga.hopi` and the same version (`0.2.0` at the time of writing; check
 https://central.sonatype.com/namespace/io.github.felipekoga.hopi for the latest). Use one version
 for every Hopi artifact. Full guide: https://github.com/FelipeKoga/hopi/blob/main/docs/GUIDE.md
 
@@ -26,7 +26,7 @@ If the project uses a version catalog, add the entries there and follow its styl
 
 ```toml
 [versions]
-hopi = "0.1.0"
+hopi = "0.2.0"
 [libraries]
 hopi-network = { module = "io.github.felipekoga.hopi:hopi-network", version.ref = "hopi" }
 hopi-perf = { module = "io.github.felipekoga.hopi:hopi-perf", version.ref = "hopi" }
@@ -45,12 +45,12 @@ the app):
 ```kotlin
 plugins {
     id("com.android.application")
-    id("io.github.felipekoga.hopi") version "0.1.0"
+    id("io.github.felipekoga.hopi") version "0.2.0"
 }
 
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.1.0")   // capture and rules
-    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.1.0")      // optional: monitors
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.2.0")   // capture and rules
+    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.2.0")      // optional: monitors
 }
 ```
 
@@ -72,8 +72,8 @@ plugins {
 
 // Top-level dependencies block, not inside kotlin { }.
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.1.0")
-    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.1.0")      // optional
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.2.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.2.0")      // optional
 }
 ```
 
