@@ -98,21 +98,16 @@ final class Viewer {
         if new.isEmpty, old.count > 1, !rowsSelected.isEmpty { return rowsSelected }
         return new
     }
-    var search = ""
+    var requestFilter = RequestFilter()
     /// Bumped by ⌘F; the list focuses its search field.
     var findRequests = 0
-    var statusFilter: StatusFilter = .all
 
-    var visibleTransactions: [Summary] {
-        guard let session else { return [] }
-        let query = search.trimmingCharacters(in: .whitespaces).lowercased()
-        // Arrival order: new requests land at the bottom, so rows being read never move.
-        return session.transactions.filter { summary in
-            statusFilter.matches(summary) && (query.isEmpty
-                || summary.url.lowercased().contains(query)
-                || summary.method.lowercased() == query
-                || summary.code.map(String.init) == query)
-        }
+    /// Timeline can show requests hidden by filters or the Rules pane.
+    func openRequest(_ summary: Summary) {
+        requestFilter.reveal(summary)
+        selectedTransactions = [summary.id]
+        requestsPane = .traffic
+        mode = .requests
     }
 
     /// One scan at a time: a call made during one waits for it.
@@ -259,6 +254,78 @@ final class Viewer {
         let perf = PerfSession(target: session.target)
         self.perf = perf
         perf.start()
+    }
+}
+
+/// An empty set means All, including methods the app has yet to send.
+struct RequestFilter {
+    static let primary = ["GET", "POST", "PUT", "PATCH", "DELETE"]
+    private static let secondary = ["HEAD", "OPTIONS", "CONNECT", "TRACE"]
+
+    var search = ""
+    var status: Viewer.StatusFilter = .all
+    private(set) var methods: Set<String> = []
+
+    mutating func toggle(_ method: String, isolate: Bool = false) {
+        if isolate {
+            methods = [method]
+        } else if methods.contains(method) {
+            methods.remove(method)
+        } else {
+            methods.insert(method)
+        }
+    }
+
+    mutating func allMethods() {
+        methods.removeAll()
+    }
+
+    mutating func reveal(_ summary: Summary) {
+        if !matchesSearch(summary, query: query) { search = "" }
+        if !status.matches(summary) { status = .all }
+        if !methods.contains(summary.method) { allMethods() }
+    }
+
+    private var query: String { search.trimmingCharacters(in: .whitespaces).lowercased() }
+
+    private func matchesSearch(_ summary: Summary, query: String) -> Bool {
+        query.isEmpty || summary.url.lowercased().contains(query)
+            || summary.method.lowercased() == query || summary.code.map(String.init) == query
+    }
+
+    /// Discover methods before search and status, count before method selection, keep session order.
+    func results(in transactions: [Summary], selected: Set<Summary.ID> = []) -> RequestResults {
+        let query = self.query
+        var result = RequestResults(total: transactions.count)
+        for summary in transactions {
+            let matches = status.matches(summary) && matchesSearch(summary, query: query)
+            result.counts[summary.method, default: 0] += matches ? 1 : 0
+            guard matches else { continue }
+            result.matchingCount += 1
+            guard methods.isEmpty || methods.contains(summary.method) else { continue }
+            result.rows.append(summary)
+            if selected.contains(summary.id) { result.selection.insert(summary.id) }
+        }
+        // A selected custom method stays available across Clear, even before its next request.
+        let other = Set(result.counts.keys).union(methods).subtracting(Self.primary).subtracting(Self.secondary)
+        result.more = Self.secondary + other.sorted()
+        return result
+    }
+}
+
+struct RequestResults {
+    let total: Int
+    var matchingCount = 0
+    var counts: [String: Int] = [:]
+    var more: [String] = []
+    var rows: [Summary] = []
+    var selection: Set<Summary.ID> = []
+
+    enum EmptyState { case waiting, noMatches }
+
+    var emptyState: EmptyState? {
+        guard rows.isEmpty else { return nil }
+        return total == 0 ? .waiting : .noMatches
     }
 }
 

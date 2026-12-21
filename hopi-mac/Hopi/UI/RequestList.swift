@@ -1,85 +1,116 @@
 import AppKit
 import SwiftUI
 
-/// The attached app's requests, oldest first, filtered by the toolbar's search and status menu.
+/// The attached app's requests, oldest first, filtered by search, status and HTTP method.
 struct RequestList: View {
+    let viewer: Viewer
+    let session: Session
+
+    var body: some View {
+        // Export progress, focus and the popover can update without filtering the session again.
+        let result = viewer.requestFilter.results(in: session.transactions, selected: viewer.selectedTransactions)
+        RequestTable(viewer: viewer, session: session, result: result)
+    }
+}
+
+private struct RequestTable: View {
     @Bindable var viewer: Viewer
     let session: Session
-    @FocusState private var tableFocused: Bool
+    let result: RequestResults
     @FocusState private var searchFocused: Bool
+    @FocusState private var tableFocused: Bool
+    @State private var showMore = false
     /// Requests written so far, while an export runs.
-    @State private var exported: Int?
+    @State private var exported: (done: Int, total: Int)?
     @State private var exportMessage: String?
     /// "Saved 12 requests to x.har", shown in place of the count for a few seconds.
     @State private var savedNote: String?
 
     var body: some View {
-        table(session)
-            .searchable(text: $viewer.search, placement: .toolbar, prompt: "Filter by URL, method or status")
-            .searchFocused($searchFocused)
-            .onChange(of: viewer.findRequests) { searchFocused = true }
-            .alert("Export", isPresented: Binding(get: { exportMessage != nil }, set: { if !$0 { exportMessage = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(exportMessage ?? "")
+        VStack(spacing: 0) {
+            MethodFilters(filter: $viewer.requestFilter, showMore: $showMore, counts: result.counts,
+                          matchingCount: result.matchingCount, more: result.more)
+            Divider()
+            table
+        }
+        .onChange(of: result.selection, initial: true) { _, visible in
+            if viewer.selectedTransactions != visible {
+                viewer.selectedTransactions = visible
+            } else if !visible.isEmpty && !searchFocused && !showMore {
+                // Opening the inspector must leave arrow navigation in the table.
+                tableFocused = true
             }
-            .toolbar {
-                ToolbarItem {
-                    Text(exported.map { "Exporting \($0) of \(viewer.visibleTransactions.count)…" } ?? savedNote ?? count)
-                        .font(.callout.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
-                }
-                .sharedBackgroundVisibility(.hidden)
-                ToolbarItem {
-                    Menu {
-                        Picker("Status", selection: $viewer.statusFilter) {
-                            ForEach(Viewer.StatusFilter.allCases) { Text($0.rawValue).tag($0) }
-                        }
-                        .pickerStyle(.inline)
-                    } label: {
-                        Label("Status", systemImage: viewer.statusFilter == .all
-                              ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                    }
-                    .accessibilityIdentifier("status-filter")
-                    .help("Show only these responses")
-                }
-                ToolbarItem {
-                    Menu {
-                        ForEach(Export.Format.allCases) { format in
-                            Button("Export as \(format.rawValue)…") { export(format) }
-                        }
-                    } label: {
-                        Label("Export", systemImage: "square.and.arrow.up")
-                    }
-                    .accessibilityIdentifier("export")
-                    .help("Save the requests shown, in full, as HAR or NDJSON")
-                    .disabled(viewer.visibleTransactions.isEmpty || exported != nil)
-                }
-                ToolbarItem {
-                    Button {
-                        Task { await session.clear() }
-                    } label: {
-                        Label("Clear", systemImage: "trash")
-                    }
-                    .help("Clear the app's requests (⌘K)")
-                    .disabled(session.transactions.isEmpty)
-                }
+        }
+        .searchable(text: $viewer.requestFilter.search, placement: .toolbar, prompt: "Filter by URL, method or status")
+        .searchFocused($searchFocused)
+        .onChange(of: showMore) { _, open in
+            if open { searchFocused = false }
+        }
+        .onChange(of: viewer.findRequests) {
+            showMore = false
+            searchFocused = true
+        }
+        .alert("Export", isPresented: Binding(get: { exportMessage != nil }, set: { if !$0 { exportMessage = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(exportMessage ?? "")
+        }
+        .toolbar {
+            ToolbarItem {
+                Text(exported.map { "Exporting \($0.done) of \($0.total)…" } ?? savedNote ?? count)
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
             }
+            .sharedBackgroundVisibility(.hidden)
+            ToolbarItem {
+                Menu {
+                    Picker("Status", selection: $viewer.requestFilter.status) {
+                        ForEach(Viewer.StatusFilter.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Label("Status", systemImage: viewer.requestFilter.status == .all
+                          ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                }
+                .accessibilityIdentifier("status-filter")
+                .help("Show only these responses")
+            }
+            ToolbarItem {
+                Menu {
+                    ForEach(Export.Format.allCases) { format in
+                        Button("Export as \(format.rawValue)…") { export(format, ids: result.rows.map(\.id)) }
+                    }
+                } label: {
+                    Label("Export", systemImage: "square.and.arrow.up")
+                }
+                .accessibilityIdentifier("export")
+                .help("Save the requests shown, in full, as HAR or NDJSON")
+                .disabled(result.rows.isEmpty || exported != nil)
+            }
+            ToolbarItem {
+                Button {
+                    Task { await session.clear() }
+                } label: {
+                    Label("Clear", systemImage: "trash")
+                }
+                .help("Clear the app's requests (⌘K)")
+                .disabled(result.total == 0)
+            }
+        }
     }
 
-    private func export(_ format: Export.Format) {
+    private func export(_ format: Export.Format, ids: [Summary.ID]) {
         let panel = NSSavePanel()
         let stamp = Date().formatted(.verbatim("\(year: .defaultDigits)\(month: .twoDigits)\(day: .twoDigits)-\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)", timeZone: .current, calendar: .current))
         panel.nameFieldStringValue = "\(session.target.app)-\(stamp).\(format.fileExtension)"
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let ids = viewer.visibleTransactions.map(\.id)
-        exported = 0
+        exported = (0, ids.count)
         Task {
             defer { exported = nil }
             do {
-                let result = try await Export.write(format, ids: ids, session: session, to: url) { exported = $0 }
+                let result = try await Export.write(format, ids: ids, session: session, to: url) { exported = ($0, ids.count) }
                 exported = nil
                 if result.gone > 0 {
                     exportMessage = "Saved \(result.written) requests to \(url.lastPathComponent). \(result.gone) were gone from the app."
@@ -96,23 +127,23 @@ struct RequestList: View {
     }
 
     private var count: String {
-        let total = session.transactions.count
-        let shown = viewer.visibleTransactions.count
+        let total = result.total
+        let shown = result.rows.count
         let noun = total == 1 ? "request" : "requests"
         return shown == total ? "\(total) \(noun)" : "\(shown) of \(total) \(noun)"
     }
 
-    private func table(_ session: Session) -> some View {
+    private var table: some View {
         ScrollViewReader { proxy in
-            rows(session)
+            rows
                 .focused($tableFocused)
-                // Opening the inspector can leave the window without a focused table.
-                .onChange(of: viewer.selectedTransactions.isEmpty) { _, empty in
-                    if !empty { tableFocused = true }
+                .onAppear {
+                    // A request opened from Timeline may be far above the end of the list.
+                    if let id = result.selection.min() { proxy.scrollTo(id, anchor: .center) }
                 }
                 // Follow the newest request, unless one is open.
-                .onChange(of: viewer.visibleTransactions.last?.id) { _, last in
-                    guard let last, viewer.selectedTransactions.isEmpty else { return }
+                .onChange(of: result.rows.last?.id) { _, last in
+                    guard let last, result.selection.isEmpty else { return }
                     proxy.scrollTo(last, anchor: .bottom)
                 }
         }
@@ -121,9 +152,9 @@ struct RequestList: View {
     /// The table's selection. Leaving a multiple selection for one row, by mouse or by arrow, the
     /// table reports an empty selection although its own rows hold that one row (`Viewer.selection`).
     private var selection: Binding<Set<Summary.ID>> {
-        Binding(get: { viewer.selectedTransactions },
+        Binding(get: { result.selection },
                 set: { new in
-                    viewer.selectedTransactions = Viewer.selection(from: viewer.selectedTransactions, to: new,
+                    viewer.selectedTransactions = Viewer.selection(from: result.selection, to: new,
                                                                    rowsSelected: tableSelection())
                 })
     }
@@ -132,7 +163,7 @@ struct RequestList: View {
     private func tableSelection() -> Set<Summary.ID> {
         guard let content = (NSApp.keyWindow ?? NSApp.mainWindow)?.contentView,
               let table = Self.firstTable(in: content) else { return [] }
-        let rows = viewer.visibleTransactions
+        let rows = result.rows
         return Set(table.selectedRowIndexes.filter(rows.indices.contains).map { rows[$0].id })
     }
 
@@ -142,8 +173,8 @@ struct RequestList: View {
         return nil
     }
 
-    private func rows(_ session: Session) -> some View {
-        Table(viewer.visibleTransactions, selection: selection) {
+    private var rows: some View {
+        Table(result.rows, selection: selection) {
             TableColumn("Status") { StatusBadge(code: $0.code, state: $0.state) }
                 .width(58)
             TableColumn("Method") { summary in
@@ -184,7 +215,7 @@ struct RequestList: View {
         .contextMenu(forSelectionType: Summary.ID.self) { ids in
             if ids.count == 2 {
                 Button("Compare") { viewer.selectedTransactions = ids }
-            } else if ids.count == 1, let id = ids.first, let summary = session.transactions.last(where: { $0.id == id }) {
+            } else if ids.count == 1, let id = ids.first, let summary = result.rows.last(where: { $0.id == id }) {
                 Button("Mock This Response…") {
                     viewer.draftMock = summary
                     viewer.requestsPane = .rules
@@ -200,15 +231,158 @@ struct RequestList: View {
         .tableStyle(.inset)
         .alternatingRowBackgrounds(.disabled)
         .overlay {
-            if viewer.visibleTransactions.isEmpty {
-                if session.transactions.isEmpty {
-                    ContentUnavailableView("Waiting for Requests", systemImage: "antenna.radiowaves.left.and.right",
-                                           description: Text("Requests show up here as the app makes them."))
-                } else {
-                    ContentUnavailableView.search(text: viewer.search)
+            switch result.emptyState {
+            case .waiting:
+                ContentUnavailableView("Waiting for Requests", systemImage: "antenna.radiowaves.left.and.right",
+                                       description: Text("Requests show up here as the app makes them."))
+            case .noMatches:
+                ContentUnavailableView {
+                    Label("No Matching Requests", systemImage: "line.3.horizontal.decrease.circle")
+                } description: {
+                    Text("Try another method, status or search term.")
+                } actions: {
+                    Button("Reset Filters") { viewer.requestFilter = RequestFilter() }
+                        .accessibilityIdentifier("request-reset-filters")
+                        .help("Clear search, status and method filters and keep all requests")
                 }
+            case nil:
+                EmptyView()
             }
         }
+    }
+}
+
+/// Measure the chips with their counts and move overflow into More.
+private struct MethodFilters: View {
+    @Binding var filter: RequestFilter
+    @Binding var showMore: Bool
+    let counts: [String: Int]
+    let matchingCount: Int
+    let more: [String]
+    @State private var directCount = RequestFilter.primary.count
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { filter.allMethods() } label: {
+                label("All", count: matchingCount, selected: filter.methods.isEmpty)
+            }
+            .fixedSize()
+            .accessibilityIdentifier("request-method-all")
+            .accessibilityLabel("All methods")
+            .accessibilityValue(requestCount(matchingCount))
+            .accessibilityAddTraits(filter.methods.isEmpty ? .isSelected : [])
+            .help("Show all methods and keep search and status filters")
+
+            ViewThatFits(in: .horizontal) {
+                direct(5)
+                direct(4)
+                direct(3)
+                direct(2)
+                direct(1)
+                direct(0)
+            }
+            moreButton
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// More stays mounted when opening or closing the inspector changes the available width.
+    private func direct(_ count: Int) -> some View {
+        HStack(spacing: 6) {
+            ForEach(RequestFilter.primary.prefix(count), id: \.self) { method in
+                button(method)
+            }
+        }
+        .fixedSize()
+        .onAppear { directCount = count }
+    }
+
+    private var moreButton: some View {
+        let methods = Array(RequestFilter.primary.dropFirst(directCount)) + more
+        let active = methods.filter(filter.methods.contains).count
+        return Button {
+            showMore.toggle()
+        } label: {
+            HStack(spacing: 4) {
+                Text("More")
+                Text("\(active)").foregroundStyle(active > 0 ? Color.accentColor : .secondary)
+                Image(systemName: "chevron.down").font(.caption2.bold())
+            }
+            .font(.system(.callout, design: .monospaced).weight(.medium))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(active > 0 ? Color.accentColor.opacity(0.14) : .clear, in: .capsule)
+            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.25)))
+            .contentShape(.capsule)
+        }
+        .fixedSize()
+        .accessibilityIdentifier("request-method-more")
+        .accessibilityLabel("More HTTP methods")
+        .accessibilityValue("\(active) selected")
+        .help("Choose additional HTTP methods (\(active) selected)")
+        .popover(isPresented: $showMore, arrowEdge: .bottom) {
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(methods, id: \.self) { method in
+                            button(method, expanded: true)
+                        }
+                    }
+                    .padding(10)
+                }
+                .buttonStyle(.plain)
+                .frame(maxHeight: 320)
+                Divider()
+                Button("Done") { showMore = false }
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("request-method-done")
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(8)
+            }
+            .frame(width: 240)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func button(_ method: String, expanded: Bool = false) -> some View {
+        let selected = filter.methods.contains(method)
+        let count = counts[method] ?? 0
+        return Button {
+            filter.toggle(method, isolate: NSEvent.modifierFlags.contains(.option))
+        } label: {
+            label(method, count: count, selected: selected, expanded: expanded)
+        }
+        .accessibilityIdentifier("request-method:\(method)")
+        .accessibilityLabel(Text(method))
+        .accessibilityValue(requestCount(count))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAction(named: Text("Show only \(method)")) { filter.toggle(method, isolate: true) }
+        .help("Toggle \(method) requests. Option-click to show only \(method).")
+    }
+
+    private func requestCount(_ count: Int) -> Text {
+        Text(count == 1 ? "1 request" : "\(count) requests")
+    }
+
+    private func label(_ title: String, count: Int, selected: Bool, expanded: Bool = false) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "checkmark")
+                .font(.caption.bold())
+                .foregroundStyle(.tint)
+                .opacity(selected ? 1 : 0)
+            Text(title).fontWeight(.medium)
+            if expanded { Spacer(minLength: 4) }
+            Text("\(count)").foregroundStyle(.secondary).fixedSize()
+        }
+        .font(.system(.callout, design: .monospaced))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(selected ? Color.accentColor.opacity(0.14) : .clear, in: .capsule)
+        .overlay(Capsule().strokeBorder(selected ? Color.accentColor.opacity(0.5) : Color.secondary.opacity(0.25)))
+        .contentShape(.capsule)
     }
 }
 
