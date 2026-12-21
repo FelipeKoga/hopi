@@ -2368,10 +2368,25 @@ the developer's screen (`hopi-mac/README.md`). It is a host tool like the CLI an
 dependency of an app: it speaks the bridge protocol unchanged (see "Wire protocol"), so the app
 needs nothing new. It reaches apps on Android emulators and devices (`adb forward`, with the app's
 proof), booted iOS simulators and JVM apps (`bridge.json` plus token), in five views: Requests
-(with Rules as a choice inside it), Performance, Events, Logs and Accessibility (the audit's findings beside the platform
+(with Rules as a choice inside it), Performance, Events, Timeline and Accessibility (the audit's findings beside the platform
 accessibility tree, read on opening and on Refresh). `hopi viewer [--app X --platform p --device d]` opens it and has it attach
 that app as soon as a scan finds it. It is an Xcode project (`project.yml`, XcodeGen), not a
 Gradle module, and is not published to Maven Central.
+
+Requests filters the session locally, in arrival order. Search still matches a URL substring,
+a whole method (both case insensitive) or an exact status code. The Status menu and search
+apply together. One pass over the session discovers methods even on rows those filters hide,
+counts the rows that pass both filters by method, then keeps rows with any selected method
+(exact, case sensitive). An empty selection means All. The strip shows as many of GET, POST,
+PUT, PATCH and DELETE as fit above the table. More holds the rest, followed by HEAD, OPTIONS,
+CONNECT, TRACE and then any other methods in alphabetical order. Zero counts stay selectable. Clearing
+traffic keeps the filters, including selected custom methods, while unused custom methods go
+away with their rows.
+
+The table, visible count, automatic scrolling and both exports use the same filtered rows.
+Only visible requests stay selected for inspection or comparison. Opening a request from Timeline
+returns to the traffic pane and clears just the filters that would hide it. With traffic but
+no matches, Reset Filters clears search, status and methods without touching the app's store.
 
 For request and response bodies, the viewer names each side truncated during capture (A, B or
 both). It says "Compared as captured" only when it compared the text. If a body is missing,

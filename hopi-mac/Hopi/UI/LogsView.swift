@@ -276,8 +276,7 @@ struct LogsView: View {
     private func open(_ row: TimelineRow) {
         switch row {
         case .request(let summary):
-            viewer.selectedTransactions = [summary.id]
-            viewer.mode = .requests
+            viewer.openRequest(summary)
         case .event:
             viewer.mode = .events
         case .log:

@@ -688,10 +688,22 @@ The viewer is a native SwiftUI app for macOS 26 or later
 ([`hopi-mac/README.md`](../hopi-mac/README.md)). It reads a running app over the same bridge as
 the CLI (`agentBridge`, on by default in debug builds), so the app needs nothing new. It reaches
 apps on Android emulators and devices, booted iOS simulators and JVM processes with a bridge, and
-has five views, ⌘1 to ⌘5: Requests (the live list, filtered by search and status, the selected
+has five views, ⌘1 to ⌘5: Requests (the live list, filtered by search, status and method, the selected
 request in the inspector; right-click one to mock its response; Rules is a choice inside it),
 Performance, Events ([analytics](#analytics-events)), [Timeline](#session-timeline) and Accessibility (the
 [audit](#accessibility-audit) of the screen in front, beside its accessibility tree).
+
+In **Requests**, click a method above the table to show only that method. Click more methods
+to include them, or Option-click one to show it alone. **All** or deselecting the last method
+keeps the search and Status filters. **More** stays open for multiple choices and shows how many
+of its methods are selected. It includes methods that no longer fit beside the inspector and
+custom methods seen anywhere in the session.
+
+For example, search for `/items`, choose **4xx**, then select **GET** and **POST**. The table
+and both exports include only matching GET or POST requests. Each method's count includes
+everything matching the search and status, so you can see what adding another method would
+show. You can select one at zero and wait for it. **Reset Filters** in an empty result restores
+the full list. **Clear** (⌘K) clears the app's requests and keeps your filters.
 
 Download the `.dmg` from the GitHub Releases page. It is not signed yet, so the first time,
 right-click the app and choose Open. Or build it with `scripts/mac-dmg.sh` (Xcode 26 or later, on

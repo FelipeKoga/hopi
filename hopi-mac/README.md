@@ -7,7 +7,7 @@ Reaches apps on Android emulators and devices (`adb forward`, with the app's pro
 simulators and JVM apps (`bridge.json` plus token). Five views, ⌘1 to ⌘5 (Rules is a choice inside
 Requests):
 
-- **Requests**: the live list, filtered by search and status, the selected one in the inspector.
+- **Requests**: the live list, filtered by search, status and method, the selected one in the inspector.
   Right-click a request to mock its response. Select two (⌘-click or ⇧-click) to compare them:
   method, URL, status, headers and bodies, with what differs marked. "Open in Editor" in the Body
   section opens the captured body in the default app for its type, from a private temporary file
@@ -31,6 +31,21 @@ Requests):
 Launched with `--app <id>` (and optionally `--platform android|ios|jvm`, `--device <serial or
 UDID>`), as `hopi viewer --app <id>` does, it attaches that app as soon as a scan finds it, and
 no other one meanwhile.
+
+## Filter requests
+
+Use ⌘F to search for part of a URL, a whole method or a status code. Choose a response group
+in **Status**. The counts above the table reflect these two filters. Click **GET** to isolate it,
+then **POST** to include both. Option-click a method to isolate it again. **All** or deselecting
+the last method removes only the method filter. You can select methods with zero matches.
+
+**More** holds methods that do not fit, followed by HEAD, OPTIONS, CONNECT, TRACE and any
+additional methods in the session, such as PROPFIND. Its number counts active choices inside.
+Toggle several, then press Escape to close it. Only visible requests stay selected, and HAR
+and NDJSON export the visible list. If nothing matches, **Reset Filters** shows all traffic.
+With no traffic the viewer waits for new requests, keeping the filters even after ⌘K.
+
+## Build
 
 ```bash
 cd hopi-mac
