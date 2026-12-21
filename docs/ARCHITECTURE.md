@@ -2373,6 +2373,12 @@ accessibility tree, read on opening and on Refresh). `hopi viewer [--app X --pla
 that app as soon as a scan finds it. It is an Xcode project (`project.yml`, XcodeGen), not a
 Gradle module, and is not published to Maven Central.
 
+For request and response bodies, the viewer names each side truncated during capture (A, B or
+both). It says "Compared as captured" only when it compared the text. If a body is missing,
+binary, skipped or too large to compare, the viewer explains why and keeps any truncation
+warning. A skipped body shows the reason from the recorder and states only once that the
+body was not captured.
+
 It ships as a `.dmg`, built by `scripts/mac-dmg.sh` and the `macOS app` workflow
 (`.github/workflows/mac-app.yml`), unsigned until Apple's signing secrets are configured, then
 signed and notarized (docs/RELEASING.md, "The macOS viewer"). It replaced the Compose Desktop

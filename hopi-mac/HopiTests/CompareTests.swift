@@ -77,7 +77,9 @@ final class CompareTests: XCTestCase {
     func testSameJSONWithOtherIndentationIsIdentical() {
         let a = body("{\"a\":1,\"b\":[1,2]}")
         let b = body("{\n    \"a\": 1,\n    \"b\": [ 1, 2 ]\n}")
-        XCTAssertEqual(Compare.body(a, b).result, .identical)
+        let comparison = Compare.body(a, b)
+        XCTAssertEqual(comparison.result, .identical)
+        XCTAssertNil(comparison.truncationNotice)
     }
 
     func testDifferentJSONShowsDiff() {
@@ -88,7 +90,10 @@ final class CompareTests: XCTestCase {
     }
 
     func testNeitherHasBody() {
-        XCTAssertEqual(Compare.body(nil, nil).result, .unavailable("Neither request has a body."))
+        XCTAssertEqual(Compare.body(nil, nil, noun: "request body").result,
+                       .unavailable("Neither A nor B has a request body."))
+        XCTAssertEqual(Compare.body(nil, nil, noun: "response body").result,
+                       .unavailable("Neither A nor B has a response body."))
     }
 
     func testUnavailableBodies() {
@@ -96,23 +101,69 @@ final class CompareTests: XCTestCase {
         XCTAssertEqual(Compare.body(body("x"), nil, noun: "response body").result,
                        .unavailable("Only A has a response body."))
         XCTAssertEqual(Compare.body(nil, body(nil), noun: "request body").result,
-                       .unavailable("Only B has a request body (binary)."))
-        XCTAssertEqual(Compare.body(body(nil, skipped: "too big"), nil, noun: "response body").result,
-                       .unavailable("Only A has a response body (not captured (too big))."))
-        XCTAssertEqual(Compare.body(body(nil), body("x")).result, .unavailable("A: binary"))
+                       .unavailable("Only B has a request body. It was binary."))
+        XCTAssertEqual(Compare.body(body(nil), body("x")).result, .unavailable("Not compared. A: binary"))
         XCTAssertEqual(Compare.body(body(nil, skipped: "too big"), body("x")).result,
-                       .unavailable("A: not captured (too big)"))
+                       .unavailable("Not compared. A: not captured (too big)"))
     }
 
-    func testTruncatedIsComparedWithWarning() {
-        let result = Compare.body(body("a", truncated: true), body("b"))
-        XCTAssertEqual(result.truncated, ["A"])
-        guard case .diff = result.result else { return XCTFail("expected a diff") }
+    func testOnlyBodyWasSkipped() {
+        let skipped = body(nil, skipped: "too big")
+        XCTAssertEqual(Compare.body(skipped, nil, noun: "response body").result,
+                       .unavailable("Only A has a response body. It was not captured (too big)."))
+        XCTAssertEqual(Compare.body(nil, skipped, noun: "request body").result,
+                       .unavailable("Only B has a request body. It was not captured (too big)."))
+    }
+
+    func testRecorderReasonsDoNotRepeatNotCaptured() {
+        for reason in ["duplex", "stream", "file", "read by getContent"] {
+            let skipped = body(nil, skipped: "\(reason), not captured")
+            XCTAssertEqual(Compare.body(skipped, nil, noun: "request body").result,
+                           .unavailable("Only A has a request body. It was not captured (\(reason))."))
+            XCTAssertEqual(Compare.body(body("x"), skipped).result,
+                           .unavailable("Not compared. B: not captured (\(reason))"))
+        }
+    }
+
+    func testOnlyBodyIsTruncated() {
+        let cut = body("a", truncated: true)
+        let response = Compare.body(cut, nil, noun: "response body")
+        XCTAssertEqual(response.result, .unavailable("Only A has a response body."))
+        XCTAssertEqual(response.truncationNotice, "Body truncated on A.")
+
+        let request = Compare.body(nil, cut, noun: "request body")
+        XCTAssertEqual(request.result, .unavailable("Only B has a request body."))
+        XCTAssertEqual(request.truncationNotice, "Body truncated on B.")
+    }
+
+    func testTruncatedBodyWithUnreadablePeer() {
+        let cut = body("a", truncated: true)
+        let binary = Compare.body(cut, body(nil))
+        XCTAssertEqual(binary.result, .unavailable("Not compared. B: binary"))
+        XCTAssertEqual(binary.truncationNotice, "Body truncated on A.")
+
+        let skipped = Compare.body(body(nil, skipped: "streaming"), cut)
+        XCTAssertEqual(skipped.result, .unavailable("Not compared. A: not captured (streaming)"))
+        XCTAssertEqual(skipped.truncationNotice, "Body truncated on B.")
+    }
+
+    func testTruncatedTextComparedAsCaptured() {
+        let cut = body("a", truncated: true)
+        let changed = Compare.body(cut, body("b"), noun: "request body")
+        guard case .diff = changed.result else { return XCTFail("expected a diff") }
+        XCTAssertEqual(changed.truncationNotice, "Body truncated on A. Compared as captured.")
+
+        let same = Compare.body(cut, cut, noun: "response body")
+        XCTAssertEqual(same.result, .identical)
+        XCTAssertEqual(same.truncationNotice, "Body truncated on A and B. Compared as captured.")
     }
 
     func testTooLarge() {
         let big = String(repeating: "x", count: Compare.bodyLimit + 1)
         XCTAssertEqual(Compare.body(body(big), body("x")).result, .tooLarge(a: Compare.bodyLimit + 1, b: 1))
+        let comparison = Compare.body(body("x"), body(big, truncated: true), noun: "response body")
+        XCTAssertEqual(comparison.result, .tooLarge(a: 1, b: Compare.bodyLimit + 1))
+        XCTAssertEqual(comparison.truncationNotice, "Body truncated on B.")
     }
 
     func testStatus() {

@@ -175,9 +175,9 @@ against 2526 to 2704 ms disconnected.
 - Later: larger bodies shown more comfortably; a faster body diff (two fully different
   20,000-line bodies take about 8 s, off the main thread); an option to open an HTML body as
   text instead of a local page with its scripts.
-- Later, comparison wording: a body truncated on one side only shows "compared as captured" next
-  to "Only A has a response body.", which contradict each other; "not captured (too big)" inside
-  the one-side sentence nests parentheses.
+- Done. Body comparisons name the truncated sides and say "Compared as captured" only when the
+  viewer compared the text. If only one side has a body and capture was skipped, a separate
+  sentence gives the reason.
 - Open: an iPhone over USB is tested against a stand-in usbmuxd only (and the framing against
   Apple's daemon with no phone attached): the run on a phone, which also settles what the
   architecture doc lists as assumed there, is the owner's, as is an Android phone over USB and

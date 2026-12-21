@@ -217,14 +217,13 @@ struct CompareView: View {
     private func bodySection(_ title: String, _ comparison: Compare.BodyComparison) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.headline)
-            if !comparison.truncated.isEmpty {
-                Label("Body cut by the capture on \(comparison.truncated.joined(separator: " and ")): compared as captured.",
-                      systemImage: "scissors")
+            if let notice = comparison.truncationNotice {
+                Label(notice, systemImage: "scissors")
                     .font(.caption).foregroundStyle(.secondary)
             }
             switch comparison.result {
             case .unavailable(let reason):
-                Text(reason.hasPrefix("Only ") ? reason : "Not compared. \(reason)").foregroundStyle(.secondary)
+                Text(reason).foregroundStyle(.secondary)
             case .identical:
                 Text("Identical").foregroundStyle(.secondary)
             case .tooLarge(let ca, let cb):

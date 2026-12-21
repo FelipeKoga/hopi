@@ -135,14 +135,27 @@ nonisolated enum Compare {
 
     struct BodyComparison: Sendable, Equatable {
         let result: BodyDiff
-        /// A side whose body was cut by the capture: compared as captured.
+        /// The sides whose bodies were cut during capture.
         let truncated: [String]
+
+        var truncationNotice: String? {
+            guard !truncated.isEmpty else { return nil }
+            let notice = "Body truncated on \(truncated.joined(separator: " and "))."
+            switch result {
+            case .identical, .diff: return "\(notice) Compared as captured."
+            case .unavailable, .tooLarge: return notice
+            }
+        }
     }
 
     /// Why a side's body cannot be read as text, or nil when it can.
     private static func reason(_ body: WireBody?) -> String? {
         guard let body else { return "none" }
-        if let skipped = body.skippedReason { return "not captured (\(skipped))" }
+        if let skipped = body.skippedReason {
+            let suffix = ", not captured"
+            let reason = skipped.hasSuffix(suffix) ? String(skipped.dropLast(suffix.count)) : skipped
+            return "not captured (\(reason))"
+        }
         if body.text == nil { return "binary" }
         return nil
     }
@@ -153,20 +166,21 @@ nonisolated enum Compare {
         let truncated = [(a, "A"), (b, "B")].compactMap { $0.0?.truncated == true ? $0.1 : nil }
         let ra = reason(a), rb = reason(b)
         if a == nil, b == nil {
-            return BodyComparison(result: .unavailable("Neither request has a body."), truncated: truncated)
+            return BodyComparison(result: .unavailable("Neither A nor B has a \(noun)."), truncated: truncated)
         }
         if a == nil || b == nil {
             let side = a == nil ? "B" : "A"
-            let why = (a == nil ? rb : ra).map { " (\($0))" } ?? ""
+            let why = (a == nil ? rb : ra).map { ". It was \($0)" } ?? ""
             return BodyComparison(result: .unavailable("Only \(side) has a \(noun)\(why)."),
                                   truncated: truncated)
         }
         if ra != nil || rb != nil {
             let parts = [ra.map { "A: \($0)" }, rb.map { "B: \($0)" }].compactMap { $0 }
-            return BodyComparison(result: .unavailable(parts.joined(separator: "; ")), truncated: truncated)
+            let message = "Not compared. " + parts.joined(separator: "; ")
+            return BodyComparison(result: .unavailable(message), truncated: truncated)
         }
         guard let ta = a?.text, let tb = b?.text else {
-            return BodyComparison(result: .unavailable("none"), truncated: truncated)
+            return BodyComparison(result: .unavailable("No text to compare."), truncated: truncated)
         }
         let ca = ta.utf16.count, cb = tb.utf16.count
         if ca > bodyLimit || cb > bodyLimit {
