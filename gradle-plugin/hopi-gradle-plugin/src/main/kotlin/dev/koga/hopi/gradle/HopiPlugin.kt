@@ -7,17 +7,16 @@ import org.gradle.api.artifacts.Dependency
 import org.gradle.util.GradleVersion
 
 /**
- * `plugins { id("io.github.felipekoga.hopi") }`, the whole setup, with an optional `hopi { }` block
- * ([HopiExtension]), in either of two kinds of module:
+ * Apply `io.github.felipekoga.hopi` and declare tools with `debugImplementation`. Use the optional
+ * `hopi { }` block ([HopiExtension]) to configure them in either kind of module:
  *
  * - an Android application module (`com.android.application`; [HopiAndroid],
  *   docs/design/android-capture.md): its debuggable build types get Hopi's runtimes, the
  *   generated start configuration and the instrumentation, its other variants nothing but the
  *   release guard;
  * - a Kotlin Multiplatform module (`org.jetbrains.kotlin.multiplatform`; [HopiKmp]) whose iOS
- *   framework an app links: `hopi-api` in every build, `hopi-start` (which brings the runtimes) in
- *   a Debug build only, a generated `Hopi` that Swift calls the same way in every
- *   configuration, and the iOS release guard before every Release link.
+ *   framework an app links. Only enabled Debug builds get `hopi-api`, `hopi-start` and a
+ *   generated `Hopi` for Swift. Every Release link and Xcode install runs the iOS release guard.
  *
  * Each path's code is a class of its own, loaded only once its Gradle plugin is applied, so this
  * plugin loads where AGP is absent (an iOS-only KMP module) or the Kotlin plugin is.

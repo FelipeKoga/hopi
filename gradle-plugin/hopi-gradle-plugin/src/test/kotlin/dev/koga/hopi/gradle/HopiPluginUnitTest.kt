@@ -233,43 +233,46 @@ class HopiPluginUnitTest {
     }
 
     @Test
-    fun theReleaseSetupDoesNothingAndNamesNoHopiType() {
-        val source = setupTask(runtime = false).render()
-        assertTrue("public object Hopi {" in source, source)
-        assertTrue("    public fun start() {\n    }\n" in source, source)
-        assertFalse("dev.koga.hopi.start" in source, source)
-        assertFalse("agentBridge" in source, source)
+    fun theReleaseSetupRemovesThePreviousDebugEntryPoint() {
+        val task = setupTask(runtime = true)
+        task.outputDirectory.set(task.project.layout.buildDirectory.dir("generated/hopi"))
+        val setup = task.outputDirectory.get().file("dev/koga/hopi/setup/Hopi.kt").asFile
+        task.generate()
+        assertTrue(setup.isFile)
+        task.runtime.set(false)
+        task.generate()
+        assertFalse(setup.exists())
+        task.generate()
+        assertFalse(setup.exists())
     }
 
     @Test
     fun theIosReleaseGuardsFailureSaysWhatToDo() {
         val runtimes = listOf("project ':hopi-start'", "project ':hopi-core' (via project ':hopi-start')")
-        val text = HopiIosReleaseGuard.message(":shared:linkReleaseFrameworkIosArm64", runtimes, releaseCheckLink = false)
-        assertTrue(text.startsWith("Hopi's iOS release guard: :shared:linkReleaseFrameworkIosArm64 links a Release binary"), text)
+        val text = HopiIosReleaseGuard.message(":shared:linkReleaseFrameworkIosArm64", runtimes)
+        assertTrue(text.startsWith("Hopi's iOS release guard: :shared:linkReleaseFrameworkIosArm64 has Hopi"), text)
         assertTrue("on its classpath: project ':hopi-start', project ':hopi-core' (via project ':hopi-start')." in text, text)
         assertTrue("-Phopi.enabled=false" in text, text)
         assertFalse("verifyIosReleaseExcludesCapture" in text, text)
-        assertTrue(HopiIosReleaseGuard.message(":shared:l", runtimes, releaseCheckLink = true).endsWith("for its positive control."))
     }
 
     @Test
-    fun theReleaseGuardRefusesExactlyHopisRuntimes() {
-        for (path in listOf(":hopi-core", ":hopi-network", ":hopi-perf", ":hopi-a11y", ":hopi-analytics", ":hopi-logs", ":hopi-start")) {
+    fun theReleaseGuardRefusesEveryHopiModuleIncludingNestedProjectsAndLegacyStubs() {
+        for (path in listOf(
+            ":hopi-core", ":hopi-network", ":hopi-perf", ":hopi-a11y", ":hopi-analytics", ":hopi-logs", ":hopi-start",
+            ":lib:hopi-core", ":hopi-api", ":hopi-ktor", ":hopi-ktor-noop", ":sdk:hopi-api-android", ":sdk:hopi-ktor-iosarm64",
+        )) {
             assertTrue(HopiRuntimeGraph.isRuntime(ProjectId(path)), path)
         }
-        // A runtime of another project path, and the modules that are no runtime (the `-noop`
-        // modules the runtime-split plan deleted, 2026-10-28 and 29, among them).
-        for (path in listOf(":lib:hopi-core", ":hopi-api", ":hopi-ktor", ":hopi-ktor-noop", ":")) {
+        for (path in listOf(":lib:hopi-core-extra", ":my-hopi-app", ":")) {
             assertFalse(HopiRuntimeGraph.isRuntime(ProjectId(path)), path)
         }
-        // A KMP root and the platform modules it redirects to.
-        for (module in listOf("hopi-core", "hopi-network-android", "hopi-start-iossimulatorarm64", "hopi-perf-jvm", "hopi-a11y-android", "hopi-analytics-android", "hopi-logs-android", "hopi-network-iosarm64")) {
+        for (module in listOf(
+            "hopi-core", "hopi-network-android", "hopi-start-iossimulatorarm64", "hopi-perf-jvm", "hopi-a11y-android",
+            "hopi-analytics-android", "hopi-logs-android", "hopi-network-iosarm64", "hopi-api", "hopi-ktor",
+            "hopi-ktor-noop", "hopi-ktor-android", "hopi-api-iosarm64", "future-module",
+        )) {
             assertTrue(HopiRuntimeGraph.isRuntime(ModuleId(GROUP, module)), module)
-        }
-        // Exact names, not prefixes: the `-noop` modules the runtime-split plan deleted (2026-10-28
-        // and 29), which Maven Local may still hold at 0.1.0, are no runtime.
-        for (module in listOf("hopi-perf-noop", "hopi-api", "hopi-ktor", "hopi-ktor-noop", "hopi-ktor-android", "hopi-core-extra", "hopi-network-")) {
-            assertFalse(HopiRuntimeGraph.isRuntime(ModuleId(GROUP, module)), module)
         }
         assertFalse(HopiRuntimeGraph.isRuntime(ModuleId("com.other", "hopi-core")))
     }
@@ -288,11 +291,11 @@ class HopiPluginUnitTest {
         app.dependsOn(Component(ProjectId(":hopi-network")).dependsOn(core), core)
         assertEquals(listOf("project ':hopi-network'", "project ':hopi-core'"), HopiRuntimeGraph.toRemove(app))
 
-        // The thin hopi-ktor, in every build, brings no runtime: only hopi-api.
+        // Even a Ktor install with just its API dependency is forbidden.
         app = Component(ProjectId(":app"))
         app.dependsOn(Component(ProjectId(":hopi-ktor")).dependsOn(Component(ProjectId(":hopi-api"))))
-        assertEquals(emptyList(), HopiRuntimeGraph.refused(app))
-        assertEquals(emptyList(), HopiRuntimeGraph.toRemove(app))
+        assertEquals(listOf("project ':hopi-ktor'", "project ':hopi-api' (via project ':hopi-ktor')"), HopiRuntimeGraph.refused(app))
+        assertEquals(listOf("project ':hopi-ktor'"), HopiRuntimeGraph.toRemove(app))
 
         // Published coordinates: a library names the KMP root, which redirects to its platform
         // module, which brings core's root and its platform module; only the root is to be removed.

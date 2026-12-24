@@ -27,10 +27,17 @@ private fun JsonObject.number(key: String): Long? =
     (get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull?.takeIf { it >= 0 }
 
 private enum class Finding(val key: String) {
-    CLIENT("http4xx"), SERVER("http5xx"), TRANSPORT("transport"), LOG("errorLog")
+    CLIENT("http4xx"), SERVER("http5xx"), TRANSPORT("transport"), PENDING("pending"), LOG("errorLog")
 }
 
-private data class Observation(val time: Long, val id: Long, val http: Finding?, val failed: Boolean)
+private data class Observation(
+    val time: Long,
+    val id: Long,
+    val outcome: Finding?,
+    val http: Finding? = null,
+    val rule: Long? = null,
+    val applied: String? = null,
+)
 
 internal class DiagnosticSource(private val log: Boolean, private var status: JsonObject? = null) {
     private val rows = mutableListOf<Observation>()
@@ -58,22 +65,26 @@ internal class DiagnosticSource(private val log: Boolean, private var status: Js
         if (log) {
             if (row.str("type") != "log") return
             val level = logLevelFromWire(row.str("level") ?: return) ?: return
-            rows += Observation(time, id, null, level == HopiLogLevel.ERROR || level == HopiLogLevel.FATAL)
+            val error = level == HopiLogLevel.ERROR || level == HopiLogLevel.FATAL
+            rows += Observation(time, id, if (error) Finding.LOG else null)
         } else {
             if (row.str("type") != "transaction") return
-            val failed = when (row.str("state")) {
-                "failed" -> true
-                "pending", "complete" -> false
+            val state = row.str("state")
+            val outcome = when (state) {
+                "failed" -> Finding.TRANSPORT
+                "pending" -> Finding.PENDING
+                "complete" -> null
                 else -> return
             }
             val code = row.number("code")
-            if (row.str("state") == "complete" && code == null) return
+            if (state == "complete" && code == null) return
             val http = when (code) {
                 in 400L..499L -> Finding.CLIENT
                 in 500L..599L -> Finding.SERVER
                 else -> null
             }
-            rows += Observation(time, id, http, failed)
+            val rule = row.number("rule")?.takeIf { it > 0 }
+            rows += Observation(time, id, outcome, http, rule, rule?.let { row.knownRuleActions() })
         }
     }
 
@@ -88,19 +99,27 @@ internal class DiagnosticSource(private val log: Boolean, private var status: Js
         w.beginObject().field("coverage", if (partial) "partial" else "available")
             .field("scanned", scanned).field("skipped", skipped).field("inWindow", window.size)
             .field("truncated", truncated).field("dropped", dropped).field("evicted", evicted)
-        fun finding(kind: Finding, matches: List<Observation>) {
+        fun finding(kind: Finding) {
+            val matches = window.filter { it.outcome == kind || it.http == kind }
             w.name(kind.key).beginObject().field("count", matches.size)
-                .field("referencesTruncated", matches.size > REFERENCES).name("references").beginArray()
+            if (!log) w.field("ruleCount", matches.count { it.rule != null })
+            w.field("referencesTruncated", matches.size > REFERENCES).name("references").beginArray()
             for (row in matches.take(REFERENCES)) {
-                w.beginObject().field(if (log) "seq" else "id", row.id).field("time", row.time).endObject()
+                w.beginObject().field(if (log) "seq" else "id", row.id).field("time", row.time)
+                row.rule?.let { w.field("rule", it) }
+                row.applied?.let { w.field("applied", it) }
+                w.endObject()
             }
             w.endArray().endObject()
         }
-        if (!log) {
-            finding(Finding.CLIENT, window.filter { it.http == Finding.CLIENT })
-            finding(Finding.SERVER, window.filter { it.http == Finding.SERVER })
+        if (log) {
+            finding(Finding.LOG)
+        } else {
+            finding(Finding.CLIENT)
+            finding(Finding.SERVER)
+            finding(Finding.TRANSPORT)
+            finding(Finding.PENDING)
         }
-        finding(if (log) Finding.LOG else Finding.TRANSPORT, window.filter { it.failed })
         w.endObject()
     }
 }

@@ -7,14 +7,12 @@ import XCTest
 /// the host app (which called `Hopi.shared.start()`) against the sample's dev server;
 /// `sample/iosApp/scripts/capture-swift-test.sh` starts the server and runs this target.
 final class CaptureTests: XCTestCase {
-    private let base = URL(string: "http://127.0.0.1:8765")!
+    private let base = ThirdPartySDK.baseURL
 
     override func setUp() {
         super.setUp()
-        // Idempotent: the host app started Hopi already. This target builds only against a Debug
-        // framework with Hopi (it names SampleCaptureProbe and hopi-start's Hopi).
-        Hopi.shared.start()
-        XCTAssertTrue(Hopi.shared.isStarted)
+        // Starting capture here would hide a broken host setup.
+        XCTAssertTrue(SampleBuild.shared.captureStarted)
     }
 
     func testDataForRequest() async throws {

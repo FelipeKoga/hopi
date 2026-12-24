@@ -17,6 +17,7 @@ import org.gradle.api.provider.Provider
 import org.gradle.api.provider.ProviderFactory
 import org.gradle.language.base.plugins.LifecycleBasePlugin
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.plugin.KotlinSourceSet
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
 import org.jetbrains.kotlin.gradle.plugin.mpp.AbstractNativeLibrary
 import org.jetbrains.kotlin.gradle.plugin.mpp.Framework
@@ -26,38 +27,13 @@ import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
 import org.jetbrains.kotlin.konan.target.Family
 
 /**
- * `io.github.felipekoga.hopi` in a Kotlin Multiplatform module whose iOS framework an app links; every Kotlin
- * Gradle plugin type the plugin names is here, loaded only once `org.jetbrains.kotlin.multiplatform`
- * is applied. A KMP module has no build types, and an iOS target's Debug and Release binaries link
- * one compilation with one dependency set, so the choice is the Gradle invocation's ([IosBuild]: a
- * Debug build gets Hopi's runtimes, any other none), read from providers, so the configuration
- * cache stores it as an input and a switch from Debug to Release configures again:
- *
- * - every build: `hopi-api` (`HopiRules`, `HopiPerf`) as `api` of `commonMain`, exported from
- *   every iOS framework, so Swift and shared code call it in every configuration (without a
- *   runtime they return `-1`, `false` or an empty list, or do nothing);
- * - a Debug build ([HopiExtension.iosRuntime]) of a module that declares a runtime as
- *   `debugImplementation` (`hopi-network`, `hopi-perf`, `hopi-analytics`, `hopi-logs`, as an Android app does; the plugin creates
- *   that configuration in a module without an Android target): `hopi-start` as `api` of `iosMain`,
- *   exported from every iOS framework; it brings the runtimes and core, and the generated
- *   `Hopi` starts the tools of the declared ones;
- * - every build: `Hopi` generated into `iosMain` ([GenerateHopiSetup]): in a Debug build its
- *   `start()` runs `Hopi.start` with the `hopi { }` block, in any other it does nothing, so Swift
- *   calls `Hopi.shared.start()` the same way in every configuration;
- * - every Release binary of a Kotlin/Native target: the iOS release guard before its link
- *   ([HopiIosReleaseGuard]), whatever `enabled` says.
- *
- * The module's Android target gets `hopi-api` alone (an Android app applies the plugin itself);
- * JVM targets and CocoaPods' configuration property are not handled.
+ * iOS Debug and Release binaries share a Kotlin compilation. The Gradle invocation selects
+ * the debug setup via [IosBuild]. Only iOS sources may depend on the debug tools, so Android
+ * and JVM consumers of the same shared module never inherit Hopi through commonMain.
+ * Release links always validate the actual compile and export graphs.
  */
 internal object HopiKmp {
     private const val DEBUG_IMPLEMENTATION = "debugImplementation"
-
-    /** The task the guard of [releaseCheckLink] exempts while it is requested by name. */
-    private const val RELEASE_CHECK = "verifyIosReleaseExcludesCapture"
-
-    /** A build-script value naming the link [RELEASE_CHECK] consumes (a Gradle property of that name exempts nothing). */
-    private const val EXEMPT_LINK = "hopiIosReleaseGuardExemptLink"
 
     fun configure(project: Project, extension: HopiExtension) {
         val kotlin = project.extensions.getByType(KotlinMultiplatformExtension::class.java)
@@ -84,11 +60,11 @@ internal object HopiKmp {
         val logs = logsDeclared.zip(extension.logs.enabled) { declared, on -> declared && on }
         extension.iosDeclared = network.zip(perf) { n, p -> n || p }.zip(a11y) { any, a -> any || a }.zip(analyticsDeclared) { any, a -> any || a }
             .zip(logsDeclared) { any, l -> any || l }
-        val start: Provider<List<Dependency>> = extension.iosRuntime.map { on ->
-            if (on) listOf(HopiModules.dependency(project, START)) else emptyList()
+        val tools: Provider<List<Dependency>> = extension.iosRuntime.map { on ->
+            if (on) listOf(HopiModules.dependency(project, API), HopiModules.dependency(project, START)) else emptyList()
         }
         val generate = project.tasks.register("generateHopiSetup", GenerateHopiSetup::class.java) { task ->
-            task.description = "Generates Hopi, which starts Hopi with the hopi { } block in a Debug build and does nothing in any other."
+            task.description = "Generates Hopi for a debug iOS build or removes a previous debug setup."
             task.runtime.set(extension.iosRuntime)
             task.maxEntries.set(extension.maxEntries)
             task.maxTotalBytes.set(extension.maxTotalBytes)
@@ -108,59 +84,56 @@ internal object HopiKmp {
             task.perfRemoteControl.set(extension.perf.remoteControl)
             task.outputDirectory.set(project.layout.buildDirectory.dir("generated/hopi/iosMain/kotlin"))
         }
-        kotlin.sourceSets.matching { it.name == "commonMain" }.configureEach { sourceSet ->
-            project.dependencies.add(sourceSet.apiConfigurationName, HopiModules.notation(project, API))
+        fun addTools(sourceSet: KotlinSourceSet) {
+            project.configurations.getByName(sourceSet.apiConfigurationName).dependencies.addAllLater(tools)
         }
-        kotlin.sourceSets.matching { it.name == "iosMain" }.configureEach { sourceSet ->
-            sourceSet.kotlin.srcDir(generate.flatMap { it.outputDirectory })
-            project.configurations.getByName(sourceSet.apiConfigurationName).dependencies.addAllLater(start)
-        }
-        val checkRequested = project.gradle.startParameter.taskNames.any { it == RELEASE_CHECK || it.endsWith(":$RELEASE_CHECK") }
-        kotlin.targets.withType(KotlinNativeTarget::class.java).configureEach { target ->
-            if (target.konanTarget.family == Family.IOS) {
-                target.binaries.withType(Framework::class.java).configureEach { framework ->
-                    framework.export(HopiModules.notation(project, API))
-                    project.configurations.getByName(framework.exportConfigurationName).dependencies.addAllLater(start)
+        kotlin.sourceSets.matching { it.name == "iosMain" }.configureEach { addTools(it) }
+        // With just one iOS target Kotlin can omit the intermediate iosMain source set.
+        // Wait for the module to declare its targets and source-set hierarchy.
+        project.afterEvaluate {
+            if (kotlin.sourceSets.findByName("iosMain") == null) {
+                kotlin.targets.withType(KotlinNativeTarget::class.java).filter { it.konanTarget.family == Family.IOS }.forEach {
+                    addTools(it.compilations.getByName("main").defaultSourceSet)
                 }
             }
-            target.binaries.matching { it.buildType == NativeBuildType.RELEASE }.configureEach { binary ->
-                guard(project, binary, checkRequested)
+        }
+        val install = project.providers.environmentVariable("ACTION").orNull == "install"
+        kotlin.targets.withType(KotlinNativeTarget::class.java).configureEach { target ->
+            val ios = target.konanTarget.family == Family.IOS
+            if (ios) {
+                // Kotlin can create iosMain after afterEvaluate. Attach the generated file to
+                // exactly one source set per compilation, independent of the hierarchy's timing.
+                target.compilations.matching { it.name == "main" }.configureEach { compilation ->
+                    compilation.defaultSourceSet.kotlin.srcDir(generate.flatMap { it.outputDirectory })
+                }
+                target.binaries.withType(Framework::class.java).configureEach { framework ->
+                    if (framework.buildType == NativeBuildType.DEBUG) {
+                        project.configurations.getByName(framework.exportConfigurationName).dependencies.addAllLater(tools)
+                    }
+                }
+            }
+            // An Xcode archive can use a custom configuration mapped to a Debug binary.
+            target.binaries.matching { it.buildType == NativeBuildType.RELEASE || (ios && install) }.configureEach { binary ->
+                guard(project, binary)
             }
         }
     }
 
-    /**
-     * `hopiReleaseGuard<LinkTask>` before the link of the Release [binary]: its input is the
-     * runtimes on the binary's compile classpath (its compilation's, which the target's Debug
-     * binary shares, so it holds every runtime the invocation adds) and, for a framework, its export
-     * configuration, mapped from their resolution results when the task's inputs are read, never
-     * while projects are configured. Read when the task is created, after the build script ran, as
-     * is the exempt link the script names.
-     */
-    private fun guard(project: Project, binary: NativeBinary, checkRequested: Boolean) {
+    private fun guard(project: Project, binary: NativeBinary) {
         val link = binary.linkTaskName
         val path = "${if (project.path == ":") "" else project.path}:$link"
         val configurations = listOfNotNull(binary.compilation.compileDependencyConfigurationName, (binary as? AbstractNativeLibrary)?.exportConfigurationName)
         val guard = project.tasks.register("hopiReleaseGuard${link.replaceFirstChar(Char::uppercaseChar)}", HopiIosReleaseGuard::class.java) { task ->
             task.group = LifecycleBasePlugin.VERIFICATION_GROUP
-            task.description = "Fails $link when the Release binary's classpath holds one of Hopi's runtimes."
+            task.description = "Fails $link if the binary would include any Hopi code."
             task.linkPath.set(path)
-            val exemptLink = exemptLink(project)
-            task.releaseCheckLink.set(link == exemptLink)
-            task.exempt.set(checkRequested && link == exemptLink)
-            // The compile classpath always exists; an export configuration holds api dependencies
-            // only (the Kotlin plugin refuses any other export), so one that does not exist hides nothing.
             for (name in configurations) {
-                val configuration = project.configurations.findByName(name) ?: continue
+                val configuration = project.configurations.getByName(name)
                 task.runtimes.addAll(configuration.incoming.resolutionResult.rootComponent.map(HopiRuntimeGraph::refused))
+                task.localArtifacts.from(HopiReleaseArtifacts.files(configuration))
             }
         }
         binary.linkTaskProvider.configure(Action<Task> { it.dependsOn(guard) })
-    }
-
-    private fun exemptLink(project: Project): String? {
-        val extra = project.extensions.extraProperties
-        return if (extra.has(EXEMPT_LINK) && !project.providers.gradleProperty(EXEMPT_LINK).isPresent) extra.get(EXEMPT_LINK) as? String else null
     }
 }
 

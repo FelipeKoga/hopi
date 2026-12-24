@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 
 /// Stands in for a third-party SDK the app does not own (analytics, ads, a crash reporter): plain
@@ -7,7 +8,9 @@ import Foundation
 /// It runs at launch with the `-thirdPartySDK` argument:
 /// `xcrun simctl launch booted dev.koga.hopi.sample -thirdPartySDK`.
 enum ThirdPartySDK {
-    static let baseURL = URL(string: "http://127.0.0.1:8765")!
+    // Keep test traffic on loopback even when the sample's default port is occupied.
+    private static let port = UInt16(ProcessInfo.processInfo.environment["HOPI_CAPTURE_TEST_PORT"] ?? "") ?? 8765
+    static let baseURL = URL(string: "http://127.0.0.1:\(port)")!
 
     /// The three shapes an SDK typically uses: a completion handler on the shared session, a
     /// session with its own delegate, and Swift concurrency.
@@ -71,3 +74,4 @@ final class DelegateUploader: NSObject, URLSessionDataDelegate {
         received = Data()
     }
 }
+#endif

@@ -10,9 +10,9 @@ import dev.koga.hopi.api.HopiRuntimes
  * Data stays in memory, in bounded rings, and is never persisted or sent anywhere; it reaches the
  * realtime log (`HopiPerf` lines) and the bridge (`hopi perf …`, the macOS viewer's Perf panel).
  *
- * Every call does nothing until a debug build's start registers the perf runtime, as in a release
- * build: on Android the Gradle plugin's `perf { enabled = true }`, on iOS `Hopi.shared.start` and on
- * the JVM `Hopi.start` (CPU and memory only), each unless its `perf` is false. No call
+ * Keep calls in debug sources or tests. On Android, declare `hopi-perf` with
+ * `debugImplementation` so its tool registers the runtime at startup. On iOS use
+ * `Hopi.shared.start` and on the JVM use `Hopi.start` (CPU and memory only). No call here
  * starts the runtime itself. The block always runs. A [start] made before the registration is
  * dropped and counted, and the start that registers the runtime writes one notice line with the
  * count (an iOS Debug binary also writes one line at the first dropped start); [screen] keeps its
@@ -125,9 +125,8 @@ public class HopiPerfConfig internal constructor() {
 
 /**
  * Called by each [HopiPerf.start] that found no perf runtime registered, once it is counted.
- * Nothing on Android and the JVM: there a missing runtime is a release build, a build without the
- * plugin's `perf { enabled = true }`, a test that registers none, or an Android app's code that ran
- * before its provider, which the start's notice counts. On iOS the start is a call the app makes
+ * Android and JVM tests or debug builds can omit the runtime or call [HopiPerf.start]
+ * before registration. A later startup reports the count. On iOS the app starts Hopi explicitly
  * (`Hopi.shared.start`), so a Debug binary's first such start writes one line to the system log, in
  * case that call, or its perf, is missing.
  */

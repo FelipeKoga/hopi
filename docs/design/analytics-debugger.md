@@ -1,5 +1,9 @@
 # Design: analytics debugger
 
+> **Mobile builds since 0.3.0.** The [production isolation guide](production-isolation.md)
+> supersedes earlier release instructions here. Keep the API, Ktor adapter, runtime and Swift
+> startup in Debug only.
+
 Status: built, not released. The measurements are under [As built](#as-built).
 
 ## What it is
@@ -158,24 +162,24 @@ slot at start. `hopi-analytics` does not depend on `hopi-network`.
 
 ## Release
 
-A correct setup links `hopi-api` and never `hopi-analytics` into a release.
+Since 0.3.0 [mobile production builds](production-isolation.md) exclude both `hopi-api` and `hopi-analytics`.
 
 | | In the app | In a release build |
 | --- | --- | --- |
-| `HopiAnalytics.track`, `isActive` (`hopi-api`) | any code, every build | linked; no runtime registers, so `track` only counts a lost call and `isActive` is false |
+| `HopiAnalytics.track`, `isActive` (`hopi-api`) | Debug only | absent |
 | `hopi-analytics` | Android: `debugImplementation` only. iOS: only through `hopi-start` | absent |
 
 - **Android.** `hopiReleaseGuard<Variant>` fails a non-debuggable variant whose runtime **or compile**
-  classpath holds a runtime, `hopi-analytics` included, so `compileOnly` is refused too. A library
+  classpath holds a Hopi module, `hopi-api` and `hopi-analytics` included, so `compileOnly` is refused too. A library
   module's own `compileOnly` does not reach the app's classpaths and is not seen.
 - **iOS.** The plugin adds `hopi-start` to a Debug build only, and its guard fails every Release link
-  whose compile or export classpath holds a runtime.
+  whose compile or export classpath holds a Hopi module.
 - **JVM.** No build variants and no guard: a desktop app keeps the runtime out of its release by its
   own dependency setup, as with the other runtimes.
 - **The sample's checks.** `verifyReleaseHasNoRuntime` forbids `dev/koga/hopi/analytics/internal/`
   in the release APK, `verifyDebugCapture` requires it in the debug one, and
   `verifyIosReleaseExcludesCapture` looks for `dev.koga.hopi.analytics.internal` Kotlin symbols in a
-  family of its own (`-Phopi.enabled=true` is the positive control).
+  family of its own. Run `verifyIosDebugIncludesCapture -Phopi.enabled=true` separately as the positive control.
 
 ## Cost
 

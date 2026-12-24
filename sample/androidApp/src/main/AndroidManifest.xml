@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
-        android:label="Hopi sample"
+        android:label="Sample shop"
         android:largeHeap="${largeHeap}"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity

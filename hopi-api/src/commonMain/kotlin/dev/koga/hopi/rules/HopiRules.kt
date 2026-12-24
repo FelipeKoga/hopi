@@ -18,8 +18,8 @@ import dev.koga.hopi.api.HopiRuntimes
  * rules, 1 MiB per body, 8 MiB of bodies) throws [IllegalStateException]. Thread-safe. Tests call
  * [clear] in their teardown: the rules are process-wide, like the store.
  *
- * A call does nothing while no Hopi runtime is registered, as in a release build: the block still
- * runs, and every call returns `-1`, `false` or an empty list. A debug build's start registers the
+ * Keep calls in debug sources or tests. Before registration the builder block still runs,
+ * but no rule takes effect. Calls return `-1`, `false` or an empty list. Startup registers the
  * runtime before anything else (docs/ARCHITECTURE.md, "Start sequence"), so a rule added before
  * it is dropped too, and the start writes one notice line with the number dropped.
  */
@@ -75,10 +75,9 @@ public object HopiRules {
 }
 
 /**
- * Called by each add that found no rules runtime registered, once it is counted. Nothing on Android
- * and the JVM: there a missing runtime is a release build, a test that registers none, an Android
- * app's code that ran before its provider, or a JVM process before or without `Hopi.start`; the
- * start's dropped-rules notice counts those adds. On iOS the start is a call the app makes
+ * Called after counting an add that found no rules runtime. Tests and debug builds can omit
+ * the runtime or add rules before the Android provider or JVM `Hopi.start` runs. A later startup
+ * reports the count. On iOS the app starts Hopi explicitly
  * (`Hopi.shared.start`), so a Debug binary's first such add writes one line to the system log, in
  * case that call is missing.
  */

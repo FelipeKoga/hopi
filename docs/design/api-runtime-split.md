@@ -1,5 +1,9 @@
 # Design: one public API and a pluggable runtime, instead of noop twins
 
+> **Mobile builds since 0.3.0.** The [production isolation guide](production-isolation.md)
+> supersedes earlier release instructions here. Keep the API, Ktor adapter, runtime and Swift
+> startup in Debug only.
+
 Status: superseded (2026-10-27) by `docs/design/api-runtime-split-plan.md` wherever the two differ:
 the plan removes the public `HopiUrlSession` that this proposal kept, and keeps a thin Ktor plugin
 (owner decision D2', 2026-10-28). Kept for its reasoning (why twins, options considered).

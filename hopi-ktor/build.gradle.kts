@@ -6,7 +6,7 @@ plugins {
     alias(libs.plugins.android.kotlin.multiplatform.library)
 }
 
-description = "The Hopi Ktor client plugin, in every build: it installs the recorder a debug build's network runtime registered, and nothing without one."
+description = "Hopi Ktor client plugin for recording HTTP exchanges in debug builds and tests."
 apply(from = rootProject.file("gradle/publishing.gradle.kts"))
 
 kotlin {
@@ -48,10 +48,8 @@ kotlin {
             // The consumer API names ClientPlugin; no core type appears in it, and nothing of core
             // is here: the recorder is the network runtime's (hopi-network).
             api(libs.ktor.client.core)
-            // The registry's Ktor slot and the @HopiInternalApi marker. api, not implementation: a
-            // consumer that calls a marked member (HopiConfig's three, HopiKtorHooks) needs the
-            // marker on its classpath for the opt-in to be enforced, and every consumer gets
-            // HopiRules and HopiPerf with it. hopi-api has no dependency and is release-allowed.
+            // Expose the registry's Ktor slot and the @HopiInternalApi opt-in marker to
+            // debug clients and tests. Both modules must stay out of production builds.
             api(project(":hopi-api"))
         }
         jvmTest.dependencies {

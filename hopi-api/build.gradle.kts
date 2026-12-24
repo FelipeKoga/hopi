@@ -6,7 +6,7 @@ plugins {
     alias(libs.plugins.android.kotlin.multiplatform.library)
 }
 
-description = "The API an app calls; it does nothing until a debug build's runtime registers."
+description = "Hopi APIs for HTTP rules, performance monitoring, analytics and logs in debug builds and tests."
 apply(from = rootProject.file("gradle/publishing.gradle.kts"))
 
 kotlin {
@@ -47,7 +47,7 @@ kotlin {
     iosSimulatorArm64()
 
     sourceSets {
-        // No dependency at all: release builds link this module.
+        // Debug clients and tests can use the API without depending on a runtime.
         commonTest.dependencies {
             implementation(libs.kotlin.test)
         }

@@ -12,11 +12,11 @@ fun hopiClient(engine: HttpClientEngine): HttpClient = HttpClient(engine) {
     }
 }
 
-/** A mock rule through hopi-api: its id, or -1 in a build without Hopi's runtime. */
+/** Add a mock rule through the debug API. */
 fun mockPing(): Long = HopiRules.mock("/ping") {
     status = 200
     header("Content-Type", "text/plain")
 }
 
-/** The rules the runtime holds: none in a build without it. */
+/** The rules held in the debug app. */
 fun ruleCount(): Int = HopiRules.list().size

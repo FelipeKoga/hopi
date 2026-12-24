@@ -147,6 +147,8 @@ nonisolated struct Detail: Decodable, Sendable, Hashable {
     let error: String?
     let request: Exchange
     let response: Exchange?
+    let rule: Int64?
+    let applied: String?
 }
 
 nonisolated struct WireError: Decodable, Sendable, Error {

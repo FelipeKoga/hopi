@@ -38,10 +38,9 @@ import org.gradle.language.base.plugins.LifecycleBasePlugin
  * - with the network tool, each debuggable variant has OkHttp's `RealCall` and every
  *   `java.net.URL` connection call site of the app and all of its dependencies rewritten (AGP
  *   instrumentation, scope ALL); other variants are not instrumented at all;
- * - each variant that is not debuggable gets the release guard, `hopiReleaseGuard<Variant>`
- *   ([HopiReleaseGuard]): before the variant's build it fails when the runtime or compile classpath
- *   holds `hopi-core`, `hopi-network`, `hopi-perf`, `hopi-a11y`, `hopi-analytics` or `hopi-start`
- *   (`implementation` or `compileOnly` where `debugImplementation` was meant);
+ * - each non-debuggable variant gets the release guard, `hopiReleaseGuard<Variant>`
+ *   ([HopiReleaseGuard]). It rejects Hopi on either classpath, including API, Ktor and
+ *   code bundled in local files. The release build type must be non-debuggable.
  * - each debuggable build type holds every Hopi module it resolves (`hopi-api`, `hopi-ktor`, core
  *   and the runtimes) at this plugin's version: core's rules runtime and hopi-perf's runtime
  *   implement internal interfaces of `hopi-api`, the network tool implements `hopi-ktor`'s hooks
@@ -89,6 +88,9 @@ internal object HopiAndroid {
         components.onVariants(components.selector().all()) { variant ->
             // A variant with no build type the DSL declared counts as not debuggable: it gets the guard.
             val debuggable = if (variantLifecycleApi) debuggable(variant) else debuggableByBuildType[variant.buildType] == true
+            if (debuggable && variant.buildType.equals("release", ignoreCase = true)) {
+                throw GradleException("io.github.felipekoga.hopi: release variant ${variant.name} must not be debuggable. Set isDebuggable = false.")
+            }
             val real = extension.enabled.get() && debuggable
             val expected = realByBuildType[variant.buildType]
             if (expected != null && expected != real) {
@@ -187,11 +189,15 @@ internal object HopiAndroid {
         val compileGraph = variant.compileConfiguration.incoming.resolutionResult.rootComponent
         val guard = project.tasks.register("hopiReleaseGuard$name", HopiReleaseGuard::class.java) { task ->
             task.group = LifecycleBasePlugin.VERIFICATION_GROUP
-            task.description = "Fails the build when the non-debuggable variant ${variant.name} resolves one of Hopi's runtimes."
+            task.description = "Fails the build when the non-debuggable variant ${variant.name} includes Hopi code."
             task.variantName.set(variant.name)
             task.buildType.set(variant.buildType ?: variant.name)
             task.runtimes.set(graph.zip(compileGraph, HopiRuntimeGraph::refusedByEither))
             task.remove.set(graph.zip(compileGraph, HopiRuntimeGraph::toRemoveFromEither))
+            task.localArtifacts.from(
+                HopiReleaseArtifacts.androidFiles(variant.runtimeConfiguration),
+                HopiReleaseArtifacts.androidFiles(variant.compileConfiguration),
+            )
         }
         runBeforePreBuild(project, variant, guard, variantLifecycleApi)
     }

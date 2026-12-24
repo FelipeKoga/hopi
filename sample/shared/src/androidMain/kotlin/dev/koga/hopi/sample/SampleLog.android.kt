@@ -3,7 +3,7 @@ package dev.koga.hopi.sample
 import android.os.Debug
 import android.util.Log
 
-internal actual fun sampleLog(line: String) {
+public actual fun sampleLog(line: String) {
     Log.i("HopiSample", line)
 }
 

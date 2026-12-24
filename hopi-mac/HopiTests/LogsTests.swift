@@ -1,3 +1,4 @@
+import Darwin
 import XCTest
 @testable import Hopi
 
@@ -114,5 +115,150 @@ final class LogsTests: XCTestCase {
         let text = Timeline.text(rows)
         XCTAssertTrue(text.contains("W  App  two\nlines"), text)
         XCTAssertTrue(text.contains("HTTP  GET https://api.test/items  → 200 · 12 ms"), text)
+    }
+
+    private func exportDirectory() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        addTeardownBlock { try FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    func testExportsArePrivateOnCreationAndAtomicReplacement() throws {
+        let folder = try exportDirectory()
+        let url = folder.appendingPathComponent("logs #1.log")
+        let rows: [TimelineRow] = [.log(line(1, 0, .warn, "two\nlines"))]
+        let first = Data(Timeline.text(rows).utf8)
+        let second = Data(Timeline.ndjson(rows).utf8)
+        func permissions() throws -> Int? {
+            try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+        }
+
+        try Export.save(first, to: url)
+        XCTAssertEqual(try permissions(), 0o600)
+        XCTAssertEqual(chmod(url.path, 0o644), 0)
+        let reader = try FileHandle(forReadingFrom: url)
+        defer { try? reader.close() }
+        try Export.save(second, to: url)
+        XCTAssertEqual(try reader.readToEnd(), first)
+        XCTAssertEqual(try Data(contentsOf: url), second)
+        XCTAssertEqual(try permissions(), 0o600)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [url.lastPathComponent])
+    }
+
+    func testExportRejectsLinksDirectoriesAndPipes() throws {
+        let folder = try exportDirectory()
+        let file = folder.appendingPathComponent("existing")
+        let link = folder.appendingPathComponent("link")
+        let pipe = folder.appendingPathComponent("pipe")
+        let old = Data("previous export".utf8)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        XCTAssertThrowsError(try Export.save(Data(), to: link))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        try old.write(to: file)
+        XCTAssertEqual(mkfifo(pipe.path, 0o600), 0)
+        for url in [link, pipe, folder] {
+            XCTAssertThrowsError(try Export.save(Data(), to: url))
+        }
+        XCTAssertEqual(chmod(file.path, 0o400), 0)
+        XCTAssertThrowsError(try Export.save(Data(), to: file))
+        XCTAssertEqual(try Data(contentsOf: file), old)
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: link.path), file.path)
+    }
+
+    func testCancelledSaveRemovesTheTemporaryFileAndKeepsThePreviousExport() async throws {
+        let folder = try exportDirectory()
+        let file = folder.appendingPathComponent("session.har")
+        let old = Data("previous export".utf8)
+        try old.write(to: file)
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try Export.save(Data("new export".utf8), to: file)
+        }
+        do {
+            try await task.value
+            XCTFail("Replaced a file after cancellation")
+        } catch is CancellationError {
+            XCTAssertEqual(try Data(contentsOf: file), old)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [file.lastPathComponent])
+        }
+    }
+
+    @MainActor
+    func testDisconnectedRequestExportKeepsThePreviousFile() async throws {
+        let endpoint = BridgeEndpoint(port: 1, token: "t", proof: nil)
+        let session = Session(target: Target(kind: .jvm, app: "test", device: "d", id: "test", endpoint: endpoint))
+        session.stop()
+        let folder = try exportDirectory()
+        let old = Data("previous export".utf8)
+        for format in Export.Format.allCases {
+            let file = folder.appendingPathComponent("requests.\(format.fileExtension)")
+            try old.write(to: file)
+            do {
+                _ = try await Export.write(format, ids: [1], session: session, to: file) { _ in }
+                XCTFail("Saved an export after losing the connection")
+            } catch {
+                XCTAssertEqual(try Data(contentsOf: file), old)
+            }
+        }
+    }
+
+    private let legacyDetail = Data(#"{"type":"transaction","id":1,"method":"GET","url":"u","state":"pending","request":{"headers":[]}}"#.utf8)
+
+    @MainActor
+    func testInvalidOrMismatchedDetailKeepsThePreviousExportInBothFormats() async throws {
+        let folder = try exportDirectory()
+        let old = Data("previous export".utf8)
+        let first = legacyDetail
+        let incomplete = Data(#"{"type":"transaction","id":2,"method":"GET","url":"u","state":"pending"}"#.utf8)
+        let rejected = Data(#"{"type":"error","code":"BAD_REQUEST","message":"invalid request"}"#.utf8)
+        for format in Export.Format.allCases {
+            let file = folder.appendingPathComponent("requests.\(format.fileExtension)")
+            try old.write(to: file)
+            // A second copy of the first reply is decodable but carries the wrong ID.
+            for second in [incomplete, first, rejected] {
+                do {
+                    _ = try await Export.write(format, ids: [1, 2], to: file, fetch: { id in
+                        id == 1 ? first : second
+                    }) { _ in }
+                    XCTFail("Accepted an invalid second detail for \(format)")
+                } catch {
+                    XCTAssertEqual(try Data(contentsOf: file), old)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testExportKeepsRuleMarksAndSkipsOnlyMissingRequests() async throws {
+        let folder = try exportDirectory()
+        let marked = Data(#"{"type":"transaction","id":2,"method":"GET","url":"u","state":"complete","request":{"headers":[]},"rule":7,"applied":"delay,mock"}"#.utf8)
+        let missing = Data(#"{"type":"error","code":"NOT_FOUND","message":"removed"}"#.utf8)
+        let replies: [Int64: Data] = [1: legacyDetail, 2: marked, 3: missing]
+        for format in Export.Format.allCases {
+            let file = folder.appendingPathComponent("requests.\(format.fileExtension)")
+            let result = try await Export.write(format, ids: [1, 3, 2], to: file, fetch: { replies[$0] }) { _ in }
+            XCTAssertEqual(result.written, 2)
+            XCTAssertEqual(result.gone, 1)
+            let data = try Data(contentsOf: file)
+            switch format {
+            case .ndjson:
+                let newline = Data([0x0A])
+                XCTAssertEqual(data, legacyDetail + newline + marked + newline)
+            case .har:
+                let har = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+                let log = try XCTUnwrap(har["log"] as? [String: Any])
+                let entries = try XCTUnwrap(log["entries"] as? [[String: Any]])
+                XCTAssertEqual(entries.count, 2)
+                let first = try XCTUnwrap(entries.first)
+                XCTAssertEqual(first["_hopiId"] as? Int, 1)
+                XCTAssertNil(first["_rule"])
+                XCTAssertNil(first["_ruleApplied"])
+                let last = try XCTUnwrap(entries.last)
+                XCTAssertEqual(last["_hopiId"] as? Int, 2)
+                XCTAssertEqual(last["_rule"] as? Int, 7)
+                XCTAssertEqual(last["_ruleApplied"] as? String, "delay,mock")
+            }
+        }
     }
 }

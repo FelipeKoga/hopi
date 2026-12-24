@@ -85,6 +85,30 @@ class ScriptedBridgeTest {
     }
 
     @Test
+    fun failedValidationPreservesThePreviousExport() {
+        val end = """{"type":"end"}"""
+        val summary = """{"type":"transaction","id":1,"method":"GET","url":"https://x/test","state":"complete","code":200,"resBytes":2}"""
+        val wrong = """{"type":"transaction","id":2,"method":"GET","url":"https://x/other","state":"complete","code":200,"startedAt":1,"request":{"headers":[]},"response":{"headers":[]}}"""
+        for (format in listOf("ndjson", "har")) {
+            val output = root.resolve("session.$format")
+            Files.writeString(output, "previous")
+            for (file in listOf(
+                bridge(hello(), """{"type":"transaction","id":1}""", end),
+                bridge(hello(), summary, end, summary),
+                bridge(hello(), summary, end, wrong),
+            )) {
+                val run = runCapturing("export", "--format", format, "--output", output.toString(), "--bridge-file", file)
+                assertEquals(ExitCode.NOT_REACHABLE, run.exitCode, run.toString())
+                assertEquals("", run.stdout)
+                assertEquals("previous", Files.readString(output))
+            }
+        }
+        val get = runCapturing("get", "1", "--bridge-file", bridge(hello(), wrong))
+        assertEquals(ExitCode.NOT_REACHABLE, get.exitCode)
+        assertEquals("", get.stdout)
+    }
+
+    @Test
     fun slowClientNamesTheIdToTailFromAgain() {
         val file = bridge(
             hello(),
@@ -117,6 +141,33 @@ class ScriptedBridgeTest {
     }
 
     @Test
+    fun briefListsNewestMatchesWithoutFreeTextQueryOrFragment() {
+        val file = bridge(
+            hello(dropped = 3),
+            """{"type":"transaction","id":1,"state":"complete","code":502,"method":"GET","url":"https://x/old"}""",
+            """{"type":"transaction","id":2,"state":"complete","code":503,"method":"POST","url":"https://x/pay?name=private#key","rule":1,"applied":"delay,mock","label":"private"}""",
+            """{"type":"transaction","id":3,"state":"failed","method":"GET","url":"https://x/cart#private","error":"private","rule":2,"applied":"mock,private"}""",
+            """{"type":"transaction","id":4,"state":"failed","code":200,"method":"GET","url":"https://x/res","finalUrl":"https://private","error":"private"}""",
+            """{"type":"transaction","id":5,"state":"pending","method":"GET\n","url":"https://name:private@x/\u001b","urlTruncated":true}""",
+            """{"type":"transaction","id":6,"state":"complete","code":200,"method":"GET","url":"https://x/new"}""",
+            """{"type":"end"}""",
+        )
+        val run = runCapturing("list", "--brief", "--bridge-file", file, "--limit", "4", "--status", "5xx,failed,pending")
+        assertEquals(ExitCode.OK, run.exitCode, run.toString())
+        assertEquals("", run.stderr)
+        assertEquals(
+            listOf(
+                "2 POST 503 https://x/pay [delay,mock #1]",
+                "3 GET ERR https://x/cart [rule #2]",
+                "4 GET ERR/200 https://x/res",
+                "5 GET\\u000a pending https://<redacted>@x/\\u001b…",
+                Render.droppedNotice(3),
+            ),
+            run.lines,
+        )
+    }
+
+    @Test
     fun listReportsDropsMadeBeforeItConnected() {
         val json = runCapturing("list", "--bridge-file", bridge(hello(dropped = 3), """{"type":"end"}"""), "--json")
         assertEquals(ExitCode.OK, json.exitCode, json.toString())
@@ -128,6 +179,9 @@ class ScriptedBridgeTest {
         assertEquals(ExitCode.OK, human.exitCode, human.toString())
         assertEquals("no transactions", human.lines.first())
         assertTrue(human.lines.last().startsWith("! the app's store has dropped 3 transactions"), human.stdout)
+
+        val brief = runCapturing("list", "--brief", "--status", "5xx", "--bridge-file", bridge(hello(), """{"type":"end"}"""))
+        assertEquals(listOf("no matching transactions"), brief.lines)
 
         val none = runCapturing("list", "--bridge-file", bridge(hello(), """{"type":"end"}"""), "--json")
         assertEquals("", none.stdout)

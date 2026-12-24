@@ -9,11 +9,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.compose.multiplatform)
-    // Hopi's whole iOS setup (docs/ARCHITECTURE.md, "Selecting the runtimes in a KMP project"):
-    // hopi-api in every build, exported; hopi-start, which brings the runtimes, in a Debug build
-    // only (-Phopi.enabled, else Xcode's configuration), exported; the generated Hopi Swift
-    // calls in every configuration; the iOS release guard before every Release link. The thin
-    // hopi-ktor is in every build and installs nothing in a Release framework.
+    // The plugin adds and exports the API and start only in an enabled iOS Debug build.
     id("io.github.felipekoga.hopi")
 }
 
@@ -43,37 +39,6 @@ dependencies {
 /** The plugin's choice for this invocation: a Debug build, whose iOS framework links Hopi's runtimes. */
 val hopiRuntime: Boolean = hopi.iosRuntime.get()
 
-/** Writes `SampleBuildInfo.kt`, so the app can show which Hopi it was built with. */
-abstract class GenerateSampleBuildInfo : DefaultTask() {
-    @get:Input
-    abstract val realHopi: Property<Boolean>
-
-    @get:OutputDirectory
-    abstract val outputDirectory: DirectoryProperty
-
-    @TaskAction
-    fun generate() {
-        val root = outputDirectory.get().asFile
-        root.deleteRecursively()
-        val directory = root.resolve("dev/koga/hopi/sample")
-        directory.mkdirs()
-        directory.resolve("SampleBuildInfo.kt").writeText(
-            """
-            |package dev.koga.hopi.sample
-            |
-            |/** Generated from the io.github.felipekoga.hopi plugin's choice (`hopi.iosRuntime`): true when an iOS build links Hopi's runtimes (hopi-start). */
-            |internal const val HOPI_ENABLED: Boolean = ${realHopi.get()}
-            |
-            """.trimMargin(),
-        )
-    }
-}
-
-val generateSampleBuildInfo = tasks.register<GenerateSampleBuildInfo>("generateSampleBuildInfo") {
-    realHopi.set(hopi.iosRuntime)
-    outputDirectory.set(layout.buildDirectory.dir("generated/sampleBuildInfo/commonMain/kotlin"))
-}
-
 kotlin {
     explicitApi()
 
@@ -93,27 +58,12 @@ kotlin {
         target.binaries.framework {
             baseName = "Shared"
             isStatic = true
-            // The plugin exports hopi-api (HopiRules, which the rules scenarios call from Swift,
-            // CaptureVerification.swift, and HopiPerf) from every framework, and hopi-start from a
-            // Debug build's only: with no runtime each HopiRules call returns -1, false or an
-            // empty list, or does nothing.
         }
     }
 
     sourceSets {
         commonMain {
-            kotlin.srcDir(generateSampleBuildInfo.flatMap { it.outputDirectory })
             dependencies {
-                // The thin Ktor plugin, in every build: it records only where a debug build's network
-                // runtime registered its recorder (Android's debug variants), and installs nothing
-                // on iOS, where URLSession capture records the Darwin engine.
-                implementation(project(":hopi-ktor"))
-                // HopiRules (mock, fail, delay, edit), which the rules scenarios call, and HopiPerf,
-                // which the perf lab and bench start, come from hopi-api, which the plugin adds as
-                // api in every build (the Android app's rules scenarios name HopiRules too): a debug
-                // build's start registers the runtimes behind them (on Android the app's plugin adds
-                // hopi-perf with `perf { enabled }`; on iOS hopi-start names perf's tool, so
-                // Kotlin/Native keeps hopi-perf).
                 // The sample's Compose, 1.10.3 (the catalog's compose-multiplatform-sample): Kotlin/Native
                 // 2.2.21 reads its iOS klibs.
                 implementation(libs.compose.sample.runtime)
@@ -130,9 +80,12 @@ kotlin {
             implementation(libs.ktor.client.okhttp)
         }
         iosMain {
-            // Test-only accessor for the Swift capture tests (iosAppCaptureTests), which read the
-            // records from the store: built only with the runtimes, never into a release.
-            if (hopiRuntime) kotlin.srcDir("src/iosCaptureProbe/kotlin")
+            // These sources are also used by the Android app's debug source set. The
+            // URLSession runtime captures the Darwin engine without a Ktor plugin.
+            if (hopiRuntime) {
+                kotlin.srcDir("src/inspected/kotlin")
+                kotlin.srcDir("src/iosCaptureProbe/kotlin")
+            }
             dependencies {
                 implementation(libs.ktor.client.darwin)
                 // The probe's store (the plugin adds hopi-start, which brings core, in a Debug build).
@@ -143,32 +96,9 @@ kotlin {
 }
 
 /**
- * Proves that an iOS framework built without `-Phopi.enabled=true` holds no Hopi runtime: none of
- * hopi-network's URLSession capture and its rules, none of core, of the performance monitors'
- * runtime or of hopi-start. In `xcrun nm -m` (an argument array): no `_hopi_us_` symbol (the rule
- * functions `_hopi_us_rule…` included), no `HopiUS` capture or rule-protocol Objective-C class, no
- * `_hopi_hits_` symbol (core's hit counter), no `_hopi_perf_` symbol and no `HopiPerfCadence` class
- * (perf's C library), no Kotlin symbol of any kind (`_kfun:`, `_kclass:`, …) in `dev.koga.hopi.core`,
- * `.network`, `.urlsession`, `.android`, `.ui`, `.perf.internal`, `.start`, `.analytics.internal`,
- * `.logs.internal` or `.a11y.internal`; in its bytes,
- * neither the capture and rule queues' labels nor the private selector names (C strings) nor the
- * hang watchdog's and the sampler's thread names (Kotlin strings, UTF-16); in its header, no
- * declaration of `HopiStartConfig` or the sample's capture probe. The generated `Hopi` entry
- * (`SharedHopi`, the plugin's, in every configuration) is exported in both builds, once in the
- * binary and once in the header: hopi-start's own `Hopi` is `@HiddenFromObjC`, so a second one
- * would mean it reached Swift. `hopi-api`'s symbols and exported classes
- * (`dev.koga.hopi.api`, `.rules`, `.perf`) and the Ktor plugin's (`dev.koga.hopi.ktor`) are expected.
- * With the flag it requires every one of them instead (the positive control), so the check is known
- * to see what it looks for. Either way the header declares no module-prefixed Hopi class
- * (`SharedHopi_…`: an internal type that reached Swift) and no `HopiRuntimes` (the registry,
- * `@HopiInternalApi`). The header is read as declarations (`@interface`, `@protocol`, the `@class`
- * and `@protocol` lists), never as text: the exported KDoc names types in prose.
- *
- * Run it both ways, each requested by its own name: with the flag the Release link it consumes
- * holds every runtime, which the iOS release guard (the io.github.felipekoga.hopi plugin's) lets through
- * only for that link and only while this task is requested by name, so
- * `./gradlew check -Phopi.enabled=true`, like any invocation that links a Release framework with
- * the flag, fails in the guard.
+ * Inspect the linked framework, independently of the dependency guard. The simulator Release
+ * must be entirely clean, including API, Ktor, generated entry and capture probes. A separate
+ * Debug link with -Phopi.enabled=true proves the checks see every runtime and the Swift entry.
  */
 abstract class VerifyIosCaptureSelection : DefaultTask() {
     @get:InputFile
@@ -196,7 +126,7 @@ abstract class VerifyIosCaptureSelection : DefaultTask() {
         }
         val symbols = output.toString(Charsets.UTF_8).lines()
         val declared = declarations(header.get().asFile.readText())
-        // Each family's count: 0 without the flag, above 0 with it.
+        // Each family must be absent from Release and present in the Debug positive control.
         val families = linkedMapOf(
             "_hopi_us_ symbols" to symbols.count { "_hopi_us_" in it },
             "capture classes" to symbols.count { "HopiUSTask" in it || "HopiUSObserver" in it },
@@ -205,7 +135,9 @@ abstract class VerifyIosCaptureSelection : DefaultTask() {
             "runtime Kotlin symbols" to symbols.count { RUNTIME_KOTLIN.containsMatchIn(it) },
             "_hopi_perf_ symbols" to symbols.count { "_hopi_perf_" in it },
             "perf classes" to symbols.count { "HopiPerfCadence" in it },
-            // Its own family: `dev.koga.hopi.analytics` alone is hopi-api's HopiAnalytics, in every build.
+            "library Kotlin symbols" to symbols.count { LIBRARY_KOTLIN.containsMatchIn(it) },
+            "Hopi Objective-C classes" to symbols.count { "_OBJC_CLASS_\$_SharedHopi" in it },
+            "Hopi header types" to declared.count { it.startsWith("SharedHopi") },
             "analytics Kotlin symbols" to symbols.count { ANALYTICS_KOTLIN.containsMatchIn(it) },
             "logs Kotlin symbols" to symbols.count { LOGS_KOTLIN.containsMatchIn(it) },
             "a11y Kotlin symbols" to symbols.count { A11Y_KOTLIN.containsMatchIn(it) },
@@ -222,7 +154,7 @@ abstract class VerifyIosCaptureSelection : DefaultTask() {
             "module-prefixed Hopi declarations" to declared.count { it.startsWith("SharedHopi_") },
             "HopiRuntimes declarations" to declared.count { it == "SharedHopiRuntimes" },
         )
-        // 1 with and without the flag: the generated entry, never hopi-start's hidden `Hopi`.
+        // Exactly one generated entry in Debug and none in Release.
         val once = linkedMapOf(
             "Hopi classes" to symbols.count { it.trimEnd().endsWith(HOPI_CLASS) },
             // Its `@interface`; the `@class` forward list names it once more.
@@ -232,17 +164,18 @@ abstract class VerifyIosCaptureSelection : DefaultTask() {
         if (never.values.any { it != 0 }) {
             throw GradleException("The framework's header declares an internal Hopi type: $found")
         }
-        if (once.values.any { it != 1 }) {
-            throw GradleException("The framework does not export exactly one Hopi, the generated entry: $found")
+        val expectedEntries = if (real.get()) 1 else 0
+        if (once.values.any { it != expectedEntries }) {
+            throw GradleException("Expected $expectedEntries generated Hopi entries: $found")
         }
         if (real.get()) {
             if (families.values.any { it == 0 } || strings.values.any { !it }) {
                 throw GradleException("The -Phopi.enabled=true framework lacks a runtime's code (the check would not see it): $found")
             }
         } else if (families.values.any { it != 0 } || strings.values.any { it }) {
-            throw GradleException("The framework built without -Phopi.enabled=true holds Hopi runtime code: $found")
+            throw GradleException("The Release framework contains Hopi: $found")
         }
-        logger.lifecycle("${file.name} (${if (real.get()) "with the flag" else "without the flag"}): $found")
+        logger.lifecycle("${file.name} (${if (real.get()) "Debug" else "Release"}): $found")
     }
 
     /**
@@ -273,6 +206,7 @@ abstract class VerifyIosCaptureSelection : DefaultTask() {
 
     private companion object {
         /** Every Kotlin/Native symbol kind (`_kfun:`, `_kclass:`, `_ktypew:`, …) of a runtime's package. */
+        val LIBRARY_KOTLIN = Regex("""dev\.koga\.hopi\.(?!sample[.#])""")
         val RUNTIME_KOTLIN = Regex("""_k[a-z]+:dev\.koga\.hopi\.(core|network|urlsession|android|ui|perf\.internal|start)[.#]""")
         val ANALYTICS_KOTLIN = Regex("""_k[a-z]+:dev\.koga\.hopi\.analytics\.internal[.#]""")
         val LOGS_KOTLIN = Regex("""_k[a-z]+:dev\.koga\.hopi\.logs\.internal[.#]""")
@@ -284,22 +218,19 @@ abstract class VerifyIosCaptureSelection : DefaultTask() {
     }
 }
 
-// The iOS release guard (the io.github.felipekoga.hopi plugin's): every Release link of this module first fails
-// on a Hopi runtime, except the link the release check below consumes, and that one only while the
-// check is requested by name (its positive control links every runtime with -Phopi.enabled=true).
-val releaseCheckLink = "linkReleaseFrameworkIosSimulatorArm64"
-extra["hopiIosReleaseGuardExemptLink"] = releaseCheckLink
-
-// The release framework, simulator slice: what an App Store build links, minus the device slice.
-tasks.register<VerifyIosCaptureSelection>("verifyIosReleaseExcludesCapture") {
+// A Release link must always be safe, even when this verification task is requested by name.
+fun verifyFramework(name: String, buildType: String) = tasks.register<VerifyIosCaptureSelection>(name) {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
-    description = "Checks that the iOS release framework holds no Hopi runtime (with -Phopi.enabled=true: that it holds every one)."
-    val link = tasks.named<KotlinNativeLink>(releaseCheckLink)
+    description = "Checks the Hopi symbols and Swift API of the iOS $buildType framework."
+    val link = tasks.named<KotlinNativeLink>("link${buildType}FrameworkIosSimulatorArm64")
     dependsOn(link)
     binary.set(link.flatMap { it.outputFile }.map { project.layout.projectDirectory.file(it.resolve("Shared").absolutePath) })
     header.set(link.flatMap { it.outputFile }.map { project.layout.projectDirectory.file(it.resolve("Headers/Shared.h").absolutePath) })
-    real.set(hopi.iosRuntime)
+    real.set(buildType == "Debug")
 }
+
+verifyFramework("verifyIosReleaseExcludesCapture", "Release")
+verifyFramework("verifyIosDebugIncludesCapture", "Debug")
 
 if (System.getProperty("os.name").startsWith("Mac")) {
     tasks.named("check") { dependsOn("verifyIosReleaseExcludesCapture") }

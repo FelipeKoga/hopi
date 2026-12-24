@@ -1,5 +1,9 @@
 # Design: automatic OkHttp and `HttpURLConnection` capture on Android
 
+> **Mobile builds since 0.3.0.** The [production isolation guide](production-isolation.md)
+> supersedes earlier release instructions here. Keep the API, Ktor adapter, runtime and Swift
+> startup in Debug only.
+
 Status: built (2026-10-24); what changed while building it, and the device measurements, are in
 "As built" at the end. This is the Android part of the owner requirement
 "capture every HTTP request the app makes, including third-party SDKs, with no per-client

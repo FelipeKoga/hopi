@@ -50,33 +50,13 @@ import kotlinx.coroutines.launch
 /** A platform-only diagnostic (Android's bridge self-check): a button label and the work it runs. */
 public class PlatformAction(public val label: String, public val run: suspend () -> String)
 
-/**
- * Which Hopi this process runs: the Diagnostics caption says it, and the evidence lines carry it
- * (`"build":"real"` or `"nohopi"`, `"real":true` or `false`). On iOS the io.github.felipekoga.hopi plugin's
- * choice for the build (a Debug build, `-Phopi.enabled=false` excepted) decides whether the
- * framework links the runtimes, so the generated [HOPI_ENABLED] says which. On
- * Android the io.github.felipekoga.hopi plugin decides per variant whatever the property says (the runtimes in
- * debug, none in release and with `-Psample.hopiCapture=false`), so the activity reports what runs
- * instead.
- */
+/** The host provides an inspector only from its Debug sources. */
 public object SampleBuild {
-    /**
-     * The network status of `hopi-api`'s runtime registry (`networkStarted`), set by the Android
-     * activity before the UI: in this app capture runs exactly when the plugin gave the variant
-     * Hopi's runtimes, in debug. Null on iOS.
-     */
-    public var androidCaptureStarted: Boolean? = null
+    public var inspector: SampleInspector? = null
+    public var captureStarted: Boolean = false
 
-    /** True when Hopi's runtimes run (Android: capture started; iOS: a Debug build with Hopi). */
-    internal val realHopi: Boolean get() = androidCaptureStarted ?: HOPI_ENABLED
-
-    /** The Diagnostics caption: which Hopi runs and what selected it. */
     internal val caption: String
-        get() = when (androidCaptureStarted) {
-            true -> "Hopi: runtimes (debug build: the io.github.felipekoga.hopi plugin adds them)"
-            false -> "Hopi: no runtime (release build, or -Psample.hopiCapture=false)"
-            null -> if (HOPI_ENABLED) "Hopi: runtimes (Debug build: the io.github.felipekoga.hopi plugin adds them)" else "Hopi: no runtime (Release build, or -Phopi.enabled=false)"
-        }
+        get() = if (captureStarted) "Hopi: capture enabled" else "Capture disabled"
 }
 
 /**
@@ -88,10 +68,10 @@ public object SampleBuild {
  * ([PerfLabRun]).
  */
 @Composable
-public fun SampleApp(platformActions: List<PlatformAction> = emptyList(), launchAction: PlatformAction? = null, perfVerify: String? = null) {
+public fun SampleApp(debug: Boolean = false, platformActions: List<PlatformAction> = emptyList(), launchAction: PlatformAction? = null, perfVerify: String? = null) {
     SampleTheme {
         Box(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding()) {
-            SampleContent(platformActions, launchAction, perfVerify?.let(::parsePerfLabSteps))
+            SampleContent(debug, platformActions, launchAction, perfVerify?.let(::parsePerfLabSteps))
         }
     }
 }
@@ -105,7 +85,7 @@ private sealed interface Route {
 }
 
 /** Saves the route across Android configuration changes and process death as one string. */
-private val RouteSaver = Saver<Route, String>(
+private fun routeSaver(debug: Boolean) = Saver<Route, String>(
     save = { route ->
         when (route) {
             Route.Items -> "items"
@@ -118,8 +98,8 @@ private val RouteSaver = Saver<Route, String>(
     restore = { saved ->
         when {
             saved == "new" -> Route.NewItem
-            saved == "diagnostics" -> Route.Diagnostics
-            saved == "perflab" -> Route.PerfLab
+            debug && saved == "diagnostics" -> Route.Diagnostics
+            debug && saved == "perflab" -> Route.PerfLab
             saved.startsWith("detail:") -> saved.removePrefix("detail:").toLongOrNull()?.let(Route::Detail) ?: Route.Items
             else -> Route.Items
         }
@@ -127,8 +107,8 @@ private val RouteSaver = Saver<Route, String>(
 )
 
 @Composable
-private fun SampleContent(platformActions: List<PlatformAction>, launchAction: PlatformAction?, perfVerify: Set<String>?) {
-    var route by rememberSaveable(stateSaver = RouteSaver) {
+private fun SampleContent(debug: Boolean, platformActions: List<PlatformAction>, launchAction: PlatformAction?, perfVerify: Set<String>?) {
+    var route by rememberSaveable(stateSaver = remember(debug) { routeSaver(debug) }) {
         mutableStateOf(
             when {
                 perfVerify != null -> Route.PerfLab
@@ -175,6 +155,7 @@ private fun SampleContent(platformActions: List<PlatformAction>, launchAction: P
             }
         }
         TabBar(
+            debug = debug,
             selected = when (route) {
                 Route.Items, is Route.Detail -> 0
                 Route.NewItem -> 1
@@ -186,9 +167,10 @@ private fun SampleContent(platformActions: List<PlatformAction>, launchAction: P
 }
 
 @Composable
-private fun TabBar(selected: Int, onSelect: (Int) -> Unit) {
+private fun TabBar(debug: Boolean, selected: Int, onSelect: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 8.dp, vertical = 4.dp)) {
-        listOf("Items", "New item", "Diagnostics").forEachIndexed { index, label ->
+        val tabs = if (debug) listOf("Items", "New item", "Diagnostics") else listOf("Items", "New item")
+        tabs.forEachIndexed { index, label ->
             val isSelected = index == selected
             Box(
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).clip(RowShape)
@@ -347,7 +329,7 @@ private fun NewItemScreen(onCreated: (Long) -> Unit) {
                     }
                 },
             )
-            Caption("POSTs JSON to /items with an Authorization header, which Hopi shows redacted.")
+            Caption("Creating an item sends its details as JSON to /items.")
         }
     }
 }

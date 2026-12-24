@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// A session written as HAR 1.2 or NDJSON (one `get` line per request, as `hopi get --json`
@@ -14,24 +15,46 @@ enum Export {
         let gone: Int
     }
 
+    private nonisolated enum Failure: LocalizedError {
+        case unavailable(Int64)
+        case destination
+
+        var errorDescription: String? {
+            switch self {
+            case .unavailable(let id): "Could not read request \(id) from the app. The export was not saved."
+            case .destination: "Choose a new file or a writable regular file for the export."
+            }
+        }
+    }
+
     /// Writes [ids] to [url]; [progress] gets the count done so far.
     static func write(_ format: Format, ids: [Int64], session: Session, to url: URL,
+                      progress: (Int) -> Void) async throws -> Result {
+        try await write(format, ids: ids, to: url, fetch: session.rawDetail, progress: progress)
+    }
+
+    static func write(_ format: Format, ids: [Int64], to url: URL, fetch: @MainActor (Int64) async -> Data?,
                       progress: (Int) -> Void) async throws -> Result {
         var gone = 0
         var entries: [[String: Any]] = []
         var lines = Data()
+        let decoder = JSONDecoder()
         for (index, id) in ids.enumerated() {
+            try Task.checkCancellation()
             progress(index)
-            guard let raw = await session.rawDetail(id), isDetail(raw) else {
+            guard let raw = await fetch(id) else { throw Failure.unavailable(id) }
+            let type = try decoder.decode(WireType.self, from: raw).type
+            if type == "error", try decoder.decode(WireError.self, from: raw).code == "NOT_FOUND" {
                 gone += 1
                 continue
             }
+            guard type == "transaction", let detail = try? decoder.decode(Detail.self, from: raw),
+                  detail.id == id else { throw Failure.unavailable(id) }
             switch format {
             case .ndjson:
                 lines.append(raw)
                 lines.append(0x0A)
             case .har:
-                guard let detail = try? JSONDecoder().decode(Detail.self, from: raw) else { gone += 1; continue }
                 entries.append(entry(detail))
             }
         }
@@ -50,12 +73,45 @@ enum Export {
             ]]
             data = try JSONSerialization.data(withJSONObject: har, options: [.prettyPrinted, .withoutEscapingSlashes])
         }
-        try data.write(to: url, options: .atomic)
+        try Task.checkCancellation()
+        try save(data, to: url)
         return Result(written: ids.count - gone, gone: gone)
     }
 
-    private static func isDetail(_ raw: Data) -> Bool {
-        (try? JSONDecoder().decode(WireType.self, from: raw))?.type == "transaction"
+    /// Requests and Timeline share the same save-panel contract. Never open the destination
+    /// for writing or copy permissions from an older export.
+    nonisolated static func save(_ data: Data, to url: URL) throws {
+        guard url.isFileURL else { throw Failure.destination }
+        let path = url.path
+        var info = stat()
+        if lstat(path, &info) == 0 {
+            guard info.st_mode & S_IFMT == S_IFREG, access(path, W_OK) == 0 else { throw Failure.destination }
+        } else if errno != ENOENT {
+            throw fileError
+        }
+
+        let temporary = url.deletingLastPathComponent().appendingPathComponent(".hopi-\(UUID()).tmp").path
+        let fd = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw fileError }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        do {
+            // macOS can inherit access rules from the parent directory in addition to POSIX mode.
+            guard let acl = acl_init(0) else { throw fileError }
+            defer { acl_free(UnsafeMutableRawPointer(acl)) }
+            guard acl_set_fd(fd, acl) == 0, fchmod(fd, 0o600) == 0, fstat(fd, &info) == 0 else { throw fileError }
+            guard info.st_mode & 0o777 == 0o600 else { throw POSIXError(.EACCES) }
+            try handle.write(contentsOf: data)
+            try handle.close()
+            try Task.checkCancellation()
+            guard rename(temporary, path) == 0 else { throw fileError }
+        } catch {
+            unlink(temporary)
+            throw error
+        }
+    }
+
+    private nonisolated static var fileError: NSError {
+        NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
     }
 
     nonisolated static func entry(_ detail: Detail) -> [String: Any] {
@@ -103,6 +159,7 @@ enum Export {
         }
         response["content"] = content
         var entry: [String: Any] = [
+            "_hopiId": detail.id,
             "startedDateTime": ISO8601DateFormatter.har.string(from: started),
             "time": ms,
             "request": request,
@@ -110,6 +167,8 @@ enum Export {
             "cache": [:],
             "timings": ["send": 0, "wait": ms, "receive": 0],
         ]
+        if let rule = detail.rule { entry["_rule"] = rule }
+        if let applied = detail.applied { entry["_ruleApplied"] = applied }
         if let error = detail.error { entry["comment"] = error }
         return entry
     }

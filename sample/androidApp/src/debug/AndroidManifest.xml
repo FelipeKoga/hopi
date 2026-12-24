@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Debug only: cleartext to the host dev server, reached through `adb reverse` on 127.0.0.1. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:networkSecurityConfig="@xml/network_security_config" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application
+        android:label="Hopi sample"
+        android:networkSecurityConfig="@xml/network_security_config"
+        tools:replace="android:label" />
 </manifest>

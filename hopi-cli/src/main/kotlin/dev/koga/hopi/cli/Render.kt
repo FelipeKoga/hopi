@@ -11,11 +11,22 @@ import dev.koga.hopi.core.body.isJson
 import dev.koga.hopi.core.body.prettyPrintJson
 import dev.koga.hopi.core.model.CapturedBody
 import dev.koga.hopi.core.model.HttpTransaction
+import dev.koga.hopi.core.redact.Redactor
+import dev.koga.hopi.core.rules.RuleMark
 import java.time.Instant
 import java.util.Base64
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+
+private val maxMarkLength = RuleMark.ORDER.joinToString(",").length
+
+/** Reconstruct known action names only. A malformed or unfamiliar mark still leaves the rule ID. */
+internal fun JsonObject.knownRuleActions(): String? {
+    val mark = str("applied") ?: return null
+    if (mark.length > maxMarkLength) return null
+    return RuleMark.of(mark.split(',')).takeIf { it == mark }
+}
 
 /** Human output. `--json` never goes through here: it prints the bridge's lines as received. */
 internal object Render {
@@ -29,6 +40,30 @@ internal object Render {
     /** `tail` cannot measure rows it has not seen, so it pads to these widths instead. */
     private val TAIL_WIDTHS = intArrayOf(5, 7, 4, 8, 9)
 
+    /** One line per match. Never include redirects, free-form errors or rule labels. */
+    fun brief(summary: JsonObject): String = buildString {
+        val code = summary.long("code")
+        val status = when (summary.str("state")) {
+            "failed" -> if (code == null) "ERR" else "ERR/$code"
+            "pending" -> if (code == null) "pending" else "pending/$code"
+            else -> code?.toString() ?: "-"
+        }
+        append(summary.long("id")?.toString() ?: "?").append(' ')
+        append(visible(summary.str("method") ?: "?")).append(' ').append(status).append(' ')
+        val url = summary.str("url").orEmpty()
+        val route = url.substringBefore('?').substringBefore('#')
+        appendShortUrl(Redactor.Default.url(route), route == url && summary.bool("urlTruncated") == true)
+        summary.long("rule")?.takeIf { it > 0 }?.let { id ->
+            append(" [").append(summary.knownRuleActions() ?: "rule").append(" #").append(id).append(']')
+        }
+    }
+
+    private fun StringBuilder.appendShortUrl(url: String, truncated: Boolean) {
+        val shown = visible(url)
+        append(shown.take(MAX_URL_CHARS))
+        if (shown.length > MAX_URL_CHARS || truncated) append('…')
+    }
+
     fun summaryCells(summary: JsonObject): List<String> {
         val state = summary.str("state")
         val code = when {
@@ -38,10 +73,8 @@ internal object Render {
         val time = summary.long("ms")?.let { "$it ms" } ?: "-"
         val size = if (state == "pending") "-" else formatBytes(summary.long("resBytes") ?: 0)
         val url = buildString {
-            val shown = visible(summary.str("url").orEmpty())
             // One row stays one short line; get <id> shows the whole URL.
-            append(shown.take(MAX_URL_CHARS))
-            if (shown.length > MAX_URL_CHARS || summary.bool("urlTruncated") == true) append('…')
+            appendShortUrl(summary.str("url").orEmpty(), summary.bool("urlTruncated") == true)
             summary.str("finalUrl")?.let { final ->
                 append("  -> ").append(visible(final))
                 if (summary.bool("finalUrlTruncated") == true) append('…')

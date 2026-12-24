@@ -8,23 +8,17 @@ import org.gradle.api.tasks.Nested
 
 /**
  * The optional `hopi { }` block of an Android application module or a Kotlin Multiplatform module.
- * Every value has a default, so `plugins { id("io.github.felipekoga.hopi") }` alone is the whole setup. The
- * store, redaction, log and bridge settings at the top are the start's, shared by every tool, and
- * mean what they mean for `Hopi.start` on iOS and the JVM and for the Ktor plugin, whose every
- * client's installation makes the start's first; capture's own settings are in [network], the
- * monitors' in [perf].
+ * Declare the tools as `debugImplementation` dependencies. Every setting here has a default.
+ * Storage, redaction, logging and bridge settings apply to all tools. Configure capture in
+ * [network] and performance monitors in [perf].
  *
- * In a KMP module the generated `Hopi` passes the top settings, `network { rules }`,
- * `perf { enabled }` (so iOS registers the monitors only with `perf { enabled = true }`, as Android
- * does) and `perf { remoteControl }` to `Hopi.start`; the others are Android's (iOS always captures
- * URLSession, and starts monitors at launch with `-hopiPerf`).
+ * In a KMP module the debug-only `Hopi` passes these settings to `Hopi.start` on iOS.
+ * Enclose the Swift call in the same debug condition. Release has no generated entry point.
  */
 public abstract class HopiExtension {
     /**
-     * False: no variant gets a runtime, a transform or a generated class, and in a KMP module no
-     * build gets `hopi-start` and `Hopi.start()` does nothing. The release guards still run on
-     * every non-debuggable variant and every iOS Release link: they refuse a runtime whatever this
-     * says.
+     * When false, the plugin skips runtime installation, instrumentation and generated classes.
+     * Release guards stay active and reject Hopi dependencies, including the API and Ktor plugin.
      */
     public abstract val enabled: Property<Boolean>
 

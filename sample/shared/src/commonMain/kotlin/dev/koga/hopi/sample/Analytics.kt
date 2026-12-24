@@ -1,6 +1,5 @@
 package dev.koga.hopi.sample
 
-import dev.koga.hopi.analytics.HopiAnalytics
 import kotlin.random.Random
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
@@ -9,7 +8,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * The sample's own analytics wrapper (docs/design/analytics-debugger.md): where an app would call its
- * providers' SDKs, it also calls [HopiAnalytics.track]. The sample sends nothing to any provider.
+ * providers' SDKs, it also calls the optional inspector. The sample sends nothing to any provider.
  */
 internal object SampleAnalytics {
     private val sessionId = "sample-${Random.nextInt(100_000, 999_999)}"
@@ -17,17 +16,17 @@ internal object SampleAnalytics {
     private val extras: Map<String, Any?> get() = mapOf("session_id" to sessionId)
 
     fun screen(name: String) {
-        HopiAnalytics.track("amplitude", "screen_view", mapOf("screen" to name), extras)
+        inspector?.track("amplitude", "screen_view", mapOf("screen" to name), extras)
     }
 
     fun itemCreated(id: Long, title: String, price: Double) {
-        HopiAnalytics.track("mixpanel", "item_created", mapOf("id" to id, "title" to title, "price" to price), extras)
+        inspector?.track("mixpanel", "item_created", mapOf("id" to id, "title" to title, "price" to price), extras)
     }
 
     /** One event per provider, with every kind of value and a credential that Hopi shows redacted. */
     fun samples(): String {
         screen("diagnostics")
-        HopiAnalytics.track(
+        inspector?.track(
             "ga4",
             "purchase",
             mapOf(
@@ -39,7 +38,7 @@ internal object SampleAnalytics {
             ),
             extras + ("api_key" to "sample-secret-91ac"),
         )
-        return if (HopiAnalytics.isActive) "Tracked 2 events: see `hopi events`." else "Analytics is off in this build."
+        return if (inspector?.analyticsActive == true) "Tracked 2 events: see `hopi events`." else "Analytics is off in this build."
     }
 }
 
@@ -79,7 +78,7 @@ public suspend fun runAnalyticsBench(spec: String): String {
             val cpu = if (cpuBefore < 0 || cpuAfter < 0) -1 else (cpuAfter - cpuBefore) / count
             nanos.sort()
             val line = "{\"analyticsBench\":\"track\",\"case\":\"$case\",\"round\":${round + 1},\"n\":$count," +
-                "\"active\":${HopiAnalytics.isActive},\"medianNs\":${nanos[count / 2]},\"p90Ns\":${nanos[count * 9 / 10]}," +
+                "\"active\":${inspector?.analyticsActive == true},\"medianNs\":${nanos[count / 2]},\"p90Ns\":${nanos[count * 9 / 10]}," +
                 "\"p99Ns\":${nanos[count * 99 / 100]},\"workerCpuNsPerEvent\":$cpu}"
             sampleLog(line)
             lines += line
@@ -100,7 +99,7 @@ private suspend fun timeTracks(params: Map<String, Any?>, count: Int, pauseMs: L
             val end = minOf(done + BATCH, count)
             while (done < end) {
                 val mark = TimeSource.Monotonic.markNow()
-                HopiAnalytics.track("bench", "bench_event", params)
+                inspector?.track("bench", "bench_event", params)
                 nanos[done++] = mark.elapsedNow().inWholeNanoseconds
             }
         }

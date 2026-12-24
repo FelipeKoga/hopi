@@ -125,7 +125,7 @@ class HopiPluginFunctionalTest {
         assertTrue(PROVIDER in mergedManifest(project, "app", "debug"))
 
         val release = DexReader.ofApk(project.resolve("app/build/outputs/apk/release/app-release-unsigned.apk"))
-        assertEquals(emptyList(), release.referencedTypes.filter { it.startsWith("dev/koga/hopi/android/internal/") || it.startsWith("dev/koga/hopi/android/generated/") })
+        assertEquals(emptyList(), release.referencedTypes.filter { it.startsWith("dev/koga/hopi/") })
         assertTrue(REAL_CALL in release.callersOf(INTERCEPTORS))
         assertTrue("com/example/sdk/Sdk" in release.callersOf(OPEN_CONNECTION))
         assertTrue("com/example/app/AppCode" in release.callersOf(OPEN_CONNECTION))
@@ -138,7 +138,8 @@ class HopiPluginFunctionalTest {
         assertTrue(plain.definedClasses.none { it.startsWith("okhttp3/") })
         assertTrue("com/example/plain/PlainCode" in plain.callersOf(MethodRef(HookDescriptors.URL_HOOKS, "openStream", "(Ljava/net/URL;)Ljava/io/InputStream;")))
         val plainRelease = DexReader.ofApk(project.resolve("plain/build/outputs/apk/release/plain-release-unsigned.apk"))
-        assertTrue(plainRelease.referencedTypes.none { it.startsWith("dev/koga/hopi/android/internal/") })
+        assertTrue(plainRelease.definedClasses.none { it.startsWith("dev/koga/hopi/") })
+        assertTrue(plainRelease.referencedTypes.none { it.startsWith("dev/koga/hopi/") })
 
         assertFlavoredVariants(project, result)
         assertNetworkOff(project, result)
@@ -213,7 +214,7 @@ class HopiPluginFunctionalTest {
         assertTrue(KTOR_HOOKS_CLASS in staging.definedClasses, staging.definedClasses.filter { it.startsWith("dev/koga/hopi/") }.toString())
 
         val qa = DexReader.ofApk(apk(project, "flavored", "free", "qa"))
-        assertEquals(emptyList(), qa.referencedTypes.filter { it.startsWith("dev/koga/hopi/android/internal/") || it.startsWith("dev/koga/hopi/android/generated/") })
+        assertEquals(emptyList(), qa.referencedTypes.filter { it.startsWith("dev/koga/hopi/") })
         assertTrue(REAL_CALL in qa.callersOf(INTERCEPTORS))
         assertTrue("com/example/flavored/FlavoredCode" in qa.callersOf(OPEN_CONNECTION))
         assertEquals(emptyList(), qa.definedClasses.filter { it.startsWith("dev/koga/hopi/") }, "qa defines no Hopi class")
@@ -226,12 +227,8 @@ class HopiPluginFunctionalTest {
     /**
      * The published-coordinates path (a consumer of Maven Local): the app names
      * `io.github.felipekoga.hopi:hopi-network` and `hopi-perf` as debugImplementation, which bring
-     * `hopi-core`, so the release APK gets no runtime
-     * at all. `hopi-ktor` (the thin Ktor plugin) and `hopi-api` (`HopiRules`, `HopiPerf`), which
-     * the shared module names, reach both APKs as named: the plugin substitutes nothing. The
-     * constraints the plugin adds in debug, `hopi-api` and `hopi-ktor` at its own version, are not
-     * checked here: every stand-in is published at that version, the one the shared module names,
-     * so the APKs would be the same without them. The stand-ins are jars with one marker class
+     * `hopi-core`. A debug-only adapter brings in `hopi-ktor` and `hopi-api`. The release APK
+     * must contain none of these. The stand-ins are jars with one marker class
      * each, published by a build of their own into a repository of the fixture; core's also holds
      * the generated configuration's base class and the tool interface, and the network and perf
      * tools the generated class names implement it (the fixture enables perf).
@@ -257,42 +254,29 @@ class HopiPluginFunctionalTest {
             "app/build.gradle.kts",
             androidModule(
                 "com.android.application", "com.example.consumer", hopi = true,
-                dependencies = "implementation(project(\":shared\")); " +
+                dependencies = "debugImplementation(project(\":shared\")); " +
                     "debugImplementation(\"io.github.felipekoga.hopi:hopi-network:$version\"); " +
                     "debugImplementation(\"io.github.felipekoga.hopi:hopi-perf:$version\")",
             ),
         )
         project.write("app/src/main/AndroidManifest.xml", MANIFEST)
+        project.write(
+            "app/src/main/java/com/example/consumer/AppCode.java",
+            "package com.example.consumer; public final class AppCode {}",
+        )
 
         val result = runner(project, ":app:assembleDebug", ":app:assembleRelease").build()
         assertEquals(TaskOutcome.SUCCESS, result.task(":app:generateDebugHopiConfig")?.outcome, result.output)
-        // The coordinates' release resolves hopi-api and hopi-ktor only: its guard passes.
         assertEquals(TaskOutcome.SUCCESS, result.task(":app:hopiReleaseGuardRelease")?.outcome, result.output)
         val debug = DexReader.ofApk(project.resolve("app/build/outputs/apk/debug/app-debug.apk")).definedClasses
-        val release = DexReader.ofApk(project.resolve("app/build/outputs/apk/release/app-release-unsigned.apk")).definedClasses
-        // The thin Ktor plugin and hopi-api, which the shared module names: in both, as named.
-        for (module in listOf("hopi-ktor", "hopi-api")) {
+        val release = DexReader.ofApk(project.resolve("app/build/outputs/apk/release/app-release-unsigned.apk"))
+        for (module in listOf("hopi-ktor", "hopi-api", "hopi-core", "hopi-network", "hopi-perf")) {
             assertTrue("dev/koga/hopi/standin/${marker(module)}" in debug, "debug has $module: ${debug.filter { it.startsWith("dev/koga/hopi/") }}")
-            assertTrue("dev/koga/hopi/standin/${marker(module)}" in release, "release has $module: ${release.filter { it.startsWith("dev/koga/hopi/") }}")
         }
-        // No runtime marker in release.
-        for (runtime in listOf("hopi-core", "hopi-network", "hopi-perf")) {
-            assertFalse("dev/koga/hopi/standin/${marker(runtime)}" in release, "release has no $runtime")
-        }
-        // The network runtime: debug only.
-        assertTrue("dev/koga/hopi/standin/${marker("hopi-network")}" in debug, "debug has hopi-network")
-        assertFalse("dev/koga/hopi/standin/${marker("hopi-network")}" in release, "release has no hopi-network")
-        // The perf monitors' runtime, as the app named it: debug only.
-        assertTrue("dev/koga/hopi/standin/${marker("hopi-perf")}" in debug, "debug has hopi-perf")
-        assertFalse("dev/koga/hopi/standin/${marker("hopi-perf")}" in release, "release has no hopi-perf")
-        // The module of HopiRules and HopiPerf reaches both, as the shared module asked.
-        assertTrue("dev/koga/hopi/standin/${marker("hopi-api")}" in debug, "debug has hopi-api")
-        assertTrue("dev/koga/hopi/standin/${marker("hopi-api")}" in release, "release has hopi-api")
-        // Core, which the generated configuration extends, reaches debug only.
-        assertTrue("dev/koga/hopi/standin/${marker("hopi-core")}" in debug, "debug has hopi-core")
-        assertFalse("dev/koga/hopi/standin/${marker("hopi-core")}" in release, "release has no hopi-core")
         assertTrue("dev/koga/hopi/android/generated/HopiGeneratedConfig" in debug)
-        assertEquals(emptyList(), release.filter { it.startsWith("dev/koga/hopi/android/") || it.startsWith("dev/koga/hopi/core/") || it.startsWith("dev/koga/hopi/perf/") })
+        assertTrue("com/example/consumer/AppCode" in release.definedClasses)
+        assertEquals(emptyList(), release.definedClasses.filter { it.startsWith("dev/koga/hopi/") })
+        assertEquals(emptyList(), release.referencedTypes.filter { it.startsWith("dev/koga/hopi/") })
     }
 
     /** `hopi-network` → `HopiNetwork`. */
@@ -309,7 +293,7 @@ class HopiPluginFunctionalTest {
         val repo = root.resolve("repo").path.replace("\\", "/")
         val standIns = root.resolve("stand-ins")
         writeGradleFiles(standIns)
-        val published = listOf("hopi-api", "hopi-core", "hopi-network", "hopi-ktor", "hopi-perf")
+        val published = listOf("hopi-api", "hopi-core", "hopi-network", "hopi-ktor", "hopi-perf", "vendor")
         standIns.write("settings.gradle.kts", published.joinToString("\n") { "include(\":$it\")" })
         standIns.write(
             "build.gradle.kts",
@@ -337,7 +321,8 @@ class HopiPluginFunctionalTest {
         )
         for (module in published) {
             val name = marker(module)
-            standIns.write("$module/src/main/java/dev/koga/hopi/standin/$name.java", "package dev.koga.hopi.standin;\npublic final class $name {}\n")
+            val pkg = if (module == "vendor") "com.example.vendor" else "dev.koga.hopi.standin"
+            standIns.write("$module/src/main/java/${pkg.replace('.', '/')}/$name.java", "package $pkg;\npublic final class $name {}\n")
         }
         // The generated configuration of a debuggable variant extends core's HopiConfigValues and
         // constructs the tools it lists.
@@ -412,14 +397,24 @@ class HopiPluginFunctionalTest {
         val root = fixtures.resolve("guard")
         root.deleteRecursively()
         val version = System.getProperty("hopi.version")
-        val consumer = consumer(root, publishStandIns(root), "app", "sdk")
+        val consumer = consumer(root, publishStandIns(root), "app", "sdk", "vendor-sdk")
+        consumer.write(
+            "vendor-sdk/build.gradle.kts",
+            """
+            configurations.create("default")
+            artifacts.add("default", file("vendor.aar"))
+            """.trimIndent(),
+        )
         consumer.write(
             "sdk/build.gradle.kts",
             """
             plugins { `java-library` }
             java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-            // A library that names the runtime for every variant of an app that depends on it.
-            dependencies { implementation("io.github.felipekoga.hopi:hopi-network:$version") }
+            val ktor = providers.gradleProperty("hopi.guardCase").orNull == "ktor"
+            dependencies {
+                if (ktor) implementation("io.github.felipekoga.hopi:hopi-ktor:$version")
+                else implementation("io.github.felipekoga.hopi:hopi-network:$version")
+            }
             """.trimIndent(),
         )
         consumer.write(
@@ -427,9 +422,16 @@ class HopiPluginFunctionalTest {
             androidModule("com.android.application", "com.example.consumer", hopi = true) + "\n" +
                 """
                 val guardCase = providers.gradleProperty("hopi.guardCase").orNull
+                // Disabling the debug tools cannot disable either production check.
+                if (guardCase == "api" || guardCase == "debuggable") hopi { enabled.set(false) }
                 if (guardCase == "coordinates") dependencies { "releaseImplementation"("io.github.felipekoga.hopi:hopi-network:$version") }
-                if (guardCase == "transitive") dependencies { "implementation"(project(":sdk")) }
+                if (guardCase == "transitive" || guardCase == "ktor") dependencies { "implementation"(project(":sdk")) }
                 if (guardCase == "compileOnly") dependencies { "compileOnly"("io.github.felipekoga.hopi:hopi-network:$version") }
+                if (guardCase == "api") dependencies { "implementation"("io.github.felipekoga.hopi:hopi-api:$version") }
+                if (guardCase == "aar") dependencies { "implementation"(files("vendor.aar")) }
+                if (guardCase == "jar") dependencies { "compileOnly"(files("vendor.jar")) }
+                if (guardCase == "wrapped") dependencies { "implementation"(project(":vendor-sdk")) }
+                if (guardCase == "debuggable") android { buildTypes.getByName("release").isDebuggable = true }
                 """.trimIndent() + "\n",
         )
         consumer.write("app/src/main/AndroidManifest.xml", MANIFEST)
@@ -442,6 +444,51 @@ class HopiPluginFunctionalTest {
         // compileOnly would compile, package nothing and fail at run time: the compile classpath is walked too.
         val byCompileOnly = runner(consumer, ":app:assembleRelease", "-Phopi.guardCase=compileOnly").buildAndFail()
         assertGuardFailed(consumer, byCompileOnly, network, network, core)
+
+        val api = "io.github.felipekoga.hopi:hopi-api:$version"
+        val ktor = "io.github.felipekoga.hopi:hopi-ktor:$version"
+        assertGuardFailed(consumer, runner(consumer, ":app:assembleRelease", "-Phopi.guardCase=api").buildAndFail(), api, api)
+        val byKtor = runner(consumer, ":app:assembleRelease", "-Phopi.guardCase=ktor").buildAndFail()
+        assertGuardFailed(consumer, byKtor, ktor, "$ktor (via ${projectComponent(":sdk")})")
+
+        // File dependencies lack coordinates. Neither the AAR nor its nested JAR names Hopi.
+        val jar = root.resolve("repo/io/github/felipekoga/hopi/hopi-network/$version/hopi-network-$version.jar")
+        jar.copyTo(consumer.resolve("app/vendor.jar"))
+        val local = consumer.resolve("app/vendor.aar")
+        writeAar(local, jar)
+        for (extension in listOf("jar", "aar")) {
+            val result = runner(consumer, ":app:assembleRelease", "-Phopi.guardCase=$extension").buildAndFail()
+            assertTrue("Hopi code in production dependency" in result.output && "vendor.$extension" in result.output, result.output)
+            assertEquals(TaskOutcome.FAILED, result.task(":app:hopiReleaseGuardRelease")?.outcome, result.output)
+            assertFalse(consumer.resolve("app/build/outputs/apk/release").exists(), "no release APK")
+        }
+        val unsafe = runner(consumer, ":app:assembleRelease", "-Phopi.guardCase=debuggable").buildAndFail()
+        assertTrue("release variant release must not be debuggable" in unsafe.output, unsafe.output)
+
+        // A project's default artifact can expose the same file under a neutral project name.
+        val wrapped = consumer.resolve("vendor-sdk/vendor.aar")
+        local.copyTo(wrapped)
+        val rejected = runner(consumer, ":app:assembleRelease", "-Phopi.guardCase=wrapped").buildAndFail()
+        assertEquals(TaskOutcome.FAILED, rejected.task(":app:hopiReleaseGuardRelease")?.outcome, rejected.output)
+        assertTrue("Hopi code in production dependency" in rejected.output, rejected.output)
+        assertFalse(consumer.resolve("app/build/outputs/apk/release").exists(), "no release APK")
+
+        // Change only the bytes in that AAR. A clean SDK must make it through to the APK.
+        writeAar(wrapped, root.resolve("repo/io/github/felipekoga/hopi/vendor/$version/vendor-$version.jar"))
+        val clean = runner(consumer, ":app:assembleRelease", "-Phopi.guardCase=wrapped").build()
+        assertEquals(TaskOutcome.SUCCESS, clean.task(":app:hopiReleaseGuardRelease")?.outcome, clean.output)
+        val dex = DexReader.ofApk(consumer.resolve("app/build/outputs/apk/release/app-release-unsigned.apk"))
+        assertTrue("com/example/vendor/Vendor" in dex.definedClasses)
+        assertTrue(dex.referencedTypes.none { it.startsWith("dev/koga/hopi/") })
+    }
+
+    private fun writeAar(file: File, jar: File) {
+        java.util.zip.ZipOutputStream(file.outputStream()).use { aar ->
+            aar.putNextEntry(java.util.zip.ZipEntry("AndroidManifest.xml"))
+            aar.write("""<manifest package="com.example.vendor"/>""".encodeToByteArray())
+            aar.putNextEntry(java.util.zip.ZipEntry("classes.jar"))
+            jar.inputStream().use { it.copyTo(aar) }
+        }
     }
 
     /**
@@ -450,7 +497,6 @@ class HopiPluginFunctionalTest {
      */
     private fun assertGuardFailed(project: File, result: org.gradle.testkit.runner.BuildResult, remove: String, vararg components: String) {
         assertTrue("variant release is not debuggable" in result.output, result.output)
-        assertTrue("hopi-network" in result.output, result.output)
         for (component in components) assertTrue(component in result.output, "the failure names $component: ${result.output}")
         assertTrue("declare $remove as debugImplementation" in result.output, "the failure names $remove alone: ${result.output}")
         assertEquals(TaskOutcome.FAILED, result.task(":app:hopiReleaseGuardRelease")?.outcome, result.output)
@@ -466,19 +512,7 @@ class HopiPluginFunctionalTest {
         assertTrue("apply io.github.felipekoga.hopi to the Android application module" in result.output, result.output)
     }
 
-    /**
-     * The plugin in an iOS-only Kotlin Multiplatform module, in a build with no AGP at all (the
-     * runtime-split plan's O8). The Gradle invocation decides: Xcode's `CONFIGURATION=Debug` gives
-     * every iOS compilation `hopi-start` (with the core it brings, here a stand-in project, as the
-     * plugin takes a project of that name over the coordinates) and every framework exports it with
-     * `hopi-api`, and `Hopi` starts Hopi with the `hopi { }` block; `CONFIGURATION=Release`
-     * gives `hopi-api` alone and a `Hopi` that does nothing, and configures again, since the
-     * configuration cache keeps the variable as an input (a second Debug run reuses its entry).
-     * Every Release link, and no Debug link, depends on its iOS release guard, which passes in the
-     * Release build and fails with `-Phopi.enabled=true`, naming what it found, unless the release
-     * check its build script names is requested by name. Nothing is compiled or linked: the
-     * fixture reads resolution results only.
-     */
+    /** Switch a single consumer between Debug and Release without cleaning the source directory. */
     @Test
     fun aKmpModuleGetsHopiStartInADebugBuildOnly() {
         val project = kmpFixture()
@@ -489,13 +523,12 @@ class HopiPluginFunctionalTest {
         val debug = kmpRunner(project, mapOf("CONFIGURATION" to "Debug"), *tasks).build()
         val debugReport = report(debug.output)
         assertEquals(":hopi-api,:hopi-core,:hopi-start", debugReport["compile"], debug.output)
-        for (framework in listOf("debugFramework", "releaseFramework")) {
-            val exports = debugReport["export $framework"].orEmpty().split(',')
-            assertTrue(":hopi-api" in exports && ":hopi-start" in exports, "$framework exports $exports")
-        }
+        assertEquals("false", debugReport["commonMain API"], debug.output)
+        assertEquals(":hopi-api,:hopi-start", debugReport["export debugFramework"], debug.output)
+        assertEquals("", debugReport["export releaseFramework"], debug.output)
         assertEquals("", debugReport["link debugFramework"], "a Debug link has no guard")
         assertEquals("hopiReleaseGuardLinkReleaseFrameworkIosSimulatorArm64", debugReport["link releaseFramework"])
-        assertEquals("true", debugReport["iosMain generated"], "Hopi's directory is an iosMain source directory")
+        assertEquals("1", debugReport["generated source sets"], "each iOS compilation must see Hopi's source exactly once")
         val debugSetup = setup.readText()
         assertTrue("        dev.koga.hopi.start.Hopi.start {\n" in debugSetup, debugSetup)
         for (line in listOf("agentBridge = true", "persistRules = false", "maxBodyBytes = 1024L", "redactHeaders(\"X-Api-Key\")", "network = true", "perf = true", "rules = true", "analytics = false", "logs = false", "a11y = true")) {
@@ -509,27 +542,99 @@ class HopiPluginFunctionalTest {
         val release = kmpRunner(project, mapOf("CONFIGURATION" to "Release"), *tasks).build()
         assertTrue("environment variable 'CONFIGURATION' has changed" in release.output, "Release configures again: ${release.output}")
         val releaseReport = report(release.output)
-        assertEquals(":hopi-api", releaseReport["compile"], release.output)
-        assertEquals(":hopi-api", releaseReport["export debugFramework"])
-        assertEquals(":hopi-api", releaseReport["export releaseFramework"])
+        assertEquals("", releaseReport["compile"], release.output)
+        assertEquals("", releaseReport["export debugFramework"], release.output)
+        assertEquals("", releaseReport["export releaseFramework"], release.output)
+        assertFalse(setup.exists(), "a Release build must remove the Debug setup")
         val passed = kmpRunner(project, mapOf("CONFIGURATION" to "Release"), guard).build()
         assertEquals(TaskOutcome.SUCCESS, passed.task(guard)?.outcome, passed.output)
-        val releaseSetup = setup.readText()
-        assertTrue("    public fun start() {\n    }\n" in releaseSetup, releaseSetup)
-        assertFalse("dev.koga.hopi.start" in releaseSetup, releaseSetup)
 
-        // The property wins over the (absent) Xcode environment: a Release link in a Debug build.
+        val disabled = kmpRunner(project, mapOf("CONFIGURATION" to "Debug"), *tasks, "-Phopi.enabled=false").build()
+        assertEquals("", report(disabled.output)["compile"], disabled.output)
+        assertFalse(setup.exists(), "a disabled Debug build must not generate Hopi")
+
+        // A module with a single iOS target may have no intermediate iosMain source set.
+        val single = kmpRunner(project, mapOf("CONFIGURATION" to "Debug"), *tasks, "-PsingleIos").build()
+        assertEquals(":hopi-api,:hopi-core,:hopi-start", report(single.output)["compile"], single.output)
+        assertEquals("1", report(single.output)["generated source sets"], single.output)
+        assertTrue(setup.isFile)
+
+        // A Release link still shares the Debug compilation when both are requested together.
         val refused = kmpRunner(project, emptyMap(), guard, "-Phopi.enabled=true").buildAndFail()
         assertEquals(TaskOutcome.FAILED, refused.task(guard)?.outcome, refused.output)
-        val failure = "Hopi's iOS release guard: :shared:linkReleaseFrameworkIosSimulatorArm64 links a Release binary with " +
-            "Hopi's runtime on its classpath: "
+        val failure = "Hopi's iOS release guard: :shared:linkReleaseFrameworkIosSimulatorArm64 has Hopi on its classpath: "
         assertTrue(failure in refused.output, refused.output)
         val start = projectComponent(":hopi-start")
-        for (component in listOf(start, "${projectComponent(":hopi-core")} (via $start)", "verifyIosReleaseExcludesCapture consumes")) {
+        for (component in listOf(start, "${projectComponent(":hopi-core")} (via $start)", projectComponent(":hopi-api"))) {
             assertTrue(component in refused.output, "the failure names $component: ${refused.output}")
         }
-        val exempt = kmpRunner(project, emptyMap(), ":shared:verifyIosReleaseExcludesCapture", "-Phopi.enabled=true").build()
-        assertTrue(":shared:linkReleaseFrameworkIosSimulatorArm64 is exempt" in exempt.output, exempt.output)
+        val legacy = kmpRunner(project, emptyMap(), ":shared:verifyIosReleaseExcludesCapture", "-Phopi.enabled=true").buildAndFail()
+        assertEquals(TaskOutcome.FAILED, legacy.task(guard)?.outcome, legacy.output)
+
+        val installGuard = ":shared:hopiReleaseGuardLinkDebugFrameworkIosSimulatorArm64"
+        val archive = kmpRunner(project, mapOf("CONFIGURATION" to "Debug", "ACTION" to "install"), installGuard).buildAndFail()
+        assertEquals(TaskOutcome.FAILED, archive.task(installGuard)?.outcome, archive.output)
+        assertTrue(projectComponent(":hopi-start") in archive.output, archive.output)
+    }
+
+    @Test
+    fun aReleaseLinkRefusesHopiFromTheAppAndLocalKlibs() {
+        val project = kmpFixture()
+        val guard = ":shared:hopiReleaseGuardLinkReleaseFrameworkIosSimulatorArm64"
+        for (name in listOf("hopi-api", "hopi-ktor")) {
+            val failed = kmpRunner(project, emptyMap(), guard, "-PincludeModule=$name", "-Phopi.enabled=false").buildAndFail()
+            assertEquals(TaskOutcome.FAILED, failed.task(guard)?.outcome, failed.output)
+            assertTrue(projectComponent(":$name") in failed.output, failed.output)
+        }
+        val export = kmpRunner(project, emptyMap(), guard, "-PexportApi").buildAndFail()
+        assertEquals(TaskOutcome.FAILED, export.task(guard)?.outcome, export.output)
+        assertTrue(projectComponent(":hopi-api") in export.output, export.output)
+
+        val local = project.resolve("shared/vendor.klib")
+        java.util.zip.ZipOutputStream(local.outputStream()).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("default/manifest"))
+            zip.write("unique_name=io.github.felipekoga.hopi\\:hopi-api\n".toByteArray())
+            zip.closeEntry()
+        }
+        val file = kmpRunner(project, emptyMap(), guard, "-PlocalKlib").buildAndFail()
+        assertEquals(TaskOutcome.FAILED, file.task(guard)?.outcome, file.output)
+        assertTrue("Hopi code in production dependency" in file.output && local.name in file.output, file.output)
+    }
+
+    @Test
+    fun aReleaseLinkInspectsKlibsProvidedByAnotherProject() {
+        val project = kmpFixture()
+        project.resolve("settings.gradle.kts").appendText("include(\":vendor\")\n")
+        project.write(
+            "vendor/build.gradle.kts",
+            """
+            configurations.create("default")
+            artifacts.add("default", file("repacked.klib"))
+            """.trimIndent() + "\n",
+        )
+        val artifact = project.resolve("vendor/repacked.klib")
+        fun writeKlib(packageName: String) {
+            java.util.zip.ZipOutputStream(artifact.outputStream()).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("default/manifest"))
+                zip.write("unique_name=vendor\n".toByteArray())
+                zip.closeEntry()
+                zip.putNextEntry(java.util.zip.ZipEntry("default/linkdata/package_$packageName/0_library.knm"))
+                zip.closeEntry()
+            }
+        }
+
+        val guard = ":shared:hopiReleaseGuardLinkReleaseFrameworkIosSimulatorArm64"
+        val tasks = arrayOf(":shared:hopiReport", guard, "-PincludeModule=vendor")
+        writeKlib("example.vendor")
+        val clean = kmpRunner(project, emptyMap(), *tasks).build()
+        assertEquals(":vendor", report(clean.output)["compile"], clean.output)
+        assertEquals(TaskOutcome.SUCCESS, clean.task(guard)?.outcome, clean.output)
+
+        // Same project, manifest and filename. Only the package inside the KLIB changes.
+        writeKlib("dev.koga.hopi.api")
+        val failed = kmpRunner(project, emptyMap(), *tasks).buildAndFail()
+        assertEquals(TaskOutcome.FAILED, failed.task(guard)?.outcome, failed.output)
+        assertTrue("Hopi code in production dependency" in failed.output && artifact.name in failed.output, failed.output)
     }
 
     /**
@@ -581,15 +686,14 @@ class HopiPluginFunctionalTest {
     /** [runner] with no Xcode variable of the developer's environment, then [environment]. */
     private fun kmpRunner(project: File, environment: Map<String, String>, vararg arguments: String): GradleRunner =
         runner(project, *arguments).withEnvironment(
-            System.getenv() - setOf("CONFIGURATION", "KOTLIN_FRAMEWORK_BUILD_TYPE") +
+            System.getenv() - setOf("CONFIGURATION", "KOTLIN_FRAMEWORK_BUILD_TYPE", "ACTION") +
                 ("GRADLE_RO_DEP_CACHE" to File(System.getProperty("user.home"), ".gradle/caches").path) + environment,
         )
 
     /**
      * An iOS-only KMP build with no AGP: `shared` applies the plugin (with a `hopi { }` block, a
-     * release check that names its link, and `hopiReport`, which prints the Hopi projects each
-     * configuration resolves to and what each link depends on); `hopi-api`, `hopi-start` and
-     * `hopi-core` are KMP stand-ins with no sources, `hopi-start` naming core, as the runtime does.
+     * legacy release-check exemption and `hopiReport`, which reports the project dependencies
+     * of each configuration and link). The Hopi projects are stand-ins without source files.
      */
     private fun kmpFixture(): File {
         val root = fixtures.resolve("kmp")
@@ -606,7 +710,7 @@ class HopiPluginFunctionalTest {
                 }
             }
             dependencyResolutionManagement { repositories { mavenCentral() } }
-            include(":shared", ":hopi-api", ":hopi-start", ":hopi-core")
+            include(":shared", ":hopi-api", ":hopi-start", ":hopi-core", ":hopi-ktor")
             """.trimIndent() + "\n",
         )
         root.write(
@@ -620,6 +724,7 @@ class HopiPluginFunctionalTest {
         )
         val standIn = "plugins { kotlin(\"multiplatform\") }\nkotlin {\n    iosArm64()\n    iosSimulatorArm64()\n"
         root.write("hopi-api/build.gradle.kts", "$standIn}\n")
+        root.write("hopi-ktor/build.gradle.kts", "$standIn    sourceSets.commonMain.dependencies { implementation(project(\":hopi-api\")) }\n}\n")
         root.write("hopi-core/build.gradle.kts", "$standIn}\n")
         root.write("hopi-start/build.gradle.kts", "$standIn    sourceSets.commonMain.dependencies { implementation(project(\":hopi-core\")) }\n}\n")
         root.write("shared/build.gradle.kts", KMP_MODULE)
@@ -972,7 +1077,16 @@ class HopiPluginFunctionalTest {
             }
 
             kotlin {
-                listOf(iosArm64(), iosSimulatorArm64()).forEach { it.binaries.framework { baseName = "Shared" } }
+                val simulator = iosSimulatorArm64()
+                if (!providers.gradleProperty("singleIos").isPresent) iosArm64()
+                simulator.binaries.framework {
+                    baseName = "Shared"
+                    if (providers.gradleProperty("exportApi").isPresent) export(project(":hopi-api"))
+                }
+                sourceSets.getByName("iosSimulatorArm64Main").dependencies {
+                    providers.gradleProperty("includeModule").orNull?.let { implementation(project(":" + it)) }
+                    if (providers.gradleProperty("localKlib").isPresent) implementation(files("vendor.klib"))
+                }
             }
 
             hopi {
@@ -990,7 +1104,7 @@ class HopiPluginFunctionalTest {
                 debugImplementation("io.github.felipekoga.hopi:hopi-a11y:0.0.0")
             }
 
-            // A release check's positive control: the guard of its link passes while it is requested by name.
+            // Keeping the old exception in a consumer must never disable the guard.
             extra["hopiIosReleaseGuardExemptLink"] = "linkReleaseFrameworkIosSimulatorArm64"
             tasks.register("verifyIosReleaseExcludesCapture") { dependsOn("hopiReleaseGuardLinkReleaseFrameworkIosSimulatorArm64") }
 
@@ -1032,8 +1146,12 @@ class HopiPluginFunctionalTest {
                         .filter { it.startsWith("hopi") }
                     facts.add("link ${'$'}{framework.name}: ${'$'}{guards.joinToString(",")}")
                 }
-                val generated = kotlin.sourceSets.getByName("iosMain").kotlin.srcDirs.any { it.invariantSeparatorsPath.endsWith("build/generated/hopi/iosMain/kotlin") }
-                facts.add("iosMain generated: ${'$'}generated")
+                val common = configurations.getByName(kotlin.sourceSets.getByName("commonMain").apiConfigurationName)
+                facts.add("commonMain API: ${'$'}{common.dependencies.any { it.name == "hopi-api" }}")
+                val generated = target.compilations.getByName("main").allKotlinSourceSets.count { source ->
+                    source.kotlin.srcDirs.any { it.invariantSeparatorsPath.endsWith("build/generated/hopi/iosMain/kotlin") }
+                }
+                facts.add("generated source sets: ${'$'}generated")
             }
         """.trimIndent() + "\n"
         const val GENERATED_CLASS = "dev/koga/hopi/android/generated/HopiGeneratedConfig"

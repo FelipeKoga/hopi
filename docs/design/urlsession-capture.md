@@ -1,5 +1,9 @@
 # Design: automatic URLSession capture on iOS
 
+> **Mobile builds since 0.3.0.** The [production isolation guide](production-isolation.md)
+> supersedes earlier release instructions here. Keep the API, Ktor adapter, runtime and Swift
+> startup in Debug only.
+
 Status: built (2026-10-24); the deviations from the design below are listed at the end, under
 "As built". Part of the owner requirement "capture every HTTP request the app
 makes, including third-party SDKs, with no per-client configuration". This document covers the

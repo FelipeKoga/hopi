@@ -9,7 +9,8 @@ import dev.koga.hopi.api.HopiRuntimes
  *
  * Off by default and debug-only. On Android the app adds `debugImplementation` of `hopi-logs` and
  * sets `hopi { logs { enabled = true } }`; on iOS and the JVM `hopi-start` brings the runtime and
- * `logs` turns it on. A release build has no runtime, so every call does nothing there.
+ * `logs` turns it on. Keep calls in debug sources or tests. [log] drops lines until the
+ * logs runtime registers.
  *
  * Hopi reads some lines by itself: this process's logcat on Android (which includes `println`),
  * standard output and standard error on the JVM, standard output on iOS. Use [log] for what those

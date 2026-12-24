@@ -5,7 +5,7 @@ import kotlin.native.runtime.GC
 import kotlin.native.runtime.NativeRuntimeApi
 
 /** stdout: `xcrun simctl launch --console-pty` shows it. */
-internal actual fun sampleLog(line: String) {
+public actual fun sampleLog(line: String) {
     println("HopiSample: $line")
 }
 

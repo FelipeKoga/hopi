@@ -53,9 +53,7 @@ kotlin {
     compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
 }
 
-// `-Psample.hopiCapture=false` builds the debug variant as release is built (no runtime declared,
-// so the thin Ktor plugin installs nothing, no instrumentation), the control arm of the capture A/B
-// (the benchmark scripts' `nohopi` arm).
+// Benchmark control: same Debug workloads and API calls, without the capture runtime or instrumentation.
 val hopiCapture: Boolean = providers.gradleProperty("sample.hopiCapture").map { it.toBoolean() }.orElse(true).get()
 
 hopi {
@@ -75,14 +73,11 @@ hopi {
 }
 
 dependencies {
-    // Hopi's runtimes, debug only, as an app declares them: the network capture (whose tool also
-    // registers the Ktor plugin's recorder), the performance monitors (registered for `hopi perf
-    // start`, the Perf panel and the perf lab's HopiPerf calls, none started until asked), the
-    // accessibility audit (`hopi a11y`, which walks a screen only when asked), the analytics
-    // debugger (the events the sample passes to HopiAnalytics.track, `hopi events`) and the log
-    // viewer (this process's logcat and the HopiLogs.log calls, `hopi logs`). Release
-    // gets no runtime (its release guard fails a build that resolves one), only hopi-api and the
-    // thin hopi-ktor, which the shared module names in every build.
+    // Only the app's debug sources install the Ktor plugin and exercise the code APIs.
+    debugImplementation(project(":hopi-api"))
+    debugImplementation(project(":hopi-ktor"))
+    debugImplementation(libs.ktor.client.core)
+    debugImplementation(libs.kotlinx.serialization.json)
     if (hopiCapture) {
         debugImplementation(project(":hopi-network"))
         debugImplementation(project(":hopi-perf"))
@@ -102,17 +97,9 @@ dependencies {
 }
 
 /**
- * Proves that a release APK holds no Hopi runtime and no instrumentation. It reads the APK's dex
- * files (classes, referenced types and methods, and each class's invoke instructions, with the
- * plugin's own `DexReader`, no SDK tool) and the merged manifest:
+ * Checks the release graph, DEX definitions and references (including the API and Ktor),
+ * hook calls and merged manifest. Only the app's own dev.koga.hopi.sample namespace is allowed.
  *
- * - the release runtime classpath's Hopi components are exactly `hopi-api` (`HopiRules` and
- *   `HopiPerf`) and the thin Ktor plugin (`hopi-ktor`, which installs nothing without a runtime):
- *   no runtime, as a project or as `io.github.felipekoga.hopi` coordinates; and the APK's Hopi classes are
- *   exactly the classes their jars hold (unminified);
- * - no type of `dev.koga.hopi.core`, `.android`, `.perf.internal`, `.ui`, `.network`, `.urlsession`,
- *   `.start`, `.a11y` or `.analytics.internal` is defined or even referenced (an instrumented call site
- *   would reference a hook type), with no exemption, and no class calls a hook;
  * - the negative control: OkHttp's `RealCall` still calls `OkHttpClient.interceptors()` and the fake
  *   SDK still calls `URL.openConnection()`, so the check is known to look at the right code;
  * - the merged manifest declares no provider, activity, service or receiver of `dev.koga.hopi.`
@@ -120,13 +107,16 @@ dependencies {
  * - no Hopi class calls the APIs the performance monitors are built on (`Window.addOnFrameMetricsAvailableListener`,
  *   `Looper.setMessageLogging`).
  *
- * The plugin's release guard already refuses a runtime on that classpath before the build; this
- * check reads what was built, so it also sees what no classpath shows.
+ * The plugin rejects dependencies before packaging. Inspect the finished APK and AAB independently.
  */
 abstract class VerifyReleaseHasNoRuntime : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val apkDirectory: DirectoryProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val bundle: RegularFileProperty
 
     @get:Internal
     abstract val builtArtifactsLoader: Property<BuiltArtifactsLoader>
@@ -139,10 +129,6 @@ abstract class VerifyReleaseHasNoRuntime : DefaultTask() {
     @get:Input
     abstract val hopiComponents: SetProperty<String>
 
-    /** The classes jars of those components. */
-    @get:Classpath
-    abstract val hopiJars: ConfigurableFileCollection
-
     @get:OutputFile
     abstract val report: RegularFileProperty
 
@@ -154,57 +140,53 @@ abstract class VerifyReleaseHasNoRuntime : DefaultTask() {
         val problems = mutableListOf<String>()
 
         val components = hopiComponents.get()
-        if (components != EXPECTED_COMPONENTS) {
-            problems += "the release runtime classpath holds ${components.sorted()}, expected ${EXPECTED_COMPONENTS.sorted()}"
-        }
+        if (components.isNotEmpty()) problems += "Hopi components on the release runtime classpath: ${components.sorted()}"
 
-        val dex = DexReader.ofApk(apk)
-        val libraryClasses = hopiJars.files.flatMapTo(sortedSetOf()) { classesInJar(it) }
-        val apkClasses = dex.definedClasses.map { it.replace('/', '.') }.filterTo(sortedSetOf()) {
-            it.startsWith("dev.koga.hopi.") && !it.startsWith("dev.koga.hopi.sample.")
-        }
-        // D8 may add synthetic classes next to a library's own (`…$$ExternalSyntheticLambda0`).
-        val apkOwnClasses = apkClasses.mapTo(sortedSetOf()) { it.substringBefore("\$\$ExternalSynthetic") }
-        if (libraryClasses.isEmpty()) problems += "the Hopi components' jars hold no class"
-        val unexpected = apkOwnClasses - libraryClasses
-        if (unexpected.isNotEmpty()) problems += "classes of no selected Hopi component: ${unexpected.take(20)}"
-        val missing = libraryClasses - apkOwnClasses
-        if (missing.isNotEmpty()) problems += "classes of the selected components missing from the APK: ${missing.take(20)}"
-
-        val forbidden = dex.referencedTypes.filter { type -> FORBIDDEN_PACKAGES.any { type.startsWith(it) } }
-        if (forbidden.isNotEmpty()) problems += "${forbidden.size} referenced runtime or capture types, e.g. ${forbidden.take(5)}"
-        val hookCalls = dex.invokesByClass.filterValues { calls -> calls.any { it.owner == HookDescriptors.OKHTTP_HOOKS || it.owner == HookDescriptors.URL_HOOKS } }.keys
-        if (hookCalls.isNotEmpty()) problems += "classes that call a Hopi hook: ${hookCalls.take(10)}"
-        val realCallCalls = dex.callersOf(INTERCEPTORS)
-        if (HookDescriptors.REAL_CALL_CLASSES.none { it in realCallCalls }) problems += "RealCall does not call OkHttpClient.interceptors() (the negative control found nothing)"
-        val sdkCalls = dex.callersOf(OPEN_CONNECTION).filter { it.startsWith("dev/koga/fakesdk/") }
-        if (sdkCalls.isEmpty()) problems += "the fake SDK does not call URL.openConnection() (the negative control found nothing)"
-        val manifestComponents = hopiManifestComponents(mergedManifest.get().asFile)
-        if (manifestComponents.isNotEmpty()) problems += "the merged manifest declares Hopi components: $manifestComponents"
-        val perfCalls = dex.invokesByClass.filter { (owner, calls) -> owner.startsWith("dev/koga/hopi/") && calls.any { it in PerfApis.ALL } }.keys
-        if (perfCalls.isNotEmpty()) problems += "Hopi classes that call the perf monitors' APIs: ${perfCalls.take(10)}"
+        val manifest = hopiManifestComponents(mergedManifest.get().asFile)
+        if (manifest.isNotEmpty()) problems += "the merged manifest declares Hopi components: $manifest"
 
         val summary = buildString {
-            appendLine("apk: ${apk.name}")
-            appendLine("expected: hopi-api and the thin Ktor plugin, no runtime, no instrumentation")
-            appendLine("hopi components on the release classpath: ${components.sorted().joinToString()}")
-            appendLine("hopi classes in the apk: ${apkClasses.size}; referenced runtime/capture types: ${forbidden.size}; classes calling a hook: ${hookCalls.size}; Hopi manifest components: ${manifestComponents.size}")
-            appendLine("negative control: RealCall calls OkHttpClient.interceptors(): ${realCallCalls.filter { it in HookDescriptors.REAL_CALL_CLASSES }}; fake SDK classes calling URL.openConnection(): $sdkCalls")
-            apkClasses.forEach { appendLine("  $it") }
+            appendLine("Hopi components on the release classpath: ${components.sorted()}")
+            appendLine("Hopi manifest components: ${manifest.size}")
+            appendLine(inspect(apk, "classes.dex", problems))
+            appendLine(inspect(bundle.get().asFile, "base/dex/classes.dex", problems))
         }
         if (problems.isNotEmpty()) {
-            throw GradleException("The release APK holds Hopi runtime code or instrumentation:\n- " + problems.joinToString("\n- ") + "\n" + summary)
+            throw GradleException("Release isolation failed:\n- " + problems.joinToString("\n- ") + "\n" + summary)
         }
         report.get().asFile.writeText(summary)
-        logger.lifecycle(summary.lineSequence().take(5).joinToString("\n"))
+        logger.lifecycle(summary.trimEnd())
     }
 
-    private fun classesInJar(jar: File): List<String> = ZipFile(jar).use { zip ->
-        zip.entries().asSequence()
-            .map { it.name }
-            .filter { it.endsWith(".class") && !it.startsWith("META-INF/") && it != "module-info.class" }
-            .map { it.removeSuffix(".class").replace('/', '.') }
-            .toList()
+    private fun inspect(archive: File, mainDex: String, problems: MutableList<String>): String = ZipFile(archive).use { zip ->
+        val entries = zip.entries().asSequence().toList()
+        require(zip.getEntry(mainDex) != null) { "${archive.name} is missing $mainDex" }
+        val dexFiles = entries.filter { it.name.endsWith(".dex") }
+        val dex = DexReader.of(*dexFiles.map { zip.getInputStream(it).use { input -> input.readBytes() } }.toTypedArray())
+        fun fail(message: String) { problems += "${archive.name}: $message" }
+        fun isLibrary(type: String): Boolean = type.startsWith("dev/koga/hopi/") && !type.startsWith("dev/koga/hopi/sample/")
+        val classes = dex.definedClasses.filter(::isLibrary)
+        if (classes.isNotEmpty()) fail("Hopi classes: ${classes.take(20)}")
+        val forbidden = dex.referencedTypes.filter(::isLibrary)
+        if (forbidden.isNotEmpty()) fail("${forbidden.size} referenced Hopi types, e.g. ${forbidden.take(5)}")
+        val hookCalls = dex.invokesByClass.filterValues { calls -> calls.any { it.owner == HookDescriptors.OKHTTP_HOOKS || it.owner == HookDescriptors.URL_HOOKS } }.keys
+        if (hookCalls.isNotEmpty()) fail("classes that call a Hopi hook: ${hookCalls.take(10)}")
+        val realCallCalls = dex.callersOf(INTERCEPTORS)
+        if (HookDescriptors.REAL_CALL_CLASSES.none { it in realCallCalls }) fail("RealCall does not call OkHttpClient.interceptors() (the negative control found nothing)")
+        val sdkCalls = dex.callersOf(OPEN_CONNECTION).filter { it.startsWith("dev/koga/fakesdk/") }
+        if (sdkCalls.isEmpty()) fail("the fake SDK does not call URL.openConnection() (the negative control found nothing)")
+        val perfCalls = dex.invokesByClass.filter { (owner, calls) -> owner.startsWith("dev/koga/hopi/") && calls.any { it in PerfApis.ALL } }.keys
+        if (perfCalls.isNotEmpty()) fail("Hopi classes that call the perf monitors' APIs: ${perfCalls.take(10)}")
+
+        val native = entries.filter { it.name.endsWith(".so") }
+        for (entry in native) {
+            val contents = zip.getInputStream(entry).use { it.readBytes().toString(Charsets.ISO_8859_1) }
+            if (entry.name.contains("hopi", ignoreCase = true) || NATIVE_MARKER.containsMatchIn(contents)) {
+                fail("Hopi native library or symbols in ${entry.name}")
+            }
+        }
+        "${archive.name}: ${dexFiles.size} DEX files, ${native.size} native libraries, ${classes.size} Hopi classes, " +
+            "${forbidden.size} referenced Hopi types, ${hookCalls.size} classes calling a hook, ${sdkCalls.size} direct SDK URL callers"
     }
 
     /** The `android:name` of every provider, activity, service and receiver of `dev.koga.hopi.` but the app's own. */
@@ -217,16 +199,7 @@ abstract class VerifyReleaseHasNoRuntime : DefaultTask() {
     }
 
     private companion object {
-        /** `HopiRules` and `HopiPerf`, and the thin Ktor plugin, which brings no runtime. */
-        val EXPECTED_COMPONENTS = setOf(":hopi-api", ":hopi-ktor")
-        val FORBIDDEN_PACKAGES = listOf(
-            "dev/koga/hopi/core/", "dev/koga/hopi/android/", "dev/koga/hopi/perf/internal/", "dev/koga/hopi/ui/",
-            "dev/koga/hopi/network/", "dev/koga/hopi/urlsession/", "dev/koga/hopi/start/", "dev/koga/hopi/a11y/",
-            // Not all of analytics/: HopiAnalytics, which the app calls in every build, is hopi-api's.
-            "dev/koga/hopi/analytics/internal/",
-            // Likewise HopiLogs.
-            "dev/koga/hopi/logs/internal/",
-        )
+        val NATIVE_MARKER = Regex("""dev[./_]koga[./_]hopi[./_](?!sample[./_])|_?hopi_(us|hits|perf)_""")
         val MANIFEST_COMPONENTS = listOf("provider", "activity", "service", "receiver")
         val INTERCEPTORS = MethodRef(HookDescriptors.OKHTTP_CLIENT, HookDescriptors.INTERCEPTORS, HookDescriptors.INTERCEPTORS_DESCRIPTOR)
         val OPEN_CONNECTION = MethodRef(HookDescriptors.URL, "openConnection", "()Ljava/net/URLConnection;")
@@ -360,9 +333,6 @@ object HopiGraph {
         return found
     }
 
-    /** Whether a component's jar belongs to the release check's class comparison. */
-    fun isHopi(id: ComponentIdentifier): Boolean = name(id) != null
-
     private fun name(id: ComponentIdentifier): String? = when (id) {
         is ProjectComponentIdentifier -> id.projectPath.takeIf { it.startsWith(":hopi-") }
         is ModuleComponentIdentifier -> "${id.group}:${id.module}".takeIf { id.group == "io.github.felipekoga.hopi" }
@@ -370,12 +340,9 @@ object HopiGraph {
     }
 }
 
-// What every consumer relies on: the release APK holds hopi-api and the thin Ktor plugin, no
-// runtime and no instrumentation, whatever -Phopi.enabled says (the property no longer reaches an
-// Android build: the io.github.felipekoga.hopi plugin gives only debuggable variants the runtimes).
 val verifyReleaseHasNoRuntime = tasks.register<VerifyReleaseHasNoRuntime>("verifyReleaseHasNoRuntime") {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
-    description = "Checks that the release APK holds hopi-api and the thin Ktor plugin only: no Hopi runtime, no capture code, no instrumentation."
+    description = "Checks that the release APK and app bundle have no Hopi dependencies, code or instrumentation."
     report.set(layout.buildDirectory.file("reports/hopi/release-has-no-runtime.txt"))
 }
 
@@ -389,19 +356,15 @@ androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
         verifyReleaseHasNoRuntime.configure {
             apkDirectory.set(variant.artifacts.get(SingleArtifact.APK))
+            bundle.set(variant.artifacts.get(SingleArtifact.BUNDLE))
             builtArtifactsLoader.set(variant.artifacts.getBuiltArtifactsLoader())
             mergedManifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
             val classpath = variant.runtimeConfiguration
             hopiComponents.set(classpath.incoming.resolutionResult.rootComponent.map(HopiGraph::componentsIn))
-            hopiJars.from(
-                classpath.incoming.artifactView {
-                    attributes { attribute(Attribute.of("artifactType", String::class.java), "android-classes-jar") }
-                    componentFilter(HopiGraph::isHopi)
-                }.files,
-            )
         }
     }
     onVariants(selector().withBuildType("debug")) { variant ->
+        variant.sources.kotlin?.addStaticSourceDirectory("../shared/src/inspected/kotlin")
         verifyDebugCapture.configure {
             apkDirectory.set(variant.artifacts.get(SingleArtifact.APK))
             builtArtifactsLoader.set(variant.artifacts.getBuiltArtifactsLoader())

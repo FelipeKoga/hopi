@@ -13,7 +13,7 @@ name, and on the current one. They are not part of the repository's build or of 
 compat/run.sh                  # every run; `compat/run.sh floor` or `compat/run.sh current` for one half
 ```
 
-It prints one `PASS` or `FAIL` line per run and exits 1 if any run failed (2 if it cannot start:
+Install Python 3 for the artifact checks. The script prints one `PASS` or `FAIL` line per run and exits 1 if any run failed (2 if it cannot start:
 no `checkPublication` output, or no JDK 17). Each run's log is `build/compat/<run>.log`. It uses
 JDK 17 (`/usr/libexec/java_home -v 17` when `JAVA_HOME` is unset), the repository's Android SDK
 (`local.properties`) when `ANDROID_HOME` is unset, and `--no-daemon` everywhere, so no Gradle
@@ -32,27 +32,32 @@ from the repository's root (for `android`, with `ANDROID_HOME` set or a
 `compat/android/local.properties` naming the SDK, which run.sh does not need):
 
 ```bash
-GRADLE_USER_HOME=build/compat-home compat/floor-gradle/gradlew --no-daemon -p compat/android :app:assembleDebug :app:assembleRelease
-./gradlew -p compat/android -Pagp=9.4.0 -Pkgp=2.4.20 :app:assembleDebug :app:assembleRelease
+GRADLE_USER_HOME=build/compat-home compat/floor-gradle/gradlew --no-daemon -p compat/android :app:assembleDebug :app:assembleRelease :app:bundleRelease
+./gradlew -p compat/android -Pagp=9.4.0 -Pkgp=2.4.20 :app:assembleDebug :app:assembleRelease :app:bundleRelease
 ```
 
 ## The fixtures
 
 | Fixture | The app | Properties (default) |
 | --- | --- | --- |
-| `android` | An app module, `floor.app`, with `io.github.felipekoga.hopi` and `debugImplementation` of `hopi-network` and `hopi-perf`, and `hopi { network { … }; perf { autoStart(HopiMonitor.Frames) } }` in its Kotlin DSL script (`.set()`, for Gradle 8.0), declared in the root with AGP and the Kotlin plugin; AGP 8 compiles its Kotlin with `org.jetbrains.kotlin.android`, AGP 9 with its built-in Kotlin. compileSdk 34, minSdk 24, Java and Kotlin at 17, build tools 34.0.0 on AGP 8; the release build minified by R8 with `kotlin.Metadata` kept. It depends on `hopi-api`, `hopi-ktor`, `ktor-client-okhttp` 3.3.3 and OkHttp 4.12.0 (Ktor's 5.2.1 wins), and its `App` calls `HopiRules.list()`, `HopiPerf.screen` and installs Hopi's Ktor plugin on an OkHttp client. `:app:compatReport` prints the Hopi modules and the kotlin-stdlib of each variant's runtime classpath | `-Pagp` (8.0.2), `-Pkgp` (2.2.0) |
+| `android` | An Android app with R8 enabled for Release. Both variants use Ktor and OkHttp. Only `src/debug` calls the API and installs the Ktor plugin. The API, Ktor plugin, network and performance modules all use `debugImplementation`. | `-Pagp` (8.0.2), `-Pkgp` (2.2.0) |
 | `jvm` | A Kotlin/JVM `application` with `hopi-start`, `hopi-ktor` and `ktor-client-mock` 3.3.3. `main` starts Hopi, checks that no rule exists, adds a mock rule (418), sends one request through Hopi's Ktor plugin to a `MockEngine` that would answer 200, fails unless the rule answered, and exits 0 | `-Pkgp` (2.2.0) |
-| `kmp` | A KMP shared module with `jvm()` and an `iosSimulatorArm64` framework, `io.github.felipekoga.hopi`, `debugImplementation` of `hopi-network` and `hopi-perf`, and `hopi-ktor` next to the app's own `ktor-client-core`. The framework links with `-Xpartial-linkage-loglevel=ERROR`, so a symbol of Hopi's klibs that the app's Kotlin/Native, Ktor or stdlib cannot supply fails the link instead of becoming a stub that throws when called | `-Pkgp` (2.4.20), `-Pktor` (3.5.2) |
+| `kmp` | A shared module for JVM, iOS devices and the iOS simulator. Both configurations use Ktor. Only Debug enables the Hopi tools and compiles `src/iosDebug` with Hopi's Ktor plugin. Missing Kotlin/Native symbols fail the link through `-Xpartial-linkage-loglevel=ERROR`. | `-Pkgp` (2.4.20), `-Pktor` (3.5.2) |
+
+[`verify_artifacts.py`](verify_artifacts.py) inspects the actual artifacts independently of the
+Gradle guards. It requires network capture in the Debug APK and the startup API in the Debug
+framework. It checks the Release APK and AAB contents, the R8 mapping, the iOS framework header
+and its binary for Hopi markers. An absent artifact or missing positive control fails the run.
 
 ## The runs
 
 | Run | Gradle | AGP | Kotlin | Ktor | Task | Passes when |
 | --- | --- | --- | --- | --- | --- | --- |
-| floor android | 8.0.2 | 8.0.2 | 2.2.0 | 3.3.3 | `:app:assembleDebug :app:assembleRelease` | both APKs build; the debug runtime classpath holds `hopi-core` and `hopi-network`, the release one only `hopi-api` and `hopi-ktor`; release's kotlin-stdlib is 2.2.x |
+| floor android | 8.0.2 | 8.0.2 | 2.2.0 | 3.3.3 | `:app:assembleDebug :app:assembleRelease :app:bundleRelease` | both APKs and the AAB build. The debug runtime classpath holds `hopi-core` and `hopi-network`, the release one no Hopi modules, and the APK, AAB and R8 mapping are clean; release's kotlin-stdlib is 2.2.x |
 | floor jvm | 8.0.2 | | 2.2.0 | 3.3.3 | `run` | the app exits 0 |
-| floor kmp | 8.0.2 | | 2.2.21 | 3.3.3 | `:shared:linkDebugFrameworkIosSimulatorArm64 -Phopi.enabled=true`, then `:shared:linkReleaseFrameworkIosSimulatorArm64` | both link with no `e:` line: Debug with every runtime, Release with none, after the iOS release guard |
+| floor kmp | 8.0.2 | | 2.2.21 | 3.3.3 | `:shared:linkDebugFrameworkIosSimulatorArm64 -Phopi.enabled=true`, then `:shared:linkReleaseFrameworkIosSimulatorArm64` | both link without errors, the Debug framework exposes Hopi and the Release framework contains no Hopi markers |
 | floor kmp, old Kotlin | 8.0.2 | | 2.1.21 | | `help` | the build fails with the plugin's message that it needs the Kotlin Gradle plugin 2.2.0, and nothing in `~/.konan` changes (Kotlin/Native's data directory points into `build/compat-home`) |
-| current android | 9.7.1 | 9.4.0 | 2.4.20 | 3.3.3 | as on the floor | the same classpaths |
+| current android | 9.7.1 | 9.4.0 | 2.4.20 | 3.3.3 | as on the floor | the same classpath and artifact checks |
 | current jvm | 9.7.1 | | 2.4.20 | 3.3.3 | `run` | the app exits 0 |
 | current kmp | 9.7.1 | | 2.4.20 | 3.5.2 | both links | as on the floor |
 

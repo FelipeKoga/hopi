@@ -199,7 +199,7 @@ against 2526 to 2704 ms disconnected.
   sessions beyond metadata, WebSocket tasks.
 - **Android, OkHttp and `HttpURLConnection` (built).** The `io.github.felipekoga.hopi` Gradle plugin
   (`gradle-plugin/`) and `hopi-network` (since the runtime-split plan's stage 9; the plugin's
-  release guard fails a release variant that resolves a runtime): the plugin and
+  release guard fails a release variant that resolves any Hopi module since 0.3.0): the plugin and
   `debugImplementation` of `hopi-network` record every OkHttp call and every `HttpURLConnection` of the app and its dependencies, observe only,
   debuggable variants only (architecture doc, "Android capture"; design and measurements in
   `docs/design/android-capture.md`).
@@ -248,7 +248,7 @@ against 2526 to 2704 ms disconnected.
   `canInitWithTask:` answer per task on a URLSession session created after `start()`). Rules are
   kept across restarts with their bodies (opt-out in the CLI, viewer and code; design,
   "Persistence"), and exist only in the runtime (`hopi-core`):
-  since the runtime-split plan's stage 7 `HopiRules` is in `hopi-api`, in every build, and does
+  `HopiRules` is in `hopi-api`, Debug only since 0.3.0, and does
   nothing until a debug build's start registers core's rules runtime (a rule added before it is
   dropped and counted in one notice line); the release checks cover it.
   `rules = false` on every recorder (Ktor's `install(Hopi) { }`, `Hopi.start { }` on iOS and the
@@ -303,10 +303,10 @@ against 2526 to 2704 ms disconnected.
     stacking rules (a `continue` flag), mid-body faults and throttling. No separate mock server.
 
 ### Gradle plugin on KMP modules
-Done (the runtime-split plan's O8, 2026-11-03): `io.github.felipekoga.hopi` in a KMP shared module adds
-`hopi-api` to every build and `hopi-start` to a Debug one (`-Phopi.enabled`, else Xcode's
-`CONFIGURATION` as the Kotlin plugin reads it), generates `Hopi` for Swift's one call and
-applies the iOS release guard itself. Left: CocoaPods' configuration property
+Since 0.3.0, `io.github.felipekoga.hopi` in a KMP module adds the API, startup and generated
+Swift entry only for an enabled iOS Debug build (`-Phopi.enabled`, else Xcode's `CONFIGURATION`
+as the Kotlin plugin reads it). The plugin checks Release links and Xcode install actions for
+Hopi dependencies even when capture is disabled. Left: CocoaPods' configuration property
 (`kotlin.native.cocoapods.configuration`) and JVM targets, which the plugin does not handle.
 
 ### Consumer floor: Kotlin 2.2, AGP 8.0, Gradle 8.0

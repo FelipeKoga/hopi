@@ -1,5 +1,9 @@
 # Design: performance monitors (frames, hangs, CPU, memory)
 
+> **Mobile builds since 0.3.0.** The [production isolation guide](production-isolation.md)
+> supersedes earlier release instructions here. Keep the API, Ktor adapter, runtime and Swift
+> startup in Debug only.
+
 Status: design (2026-10-25, revised the same day after an adversarial review: input-dispatch
 hangs, printer ownership, stack-capture races, FrameMetrics window pitfalls, false hangs, lease
 owners). Stage 1 of 4 (core and Android) built 2026-10-25; stage 2 (iOS monitors) built
@@ -747,8 +751,10 @@ panel and the CLI are the surfaces.
 
 ## Release exclusion
 
-Since the runtime-split plan's stage 8 (2026-10-29) a release build holds `hopi-api`'s `HopiPerf`,
-which does nothing without a runtime, and never `hopi-perf`.
+Since 0.3.0 [mobile release builds](production-isolation.md) exclude both `hopi-api` and `hopi-perf`.
+`HopiPerf` belongs in Debug sources only. Run the Debug framework check in a separate invocation.
+
+### Historical checks through 0.2.0
 
 - `hopi-api`'s ABI dumps hold the consumer API (`HopiPerf`, `HopiMonitor`, `HopiPerfConfig`);
   `hopi-perf`'s are empty, so a public declaration outside `dev.koga.hopi.perf.internal` shows
@@ -774,7 +780,7 @@ which does nothing without a runtime, and never `hopi-perf`.
   Kotlin family covers every symbol kind of every runtime package (`_k…:dev.koga.hopi.perf.internal`
   and `.core` among them) and the sampler's thread name `hopi-perf-samp` joins the strings. `hopi-api`'s
   `dev.koga.hopi.perf` symbols (`HopiPerf`, `HopiMonitor`, `HopiPerfConfig`) are expected either
-  way: every framework exports `hopi-api`.
+  way in 0.2.0. Only an enabled Debug framework exports `hopi-api` in 0.3.0.
 
 ## Security and privacy
 

@@ -6,8 +6,8 @@ import io.ktor.client.plugins.api.ClientPluginBuilder
 /**
  * The recorder a debug build's network runtime registers in hopi-api's Ktor slot
  * (HopiRuntimes.registerKtorHooks): hopi-network's, on Android and the JVM. [Hopi] reads the slot
- * once per installation and hands it its builder; with nothing registered (a release build, iOS, a
- * JVM process before Hopi.start, a client built before the start) it installs nothing. Only
+ * once per installation and passes its builder to the recorder. If the slot is empty, for
+ * example in a test or a debug client built before startup, [Hopi] installs no hooks. Only
  * hopi-network implements it, at this module's version.
  */
 @HopiInternalApi

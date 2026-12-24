@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest published version receives security fixes, today `0.1.x`. Older versions do not.
+Security fixes target the latest version published to [Maven Central](https://central.sonatype.com/artifact/io.github.felipekoga.hopi/hopi-core).
 
 ## Reporting a vulnerability
 
@@ -23,7 +23,7 @@ Hopi is a personal project, maintained on a best-effort basis. There is no promi
 Hopi is for debug builds only (README: "Debug builds only").
 
 In scope:
-- a Hopi runtime or capture code that reaches a release build, which `verifyReleaseHasNoRuntime` and `verifyIosReleaseExcludesCapture` should stop;
+- any Hopi code in an Android or iOS production build using the 0.3.0 Gradle plugin, including the API, generated startup code or a Ktor adapter. See the [release checks](docs/design/production-isolation.md).
 - a credential that appears without redaction on any surface: log, bridge, CLI, macOS viewer or export;
 - the bridge or the CLI accepting a connection or a command from outside the local machine (other than through adb, see below), or from another app;
 - an edit rule that carries the app's credentials to another origin.
