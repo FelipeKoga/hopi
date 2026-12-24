@@ -1,7 +1,20 @@
 # Hopi
 
-Hopi is a network inspector for debug builds of Android, iOS (Kotlin Multiplatform), and JVM apps.
-Use the macOS viewer or CLI to inspect HTTP headers, bodies, and timings or to mock responses.
+Hopi is a set of debugging tools for Android, iOS (Kotlin Multiplatform), and JVM apps.
+Connect the macOS viewer or the `hopi` CLI to a running debug build.
+
+## Features
+
+| Feature | What you can do | CLI example |
+| --- | --- | --- |
+| [HTTP inspector](hopi-mac/README.md) | Compare requests and responses, copy requests as cURL, and export HAR or NDJSON. | `hopi list --brief` |
+| [Network rules](docs/GUIDE.md#rules-mock-fail-delay-edit) | Mock responses, simulate timeouts, add delays, or edit requests. | `hopi rules ls` |
+| [Performance](docs/GUIDE.md#performance-monitors-frames-hangs-cpu-memory) | Monitor CPU and memory. On Android and iOS, investigate UI stalls and main-thread hangs. | `hopi perf snapshot` |
+| [Accessibility](docs/GUIDE.md#accessibility-audit) | Check labels, touch targets, and focus order on Android 14+ and iOS. | `hopi a11y` |
+| [Logs](docs/GUIDE.md#logs) | Filter app logs by severity, tag, or message. | `hopi logs --level warn` |
+| [Analytics](docs/GUIDE.md#analytics-events) | Inspect event names and parameters your app sends to `HopiAnalytics.track`. | `hopi events` |
+| [Timeline](docs/GUIDE.md#session-timeline) | View requests, logs, and analytics events in chronological order. | `hopi timeline` |
+| [Diagnostics](docs/GUIDE.md#session-diagnostics) | Summarize HTTP errors, failed and pending requests, and error logs. | `hopi diagnose --json` |
 
 ## Setup
 
@@ -9,7 +22,7 @@ Check the [requirements](docs/GUIDE.md#requirements) and [install Hopi 0.3.0 fro
 
 ### Android and iOS
 
-Edit `build.gradle.kts` in the module for each platform you target.
+The example below enables HTTP inspection and network rules. Edit `build.gradle.kts` for each target.
 
 | Platform | Module | HTTP clients |
 | --- | --- | --- |
@@ -35,7 +48,9 @@ Hopi.shared.start()
 #endif
 ```
 
-Keep the plugin applied. It [blocks release builds](docs/GUIDE.md#what-reaches-a-release-build) that resolve Hopi dependencies.
+Add [optional modules](docs/GUIDE.md#what-an-app-adds) with `debugImplementation`.
+Enable logs and analytics separately and start performance monitors on demand.
+Keep the plugin applied so it can [block release builds](docs/GUIDE.md#what-reaches-a-release-build) that resolve Hopi dependencies.
 
 ### JVM
 
@@ -52,10 +67,13 @@ The CLI requires JDK 17+, plus `adb` for Android or Xcode for iOS.
 
 ```sh
 ./gradlew :hopi-cli:installDist
-hopi-cli/build/install/hopi-cli/bin/hopi list --brief --limit 5
+export PATH="$PWD/hopi-cli/build/install/hopi-cli/bin:$PATH"
+hopi list --brief --limit 5
 ```
 
 Use `--app <id>` to select an app or `--bridge-file <path>` for JVM apps.
+The [agent skill](skills/hopi/SKILL.md) shows how to retrieve one response field by transaction ID.
+See the [token usage comparison](benchmark/cli/README.md) with filtered and unfiltered logs.
 
 ### macOS viewer
 
@@ -66,4 +84,4 @@ Use `--app <id>` to select an app or `--bridge-file <path>` for JVM apps.
 Hopi saves [rules and mock bodies](docs/GUIDE.md#rules-across-restarts) in plain text by default.
 Uncheck **Rules → Keep After Restart** to stop saving changes. The existing file stays on disk.
 
-[Guide](docs/GUIDE.md) · [Upgrading from 0.2.0](docs/GUIDE.md#upgrading-from-020) · [CLI](docs/GUIDE.md#log-stream-and-cli-for-ai-agents) · [Agent skill](skills/hopi/SKILL.md) · [Performance](docs/GUIDE.md#performance-monitors-frames-hangs-cpu-memory) · [Apache 2.0](LICENSE)
+[Guide](docs/GUIDE.md) · [CLI reference](docs/GUIDE.md#log-stream-and-cli-for-ai-agents) · [Sample app](docs/GUIDE.md#sample-app) · [Upgrading from 0.2.0](docs/GUIDE.md#upgrading-from-020) · [Apache 2.0](LICENSE)

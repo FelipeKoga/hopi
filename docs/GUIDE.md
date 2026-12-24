@@ -36,37 +36,31 @@ troubleshooting and building from source. The design contract is
 
 ## Overview
 
-Hopi is a set of real-time devtools for Kotlin Multiplatform and Compose Multiplatform apps on
-Android and iOS. Each tool is a module of its own, off until you opt in, and shows what it sees in
-the same places, none of them inside the app:
+Hopi provides debugging tools for Android, iOS (Kotlin Multiplatform), and JVM apps.
+Choose the [modules](#what-an-app-adds) you need and connect the [macOS viewer](#macos-viewer)
+or [CLI](#log-stream-and-cli-for-ai-agents) to the running app. The CLI supports JSON output
+for scripts and coding agents.
 
-- one NDJSON line per event in logcat or the iOS unified log,
-- a host CLI, `hopi`, whose `--json` output is a stable contract for AI coding agents,
-- a native macOS viewer that shows the same data on your screen.
+- HTTP capture covers OkHttp and `HttpURLConnection` on [Android](#android-every-okhttp-and-httpurlconnection-request-automatically)
+  and `URLSession` on [iOS](#ios-every-urlsession-request-automatically), including requests from
+  third-party SDKs that use those clients. On the JVM, install the [Ktor plugin](#the-ktor-plugin)
+  in each client you want to inspect.
+- [Network rules](#rules-mock-fail-delay-edit) mock responses, simulate failures, delay traffic,
+  or edit requests. The available actions depend on the HTTP client.
+  [Rules and mock bodies](#rules-across-restarts) persist across restarts by default.
+- [Performance monitors](#performance-monitors-frames-hangs-cpu-memory) measure CPU and memory.
+  Android and iOS also report UI stalls and main-thread hangs with stack traces.
+- The [accessibility audit](#accessibility-audit) checks the current screen on Android 14+ and iOS.
+- [Analytics](#analytics-events) shows the events your app reports through `HopiAnalytics.track`.
+- The [log viewer](#logs) shows app output. The [timeline](#session-timeline) combines log entries,
+  HTTP requests, and analytics events in chronological order.
+- [Session diagnostics](#session-diagnostics) summarize request failures, pending requests, and
+  error logs in the CLI. Each finding includes references to the underlying records when available.
 
-The tools so far:
-
-- **Network**: every HTTP request of the app, recorded automatically, third-party SDKs included:
-  every OkHttp and `HttpURLConnection` request of an Android app (one Gradle plugin line, no code)
-  and every URLSession request of an iOS process (one call at startup), Ktor's OkHttp, Android and
-  Darwin engines among them; on the JVM, the requests of the Ktor clients that install Hopi's Ktor
-  plugin. List, detail, cURL, HAR export.
-- **Rules**: change what a request does while you debug: a made-up response (**mock**), a failure
-  the platform's own way (**fail**), a **delay**, or a rewritten request or response (**edit**).
-  They are kept across restarts, bodies included, apply on every source to the extent each can
-  without weakening the app's TLS or pinning, and mark every record they touch (see
-  [Rules](#rules-mock-fail-delay-edit)).
-- **Performance**: frames, hangs (with the main thread's stack), CPU and memory, each monitor
-  started on its own (see [Performance monitors](#performance-monitors-frames-hangs-cpu-memory)).
-
-More tools are planned (accessibility audit, analytics debugger, state tracker); see
-[`docs/ROADMAP.md`](ROADMAP.md).
-
-It is built to cost nothing when nobody is looking: no timers, no polling, no request of its own,
-and a rule check of one volatile read per request while no rule exists. On Android and iOS it is for
-debug builds only, its API and its Ktor plugin included: the release guards fail a release build that
-resolves any Hopi module (see [What reaches a release build](#what-reaches-a-release-build)). The
-design contract is [`docs/ARCHITECTURE.md`](ARCHITECTURE.md).
+On Android and iOS, keep all Hopi dependencies and calls in debug builds, including the API
+and Ktor plugin. The Gradle plugin [checks release builds](#what-reaches-a-release-build).
+See the [architecture](ARCHITECTURE.md) for implementation details and the [roadmap](ROADMAP.md)
+for planned tools.
 
 ## Install
 
@@ -202,6 +196,7 @@ reach release, and the guards would fail it.
 | `hopi-ktor` | The Ktor client plugin, a thin artifact: it installs the recorder the network runtime registered (Android with the Gradle plugin and `hopi-network` declared, the JVM after `Hopi.start`) and nothing where none is; no `hopi-core`. On Android name it as `debugImplementation` and install it from `src/debug`. It brings `hopi-api` |
 | `hopi-network` | The network runtime: automatic OkHttp and `HttpURLConnection` capture on Android, URLSession capture on iOS, and their rules, plus the Ktor plugin's recorder on Android and the JVM: named by the app as `debugImplementation` (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM |
 | `hopi-perf` | The performance monitors (frames, hangs, CPU, memory) behind `HopiPerf`, each off until started: named by the app as `debugImplementation`, optionally (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM (CPU and memory there) |
+| `hopi-a11y` | [Accessibility audit](#accessibility-audit) and accessibility tree on Android 14+ and iOS. Add it as `debugImplementation` in the Android app module or the shared KMP module for iOS. |
 | `hopi-analytics` | The analytics debugger ([Analytics events](#analytics-events)): shows the app's `HopiAnalytics.track` calls on the log line, the bridge and the macOS viewer, off until enabled: named by the app as `debugImplementation`, optionally (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM |
 | `hopi-logs` | The log viewer ([Logs](#logs)): the app's log lines on the bridge and the macOS viewer, off until enabled: named by the app as `debugImplementation`, optionally (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM |
 
