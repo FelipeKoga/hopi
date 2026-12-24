@@ -1,5 +1,9 @@
 # Design: log viewer
 
+> **Mobile builds since 0.3.0.** The [production isolation guide](production-isolation.md)
+> supersedes earlier release instructions here. Keep the API, Ktor adapter, runtime and Swift
+> startup in Debug only.
+
 Status: built, not released. The measurements are under [Cost](#cost), what was not checked under
 [Not verified](#not-verified).
 

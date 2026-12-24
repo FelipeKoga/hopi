@@ -1,7 +1,5 @@
 package dev.koga.hopi.sample
 
-import dev.koga.hopi.ktor.Hopi
-import dev.koga.hopi.ktor.HopiLogSink
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.call.body
@@ -23,6 +21,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlin.experimental.ExperimentalObjCRefinement
+import kotlin.native.HiddenFromObjC
 import kotlin.time.TimeSource
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -32,7 +32,7 @@ import kotlinx.serialization.json.Json
  * `adb reverse tcp:8765 tcp:8765`; the iOS simulator shares the host's loopback. Cleartext is
  * allowed to this host only, and only in debug builds (Android network security config, iOS ATS).
  */
-internal const val DEV_SERVER = "http://127.0.0.1:8765"
+public const val DEV_SERVER: String = "http://127.0.0.1:8765"
 
 /** A name under the reserved `.invalid` TLD, which never resolves (RFC 2606). */
 private const val UNRESOLVABLE = "https://hopi-sample.invalid/"
@@ -44,6 +44,8 @@ private const val SAMPLE_AUTHORIZATION = "Bearer sample-secret-6f1d2c"
 internal expect fun platformHttpClient(configure: HttpClientConfig<*>.() -> Unit): HttpClient
 
 /** The sample's one process-wide HTTP client, as a real app keeps it. */
+@OptIn(ExperimentalObjCRefinement::class)
+@HiddenFromObjC
 public object SampleHttp {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -67,20 +69,14 @@ public object SampleHttp {
      */
     public var maxTotalBytes: Long? = null
 
-    /**
-     * Built lazily, at the first request or [start], so after Hopi's start (the provider on
-     * Android, `Hopi.start` on iOS): the plugin reads the recorder once, when the client is built.
-     */
-    internal val client: HttpClient by lazy {
+    /** Optional client customization installed by the host before the first request. */
+    public var configureClient: (HttpClientConfig<*>.() -> Unit)? = null
+
+    public val client: HttpClient by lazy {
         platformHttpClient {
             expectSuccess = false
             install(ContentNegotiation) { json(json) }
-            install(Hopi) {
-                logSink = HopiLogSink.Summary
-                agentBridge = true
-                this@SampleHttp.maxBodyBytes?.let { maxBodyBytes = it }
-                this@SampleHttp.maxTotalBytes?.let { maxTotalBytes = it }
-            }
+            configureClient?.invoke(this)
         }
     }
 

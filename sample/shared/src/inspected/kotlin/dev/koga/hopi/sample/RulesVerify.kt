@@ -101,7 +101,7 @@ private suspend fun ktorSend(client: HttpClient, call: RulesCall, passThrough: B
  * the oracle (a mocked or failed request never reaches it, an edited one arrives edited, a
  * followed redirect arrives as `GET /items/1`).
  * The rules it adds are removed again, whatever happens. With no rules runtime registered (a
- * release build, or one built without the flag) every rule id is `-1` and nothing applies, so
+ * Debug control build) every rule id is `-1` and nothing applies, so
  * every line says `"ok":false`: the control.
  */
 public suspend fun runRulesVerify(targets: List<RulesTarget>): String {
@@ -138,7 +138,7 @@ public suspend fun runRulesVerify(targets: List<RulesTarget>): String {
             )
         }
     }
-    val done = "{\"rules\":\"done\",\"real\":${SampleBuild.realHopi},\"failed\":$failed,\"scenarios\":${targets.size * SCENARIOS.size}}"
+    val done = "{\"rules\":\"done\",\"real\":${SampleBuild.captureStarted},\"failed\":$failed,\"scenarios\":${targets.size * SCENARIOS.size}}"
     sampleLog(done)
     return done
 }

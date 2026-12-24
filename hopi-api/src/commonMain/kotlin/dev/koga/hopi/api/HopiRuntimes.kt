@@ -9,9 +9,8 @@ import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.incrementAndFetch
 
 /**
- * The runtimes a debug build registered: one write-once slot per kind, each read with one volatile
- * read. Nothing registers in a release build, so every slot stays empty there and the API that
- * reads it does nothing. A second registration is refused and writes nothing, since this module
+ * Debug builds and tests register runtimes in write-once slots, each read with one volatile
+ * read. A slot stays empty until registration. A second registration fails silently since this module
  * has no log sink. For the rules and perf slots that is the normal case: core's start registers
  * the rules runtime on each of its calls, perf's tool its runtime on each of its starts, and only
  * the first succeeds. For a slot a different runtime could also claim, the runtime refused writes
@@ -21,8 +20,7 @@ import kotlin.concurrent.atomics.incrementAndFetch
  * network tool writes the Ktor slot on Android and the JVM when the app has `hopi-ktor`. The
  * network status ([networkStarted], [okHttpInstrumented]) is a slot of the same kind:
  * `hopi-network`'s network tool writes it once capture runs, on Android and iOS, and on the JVM once
- * the Ktor recorder is registered; a debug app's code may read it (the sample prints it); nothing
- * registers it in a release build, where both values are false.
+ * the Ktor recorder is registered. Both status flags are false before registration.
  */
 @HopiInternalApi
 public object HopiRuntimes {
@@ -42,10 +40,9 @@ public object HopiRuntimes {
     private val network = AtomicInt(0)
 
     /**
-     * The Ktor client hooks the network runtime registered, or null: `hopi-network`'s recorder, which
-     * its network tool registers on Android and the JVM when the app has `hopi-ktor`; nothing on iOS
-     * or in a release build. `hopi-ktor`'s plugin reads it once per client install and casts it to
-     * its own hooks interface, which names Ktor types this module cannot see.
+     * The network tool registers the Ktor recorder on Android and the JVM when the app
+     * includes `hopi-ktor`. This slot is null on iOS and before registration. The plugin reads
+     * the slot once per client installation and casts it to its own interface for Ktor types.
      */
     public val ktorHooks: Any?
         get() = ktor.load()
@@ -131,9 +128,8 @@ public object HopiRuntimes {
     public fun registerLogs(runtime: HopiLogsRuntime): Boolean = logsRuntime.compareAndSet(null, runtime)
 
     /**
-     * True once a network tool of `hopi-network` started capture in this process (Android's or
-     * iOS's, from the start sequence), or on the JVM registered the Ktor recorder; false without a
-     * network runtime, so in every release build.
+     * True once the network tool starts capture on Android or iOS, or registers the Ktor
+     * recorder on the JVM. False without a network runtime.
      */
     public val networkStarted: Boolean
         get() = network.load() != 0

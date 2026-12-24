@@ -1,7 +1,5 @@
 package dev.koga.hopi.sample
 
-import dev.koga.hopi.perf.HopiMonitor
-import dev.koga.hopi.perf.HopiPerf
 import kotlinx.coroutines.delay
 
 /** One timed chain of main-thread units: the gap between consecutive unit starts, and the main thread's CPU over it. */
@@ -26,10 +24,10 @@ internal expect fun benchGcCount(): Long
  * `--es perfBench <spec>`, iOS `-perfBench <spec>`, e.g. `monitors=hangs;n=10000;runs=3`.
  *
  * - `monitors`: `none` (the default: the runtime with nothing started, or a build with no runtime),
- *   `all`, or a comma list of `frames,hangs,cpu,memory`, started with [HopiPerf.start] before the
+ *   `all`, or a comma list of `frames,hangs,cpu,memory`, started with the Debug inspector before the
  *   run (a build with no runtime starts nothing and says `"running":""`); `heartbeat=1` runs the
  *   Android hang monitor on its heartbeat instead of the Looper printer
- *   ([dev.koga.hopi.perf.HopiPerfConfig.hangHeartbeat]);
+ *   (hang heartbeat);
  * - `mode=messages` (the default): per kind and run, `n` main-thread units after `warmup`
  *   uncounted ones, one `{"perfBench":"messages",…}` line with the median, p90, p99 and mean gap
  *   between unit starts (what one unit of the chain costs the main thread, the monitors' work
@@ -47,18 +45,12 @@ public suspend fun runPerfBench(spec: String): String {
     val heartbeat = fields["heartbeat"] == "1"
     val kinds = fields["kinds"]?.split(',')?.map { it.trim() }?.filter { it in benchKinds }?.ifEmpty { null } ?: benchKinds
     if (monitors.isNotEmpty()) {
-        HopiPerf.start {
-            frames = HopiMonitor.Frames in monitors
-            hangs = HopiMonitor.Hangs in monitors
-            cpu = HopiMonitor.Cpu in monitors
-            memory = HopiMonitor.Memory in monitors
-            hangHeartbeat = heartbeat
-        }
+        inspector?.startMonitors(monitors, heartbeat)
     }
     // Lets the launch's own work (first frames, the monitors' attach message, JIT) drain first.
     delay(SETTLE_MS)
-    val head = "\"build\":\"${if (SampleBuild.realHopi) "real" else "nohopi"}\",\"monitors\":\"${monitors.joinToString(",") { it.name.lowercase() }}\"," +
-        "\"heartbeat\":$heartbeat,\"running\":\"${HopiPerf.running.joinToString(",") { it.name.lowercase() }}\""
+    val head = "\"build\":\"${if (SampleBuild.captureStarted) "real" else "nohopi"}\",\"monitors\":\"${monitors.joinToString(",") { it.lowercase() }}\"," +
+        "\"heartbeat\":$heartbeat,\"running\":\"${inspector?.running.orEmpty().joinToString(",") { it.lowercase() }}\""
     if (mode == "idle") {
         val ready = "{\"perfBench\":\"idle\",$head,\"at\":${labWallMs()}}"
         sampleLog(ready)

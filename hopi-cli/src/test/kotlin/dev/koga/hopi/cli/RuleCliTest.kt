@@ -91,7 +91,8 @@ class RuleCliTest {
             HopiStart.resetForTests()
             HopiStart.start(StartConfig(agentBridge = false), emptyList())
             assertTrue("bodies are saved" in cli("rules", "persist").stdout)
-            assertTrue("not saved" in cli("rules", "persist", "--off").stdout)
+            val off = cli("rules", "persist", "--off").stdout
+            assertTrue("not saved or restored" in off && "stays on disk" in off && "--on replaces" in off)
             assertTrue(Files.exists(directory.resolve("rules-off")))
             assertTrue("\"enabled\":true" in cli("rules", "persist", "--on", "--json").stdout)
             assertFalse(Files.exists(directory.resolve("rules-off")))

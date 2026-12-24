@@ -1,3 +1,4 @@
+#if DEBUG
 import CryptoKit
 import Darwin
 import Foundation
@@ -30,8 +31,10 @@ enum CaptureVerification {
         if arguments.contains("-verifyCapture") {
             Task.detached { await verify() }
         } else if arguments.contains("-verifyRules") {
+            #if !NO_HOPI
             let https = value("-verifyRulesHttps") ?? "https://example.com/"
             Task.detached { await verifyRules(https: https) }
+            #endif
         } else if let spec = value("-captureBench") {
             Task.detached { await bench(spec) }
         } else if let seconds = value("-idleCPU").flatMap(Double.init) {
@@ -137,6 +140,7 @@ enum CaptureVerification {
         log(["verify": "done", "engine": "urlsession"])
     }
 
+    #if !NO_HOPI
     // MARK: - Rules
 
     /// Each rules scenario on each URLSession shape (completion handler on `shared`, a full
@@ -273,6 +277,8 @@ enum CaptureVerification {
         log(["rules": "pinned", "ok": ok, "plain": seen(plain), "edited": seen(edited), "mocked": seen(mocked)])
         return ok
     }
+
+    #endif
 
     private static func request(_ path: String, _ tag: String, base: String = base) -> URLRequest {
         var request = URLRequest(url: URL(string: base + path)!)
@@ -566,3 +572,4 @@ private final class PartialDelegate: NSObject, URLSessionTaskDelegate, @unchecke
         completions += 1
     }
 }
+#endif

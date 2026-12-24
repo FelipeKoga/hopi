@@ -57,7 +57,7 @@ struct RulesView: View {
                     ))
                     .toggleStyle(.checkbox)
                     .accessibilityIdentifier("keep-rules")
-                    .help("The app saves its rules and their bodies, which can hold tokens or personal data, in its private storage. Off stops saving; a saved file stays and is not read.")
+                    .help("Rules and bodies can contain tokens or personal data. Off keeps the saved file unread. Turning this on replaces it with the current rules or deletes it if there are none.")
                 }
             }
             ToolbarItem {

@@ -1,5 +1,9 @@
 # Plan: automatic capture only, no noop twins, per-tool runtimes (handoff)
 
+> **Mobile builds since 0.3.0.** The [production isolation guide](production-isolation.md)
+> supersedes earlier release instructions here. Keep the API, Ktor adapter, runtime and Swift
+> startup in Debug only.
+
 Status: executed, 2026-10-27 to 2026-10-30 (stages 0 to 14; the report is section 10's last
 entry). Planned 2026-10-27 and re-planned 2026-10-28 after the evaluation (stage 1); written for the
 agent that executed it. Section 10

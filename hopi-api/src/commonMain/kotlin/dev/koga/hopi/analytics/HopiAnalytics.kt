@@ -12,8 +12,8 @@ import dev.koga.hopi.api.HopiRuntimes
  *
  * Off by default and debug-only. On Android the app adds `debugImplementation` of `hopi-analytics`
  * and sets `hopi { analytics { enabled = true } }`; on iOS and the JVM `hopi-start` brings the
- * runtime and `analytics` turns it on. A release build has no runtime, so every call does nothing
- * there. Calls made before Hopi starts are lost. Nothing is validated: a call is recorded as given,
+ * runtime and `analytics` turns it on. Keep calls in debug sources or tests. Events sent
+ * before registration are dropped. After registration each event is recorded as given,
  * and the value of a key that names a credential (`api_key`, `api_secret`, `token`, `password`,
  * `secret`, `authorization` and the other secret fields HTTP bodies redact, ignoring case, `_` and
  * `-`) is shown as `<redacted>`. Session IDs and every other value are shown in full, in the device log

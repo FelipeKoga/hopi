@@ -62,10 +62,10 @@ hopi {
 
 dependencies {
     // The runtimes, debug only: the network capture and the performance monitors.
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.2.0")
-    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.2.0")
-    implementation("io.github.felipekoga.hopi:hopi-api:0.2.0")
-    implementation("io.github.felipekoga.hopi:hopi-ktor:0.2.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.3.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.3.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-api:0.3.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-ktor:0.3.0")
     implementation("io.ktor:ktor-client-okhttp:3.3.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
@@ -89,7 +89,7 @@ tasks.register("compatReport") {
             val modules = components.mapNotNull { it.moduleVersion }
             val hopi = modules.filter { it.group == "io.github.felipekoga.hopi" }.map { it.name.removeSuffix("-android") }.distinct().sorted()
             val stdlib = modules.firstOrNull { it.group == "org.jetbrains.kotlin" && it.name == "kotlin-stdlib" }?.version
-            println("compat-report $variant hopi=${hopi.joinToString(",")} kotlin-stdlib=$stdlib")
+            println("compat-report $variant hopi=${hopi.joinToString(",").ifEmpty { "none" }} kotlin-stdlib=$stdlib")
         }
     }
 }

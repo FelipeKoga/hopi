@@ -67,10 +67,17 @@ class InstalledBinaryTest {
         assertEquals(ExitCode.OK, help.exitCode, help.toString())
         assertTrue(help.stdout.startsWith("Usage: hopi <command> [options]"), help.stdout)
 
+        val list = run("list", "--help")
+        assertEquals(ExitCode.OK, list.exitCode, list.toString())
+        assertEquals("", list.stderr)
+        assertTrue(list.stdout.startsWith("Usage: hopi list [options]"), list.stdout)
+        assertTrue("--url" in list.stdout && "mock add" !in list.stdout)
+        assertTrue(list.stdout.length < 1200, list.stdout)
+
         val usage = run("list", "--limit", "0")
         assertEquals(ExitCode.USAGE, usage.exitCode, usage.toString())
         assertEquals("", usage.stdout)
-        assertEquals("hopi: --limit must be 1..10000 (see hopi --help)\n", usage.stderr)
+        assertEquals("hopi: --limit must be 1..10000 (see hopi list --help)\n", usage.stderr)
     }
 
     @Test

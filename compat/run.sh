@@ -104,7 +104,7 @@ run_android() {
     local log="$logs/$name.log" debug release stdlib r8 lint
     # --rerun-tasks: R8 and lint print their warnings only when they run.
     if ! build_fixture "$stack" android --rerun-tasks -Pagp="$agp" -Pkgp="$kgp" \
-        :app:assembleDebug :app:assembleRelease :app:compatReport > "$log" 2>&1; then
+        :app:assembleDebug :app:assembleRelease :app:bundleRelease :app:compatReport > "$log" 2>&1; then
         problems="; the build failed"
     fi
     debug=$(sed -n 's/^compat-report debug hopi=\([^ ]*\) .*/\1/p' "$log")
@@ -116,14 +116,16 @@ run_android() {
     if [ -z "$problems" ]; then
         case ",$debug," in *,hopi-core,*) ;; *) problems="$problems; debug's runtime classpath lacks hopi-core ($debug)" ;; esac
         case ",$debug," in *,hopi-network,*) ;; *) problems="$problems; debug's runtime classpath lacks hopi-network ($debug)" ;; esac
-        [ "$release" = "hopi-api,hopi-ktor" ] ||
-            problems="$problems; release's runtime classpath holds $release, not only hopi-api and hopi-ktor"
+        [ "$release" = "none" ] ||
+            problems="$problems; expected no Hopi in release, got '$release'"
+        python3 "$repo/compat/verify_artifacts.py" android >> "$log" 2>&1 ||
+            problems="$problems; Android artifact verification failed"
         if [ "$stack" = floor ]; then
             case "$stdlib" in 2.2.*) ;; *) problems="$problems; release's kotlin-stdlib is $stdlib, not 2.2.x" ;; esac
         fi
     fi
     result "$name" "$stack android: Gradle $4, AGP $agp, Kotlin $kgp" "$problems" \
-        "assembleDebug assembleRelease; debug: $debug; release: $release, kotlin-stdlib $stdlib; Kotlin-metadata warnings: R8 $r8, lint $lint" "$start"
+        "assembleDebug assembleRelease bundleRelease; debug: $debug; release: $release, kotlin-stdlib $stdlib; Kotlin-metadata warnings: R8 $r8, lint $lint" "$start"
 }
 
 # run_jvm <floor|current> <kgp> <gradle>: the app runs, and Hopi's rule answers its request.
@@ -155,6 +157,8 @@ run_kmp() {
         problems="; the build failed"
     elif grep -q '^e: ' "$log"; then
         problems="; the build printed an e: line"
+    elif ! python3 "$repo/compat/verify_artifacts.py" ios "$build" >> "$log" 2>&1; then
+        problems="$problems; iOS framework verification failed"
     fi
     result "$name" "$stack kmp: Gradle $5, Kotlin $kgp, Ktor $ktor" "$problems" "${task#:shared:}${enabled:+ $enabled}" "$start"
 }

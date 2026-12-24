@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+The macOS viewer DMG is unsigned and has no Apple notarization. See the [source build](hopi-mac/README.md#build) or use the CLI.
+
+### Changed
+- **BREAKING:** [move all Hopi calls to Debug](docs/design/production-isolation.md). Android and iOS release guards now reject the API, Ktor plugin and capture modules, including transitive dependencies. They also inspect local binaries.
+- **BREAKING:** the KMP plugin no longer adds `hopi-api` to `commonMain` or generates a no-op Swift entry point for Release. Wrap `Hopi.shared.start()` in `#if DEBUG` and align the Swift condition with the framework build.
+- The macOS viewer can filter requests by HTTP method. The list and exports use the same filter.
+
+### Added
+- `hopi list --brief` shows IDs, methods, statuses, routes and rule marks without query strings, fragments or error messages.
+- `hopi diagnose --json` includes pending requests, rule counts and rule marks. Usage errors return fixed recovery hints.
+- Use `hopi list --help` or `hopi rules --help` for focused help. `hopi --help` still lists every command.
+
+### Fixed
+- The CLI and macOS viewer replace exports atomically, reject symlink destinations and create files with POSIX mode `0600` where supported.
+- The agent instructions now preserve existing rules, explain persistence controls and show how to inspect one response field locally.
+
 ## [0.2.0] - 2026-12-18
 
 ### Added
@@ -61,6 +79,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The in-app inspector UI.
 - The Compose Desktop viewer; the macOS app is the viewer.
 
-[Unreleased]: https://github.com/FelipeKoga/hopi/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/FelipeKoga/hopi/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/FelipeKoga/hopi/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/FelipeKoga/hopi/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/FelipeKoga/hopi/releases/tag/v0.1.0

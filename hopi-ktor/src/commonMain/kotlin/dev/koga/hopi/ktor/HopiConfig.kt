@@ -16,12 +16,10 @@ public enum class HopiLogSink {
 }
 
 /**
- * Configuration of the [Hopi] plugin. It is read only where a debug build's network runtime
- * registered its recorder (a debuggable Android build after its provider's start, a JVM process
- * after `Hopi.start`): the recorder then makes this client's installation from it, after the
- * start's, with the store semantics below. Elsewhere (a release build, iOS, a JVM process before
- * `Hopi.start`) every setting is accepted and ignored, invalid caps included; where a recorder is
- * registered, invalid caps throw at `install(Hopi)`.
+ * Configuration of the [Hopi] plugin in debug builds and tests. The recorder reads it
+ * after the Android provider or JVM `Hopi.start` registers the network runtime. Store settings
+ * follow the rules below. With a recorder, invalid caps throw at `install(Hopi)`. Without
+ * a recorder the plugin ignores all settings, including invalid caps.
  */
 @KtorDsl
 public class HopiConfig {

@@ -45,7 +45,26 @@ Toggle several, then press Escape to close it. Only visible requests stay select
 and NDJSON export the visible list. If nothing matches, **Reset Filters** shows all traffic.
 With no traffic the viewer waits for new requests, keeping the filters even after ⌘K.
 
+## Save an export
+
+In **Requests**, export the visible requests as HAR or NDJSON. In **Timeline**, save the
+visible rows as text or just the logs as NDJSON. Choose a private local folder outside your
+repository. Bodies and log messages can contain sensitive data.
+
+These safeguards apply from 0.3.0. Choose a new name or a writable
+regular file. Hopi rejects symbolic links, directories and
+special files. It creates a temporary file with mode `0600` in the same folder and replaces
+the destination atomically after a successful write. A connection failure, invalid reply,
+mismatched request ID or write error leaves the previous export intact. Requests already
+removed by the app are skipped and counted.
+
+Each HAR entry includes the request ID in `_hopiId`. When the app reports a rule, `_rule`
+and `_ruleApplied` identify the rule and its actions, as in the CLI.
+
 ## Build
+
+The 0.3.0 DMG is distributed without Apple Developer ID signing or notarization. On managed Macs,
+use the CLI or build from source if your organization permits it.
 
 ```bash
 cd hopi-mac

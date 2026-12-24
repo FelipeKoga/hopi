@@ -22,14 +22,49 @@ class CliArgsTest {
 
     @Test
     fun helpForms() {
-        assertIs<Invocation.Help>(parseInvocation(emptyList()))
-        assertIs<Invocation.Help>(parseInvocation(listOf("--help")))
-        assertIs<Invocation.Help>(parseInvocation(listOf("help")))
-        assertIs<Invocation.Help>(parseInvocation(listOf("list", "-h")))
-        assertIs<Invocation.Help>(parseInvocation(listOf("rules", "--help")))
+        fun topic(vararg argv: String) = assertIs<Invocation.Help>(parseInvocation(argv.toList())).topic
+        assertNull(topic())
+        assertNull(topic("--help"))
+        assertNull(topic("help"))
+        assertEquals("list", topic("list", "-h"))
+        assertEquals("rules", topic("rules", "--help"))
+        assertEquals("rules persist", topic("rules", "persist", "--off", "-h"))
         // A flag's value is never a request for help.
         val labelled = assertIs<Invocation.Run>(parseInvocation(listOf("mock", "add", "--match", "GET /a", "--status", "500", "--label", "-h")))
         assertEquals("-h", labelled.args.values["--label"])
+        assertEquals("--help", parse("list", "--url", "--help").values["--url"])
+        assertEquals("-h", parse("list", "--url=-h").values["--url"])
+    }
+
+    @Test
+    fun helpCoversExactlyTheFlagsAcceptedByEachCommandOrFamily() {
+        val topics = Command.entries.flatMap { listOf(it.wireName, it.wireName.substringBefore(' ')) }.distinct()
+        for (topic in topics) {
+            val help = assertIs<Invocation.Help>(parseInvocation(topic.split(' ') + "--help"))
+            assertEquals(topic, help.topic)
+            val text = usageText(help.topic)
+            val commands = Command.entries.filter { it.wireName == topic || it.wireName.startsWith("$topic ") }
+            for (command in commands) assertTrue(command.wireName in text, topic)
+            val flags = Regex("""--[a-z][a-z-]*""").findAll(text).map { it.value }.toSet()
+            assertEquals(commands.flatMap { it.flags }.toSet() + "--help", flags, topic)
+        }
+    }
+
+    @Test
+    fun helpKeepsSecurityWarningsAndDoesNotEchoArguments() {
+        val mock = runCapturing("mock", "add", "--label", "sensitive-sentinel", "--help")
+        assertEquals(ExitCode.OK, mock.exitCode, mock.toString())
+        assertEquals("", mock.stderr)
+        assertTrue("sensitive-sentinel" !in mock.stdout)
+        assertTrue("--from" in mock.stdout && "masked" in mock.stdout && "@file" in mock.stdout)
+        val edit = runCapturing("edit", "add", "-h").stdout
+        assertTrue("--allow-other-origin" in edit && "user's agreement" in edit)
+        val persist = runCapturing("rules", "persist", "--help").stdout
+        assertTrue("--off leaves the saved file" in persist && "--on overwrites" in persist)
+        val rules = runCapturing("rules", "--help").stdout
+        assertTrue("rules persist" in rules && "perf status" !in rules)
+        val full = runCapturing("--help").stdout
+        for (command in Command.entries) assertTrue(command.wireName in full, command.wireName)
     }
 
     @Test
@@ -42,6 +77,14 @@ class CliArgsTest {
         assertTrue(args.json)
         assertEquals(20, args.limit)
         assertEquals(7, args.since)
+    }
+
+    @Test
+    fun briefIsAListOnlyTextMode() {
+        assertEquals(setOf("--brief"), parse("list", "--brief").switches)
+        assertTrue("--brief or --json" in usage("list", "--brief", "--json"))
+        assertTrue("--brief takes no value" in usage("list", "--brief=yes"))
+        assertTrue("tail does not take --brief" in usage("tail", "--brief"))
     }
 
     @Test

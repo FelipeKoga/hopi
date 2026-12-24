@@ -1,9 +1,12 @@
 package dev.koga.hopi.sample
 
 import androidx.compose.ui.window.ComposeUIViewController
-import dev.koga.hopi.rules.HopiSource
 import platform.Foundation.NSProcessInfo
 import platform.UIKit.UIViewController
+
+// Only the inspected build supplies rule actions. The benchmark control still runs the workloads.
+internal var rulesVerify: PlatformAction? = null
+internal var rulesTargets: PlatformAction? = null
 
 /**
  * The shared sample UI for the SwiftUI host (`sample/iosApp`). The giant-body measurements set
@@ -21,7 +24,11 @@ import platform.UIKit.UIViewController
  * monitors' overhead workload (benchmark/perf/). `-analyticsBench <spec>` runs [runAnalyticsBench], `-logsBench <n>`
  * [runLogsBench].
  */
-public fun MainViewController(): UIViewController {
+public fun MainViewController(debug: Boolean): UIViewController {
+    if (!debug) {
+        SampleHttp.start()
+        return ComposeUIViewController { SampleApp() }
+    }
     val arguments = NSProcessInfo.processInfo.arguments.map { it.toString() }
     fun argument(name: String): String? = arguments.indexOf(name).takeIf { it >= 0 }?.let { arguments.getOrNull(it + 1) }
     argument("-maxBodyBytes")?.toLongOrNull()?.let { SampleHttp.maxBodyBytes = it }
@@ -29,10 +36,6 @@ public fun MainViewController(): UIViewController {
     // The client, created before the first frame so the first request does not pay for it. The
     // agent bridge no longer depends on this: Hopi.start (iOSApp.swift) starts it first thing.
     SampleHttp.start()
-    // Ktor's Darwin engine is recorded and ruled by URLSession capture, never by the Ktor plugin.
-    val targets = listOf(ktorRulesTarget("ktor-darwin", HopiSource.UrlSession))
-    val rulesVerify = PlatformAction("Rules self-test") { runRulesVerify(targets) }
-    val rulesTargets = PlatformAction("Rules targets (for host rules)") { runRulesTargets(targets) }
     val launchAction = argument("-giant")?.let(::giantJsonAction)
         ?: argument("-analyticsBench")?.let { spec -> PlatformAction("Analytics bench") { runAnalyticsBench(spec) } }
         ?: argument("-logsBench")?.toIntOrNull()?.let { n -> PlatformAction("Logs bench") { runLogsBench(n) } }
@@ -43,6 +46,6 @@ public fun MainViewController(): UIViewController {
     // `-verifyPerf` alone (or followed by another flag) runs every step.
     val perfVerify = if ("-verifyPerf" in arguments) argument("-verifyPerf")?.takeUnless { it.startsWith("-") } ?: "all" else null
     return ComposeUIViewController {
-        SampleApp(platformActions = listOf(rulesVerify, rulesTargets), launchAction = launchAction, perfVerify = perfVerify)
+        SampleApp(debug = true, platformActions = listOfNotNull(rulesVerify, rulesTargets), launchAction = launchAction, perfVerify = perfVerify)
     }
 }

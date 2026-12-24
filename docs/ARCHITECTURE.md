@@ -14,18 +14,17 @@ This document is the contract every module is built against. Change it before ch
 
 ## Non-negotiable principles
 
-1. **Zero production impact by default.** Hopi leaves a release build by not being linked, never by
-   `#if DEBUG`. Each tool is a runtime module that only debug builds link. The API an app calls
-   (`hopi-api`: rules, perf) is optional and does nothing alone; a release build may link it and
-   the thin Ktor plugin `hopi-ktor`, nothing else. A runtime in a release build fails the build (the
-   Gradle plugin's guard on Android, on iOS the release guard script the shared module applies; see
-   "Release guards"), and the Android runtime refuses to start in an app that is not debuggable.
-   The thin `hopi-ktor` holds no recorder and installs nothing until a debug build's network
-   runtime registers one. `hopi-network` and `hopi-perf` are runtimes the app names for
-   debug builds only (`debugImplementation`, as with LeakCanary, in an Android app module or a KMP
-   shared module for iOS, where the Gradle plugin then adds `hopi-start`, which brings them, to
-   Debug frameworks), and a JVM app gets them through `hopi-start`; every other build gets no runtime,
-   and a release build that resolves one fails.
+1. **No Hopi code in an Android or iOS release build.** Hopi leaves a release build by not being
+   linked: since 0.3.0 no Hopi module belongs there, neither a runtime nor the API (`hopi-api`), the
+   thin Ktor plugin (`hopi-ktor`) or a generated stub. On Android the app names every Hopi module as
+   `debugImplementation` and keeps the code that calls them in `src/debug`; on iOS the Gradle plugin
+   adds, exports and generates only in a Debug invocation, and Swift calls it inside `#if DEBUG`,
+   which follows that selection and never replaces it: a condition around a call removes nothing a
+   framework links. The release guards fail a build that resolves any Hopi module or an archive that
+   carries one (see "Release guards"), and the Android runtime refuses to start in an app that is not
+   debuggable. The guards check what Gradle resolves, not the distributed file; their limits, and what
+   0.2.0 let through, are in `docs/design/production-isolation.md`. The JVM has no guard: a JVM app
+   names `hopi-start`, which brings the runtimes, only where it records, and owns that choice.
 2. **The caller's request path stays fast.** On the app's request thread (or a Ktor client's
    request coroutine) Hopi only copies headers and a bounded slice of body bytes, then hands off.
    It never suspends the caller on its own work, never applies backpressure, never consumes a body
@@ -59,17 +58,17 @@ This document is the contract every module is built against. Change it before ch
 ## Modules
 
 The modules a consumer names come first: `hopi-api`, `hopi-ktor` and `hopi-start`, and the Gradle
-plugin. Then the runtimes, which only debug builds link, then the host tools. (Dated history: this
+plugin. On Android and iOS all of them are for debug builds only (principle 1). Then the runtimes, then the host tools. (Dated history: this
 set is the runtime-split plan's, built from 2026-10-28 to 30, which replaced thirteen published
 modules, six of them noop twins; `docs/design/api-runtime-split-plan.md`, section 10, records what
 each of its stages changed.)
 
 | Module                | Depends on                           | Purpose                                                    |
 | --------------------- | ------------------------------------ | ---------------------------------------------------------- |
-| `hopi-api`       | nothing                              | `@HopiInternalApi`, the runtime registry `HopiRuntimes` (one write-once slot per runtime kind: the Ktor hooks, which `hopi-network`'s network tool registers on Android and the JVM, the rules runtime and the perf runtime, with the perf starts dropped before it and the last `screen` label, and the network status the network tool writes once capture runs), and the API an app calls in every build: `HopiRules` (mock, fail, delay, edit; docs/design/rules.md) and `HopiPerf` (start, stop, running, screen; docs/design/perf-monitors.md), each over its runtime once one registered; does nothing alone; the only Hopi module a release build links besides `hopi-ktor`, which brings it |
-| `hopi-ktor`      | hopi-api, ktor-client-core (`api`)   | The Ktor client plugin, thin, in every build: it installs the recorder a debug build's network runtime registered in `hopi-api`'s Ktor slot, and nothing without one; no core |
+| `hopi-api`       | nothing                              | `@HopiInternalApi`, the runtime registry `HopiRuntimes` (one write-once slot per runtime kind: the Ktor hooks, which `hopi-network`'s network tool registers on Android and the JVM, the rules runtime and the perf runtime, with the perf starts dropped before it and the last `screen` label, and the network status the network tool writes once capture runs), and the API an app's debug code calls: `HopiRules` (mock, fail, delay, edit; docs/design/rules.md) and `HopiPerf` (start, stop, running, screen; docs/design/perf-monitors.md), each over its runtime once one registered; does nothing alone. `debugImplementation` on Android; on iOS the plugin adds and exports it in a Debug build with a runtime; `hopi-ktor` brings it |
+| `hopi-ktor`      | hopi-api, ktor-client-core (`api`)   | The Ktor client plugin, thin: it installs the recorder the network runtime registered in `hopi-api`'s Ktor slot, and nothing without one; no core |
 | `hopi-start`     | core, network, perf (`implementation`) | `Hopi.start { }`, the iOS and JVM entry: one call runs the start sequence with the network tool and perf's; exported by Debug frameworks only, named by JVM apps that record only; its API (`Hopi`, `HopiStartConfig`) names no core or runtime type. `jvm`, `iosArm64` and `iosSimulatorArm64` |
-| `gradle-plugin/` (included build) | AGP API and ASM at build time only | `hopi-instrument` (the bytecode rewriter and `DexReader`) and `hopi-gradle-plugin` (`io.github.felipekoga.hopi`: the runtimes of debuggable variants, their generated start configuration, and the release guard of the others); never a runtime dependency |
+| `gradle-plugin/` (included build) | AGP API and ASM at build time only | `hopi-instrument` (the bytecode rewriter and `DexReader`) and `hopi-gradle-plugin` (`io.github.felipekoga.hopi`: the runtimes of debuggable variants, their generated start configuration, the iOS debug setup, and the release guards); never a runtime dependency |
 | `hopi-core`      | hopi-api, kotlinx-coroutines         | Models, store, redaction, cURL, JSON writer, event stream, log sink, agent bridge server; the rule engine and the rules runtime behind `HopiRules` (`ApiRules`), which the start sequence registers first; the start sequence (`HopiStart`) and, on Android, the provider that runs it; on iOS the rules' hit counter library (`hopi_hits`), which `hopi-network`'s URLSession library claims through |
 | `hopi-network`   | core; ktor-client-core and hopi-ktor `compileOnly` (Android and the JVM) | The network runtime: automatic OkHttp and `HttpURLConnection` capture on Android and URLSession capture on iOS, with their rules and the network tool of each platform, plus the Ktor plugin's recorder on Android and the JVM (`androidAndJvmMain`), which the network tool registers when the app has `hopi-ktor`. The app names it as `debugImplementation`, in an Android app module (it brings core as `api` there) or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
 | `hopi-perf`      | core                                 | The performance monitors (frames, hangs, CPU, memory; docs/design/perf-monitors.md), each off by default, and the runtime behind `hopi-api`'s `HopiPerf` (`ApiPerf`), which perf's tool registers; Android and iOS monitors, CPU and memory on the JVM. The app names it as `debugImplementation`, optionally, in an Android app module (it brings core as `api` there) or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps |
@@ -133,11 +132,12 @@ val client = HttpClient(engine) {
 }
 ```
 
-`Hopi` is a `ClientPlugin<HopiConfig>`, the thin plugin, the same in every build. At install it
+`Hopi` is a `ClientPlugin<HopiConfig>`, the thin plugin; an Android app installs it from `src/debug`
+(see "Selecting the runtimes in a KMP project"). At install it
 reads `hopi-api`'s Ktor slot once (`HopiRuntimes.ktorHooks`): where a debug build's network runtime
 registered its recorder (`hopi-network`'s, on Android the provider's network tool, on the JVM
 `hopi-start`'s `Hopi.start`), it hands the recorder its builder and the recorder makes the client's
-installation; with nothing registered (a release build, iOS, a JVM process before `Hopi.start`, a
+installation; with nothing registered (iOS, a JVM process before `Hopi.start`, a
 client built before the start) it installs nothing, so the client is exactly as without it, and
 every setting is accepted and ignored. Build clients after the start: the slot is read once.
 Installing it in several clients is supported: all clients share one process-wide store
@@ -173,7 +173,7 @@ it, once per process, on a background thread: the install path only spawns that 
 
 `hopi-start`, the iOS start since the runtime-split plan's stage 6 and the JVM start since its
 stage 10 (call once, first thing at startup; on iOS through the `Hopi.shared.start()` the
-`io.github.felipekoga.hopi` plugin generates, which calls it in a Debug build with the `hopi { }` block, see
+`io.github.felipekoga.hopi` plugin generates in a Debug build only, which calls it with the `hopi { }` block, see
 "Selecting the runtimes in a KMP project"; on the JVM first in `main`, before building any `HttpClient`, from the desktop
 app's module or a KMP module's `jvmMain`, since `hopi-start` has no Android target):
 
@@ -258,8 +258,8 @@ A debuggable variant that declares only `hopi-perf` gets a generated configurati
 names perf's tool only, and nothing records, the Ktor plugin included, whose recorder the network
 tool registers; one that declares no runtime gets nothing (see "Android capture").
 
-`hopi-api` (tests and debug menus; Swift: `HopiRules.shared`; see "Rules" below), the same artifact
-in every build, release included:
+`hopi-api` (tests and debug menus; Swift: `HopiRules.shared`; see "Rules" below), called from
+debug-only code on Android and iOS:
 
 ```kotlin
 object HopiRules {
@@ -284,7 +284,7 @@ validate nothing. Since the runtime-split plan's stage 7, `HopiRules` builds the
 block, reads the registry's rules slot once and hands the builder to the runtime registered there,
 core's `ApiRules`, whose calls (`ApiRuleCalls`) read it through `@HopiInternalApi` members
 (hidden from Swift and kept out of the ABI dump) and validate it. A validation error throws `IllegalArgumentException` with the bridge's
-message, a limit `IllegalStateException`. With no runtime registered, in a release build, in a
+message, a limit `IllegalStateException`. With no runtime registered, in a
 debug build before its start, or in a JVM process before or without `Hopi.start` (see "Start
 sequence"), the
 block still runs (so a call is not free: the builder keeps and copies what it is given), every
@@ -297,7 +297,7 @@ plugin's `rules` switch is accepted and ignored where no recorder is registered;
 literal checked against core's (`HopiConfigDefaultsTest` in `hopi-network`).
 
 `hopi-api` also holds `HopiPerf` (code that starts, stops or labels the performance monitors;
-Swift: `HopiPerf.shared`; see "Performance monitors" below), in every build, release included,
+Swift: `HopiPerf.shared`; see "Performance monitors" below), with the same placement as `HopiRules`,
 since the runtime-split plan's stage 8 (before, `hopi-perf` held it):
 
 ```kotlin
@@ -326,8 +326,8 @@ nothing started), merges the settings under its lock and starts the monitors as 
 nothing throws to the caller. `agentBridge` and `summaryLog` left the block for the start's
 configuration (`hopi { }`, `Hopi.start { }`), and `remoteControl` for perf's own part of it
 (`perf { remoteControl }`, `perfRemoteControl`), set at start only: before stage 8 every
-`install` or `start` reset all three to its block's values. With no runtime registered (a release
-build, a debug build before its start, Android without `hopi-perf` declared, iOS or the JVM
+`install` or `start` reset all three to its block's values. With no runtime registered (a
+debug build before its start, Android without `hopi-perf` declared, iOS or the JVM
 with `perf = false`, a JVM process before or without `Hopi.start`), the block still runs, `stop`
 does nothing,
 `running` is empty, `screen` keeps its label in the registry for a runtime that registers later,
@@ -388,57 +388,79 @@ defaults and `StartConfig`'s).
 
 ### Selecting the runtimes in a KMP project
 
-A KMP shared module has no build types, and iOS frameworks link the same klibs for debug and
-release, so a resolved `debugImplementation` cannot select what an iOS framework links. The app
+A KMP shared module has no build types, and an iOS target's Debug and Release binaries share one
+compilation, so a resolved `debugImplementation` cannot select what an iOS framework links. The app
 still declares the runtimes the way an Android app does, `debugImplementation` of `hopi-network`
-and, optionally, `hopi-perf` in the shared module; the plugin reads that configuration's
+and, optionally, the others in the shared module; the plugin reads that configuration's
 declarations (creating it in a module without an Android target, where it is only read, never
-resolved) and does the selection below. The Ktor plugin needs no selection: the thin `hopi-ktor` is the same in every build and
-installs nothing where no recorder is registered.
+resolved) and does the selection below.
+
+**`commonMain` names no Hopi module, in any build.** It has no debug variant, so whatever it names
+reaches the Android release classpath and the iOS Release link, where the guards refuse it. Shared
+code that debug tools extend (a Ktor client, an analytics wrapper) takes them as a parameter or an
+interface of the app's own, with no Hopi type:
 
 ```kotlin
-commonMain.dependencies {
-    implementation("io.github.felipekoga.hopi:hopi-ktor:$v")  // the thin plugin, in every build
-    implementation("io.github.felipekoga.hopi:hopi-api:$v")   // HopiRules, HopiPerf: the same in every build (hopi-ktor brings it too)
-}
+// shared/src/commonMain
+fun createClient(engine: HttpClientEngine, debugTools: HttpClientConfig<*>.() -> Unit = {}) =
+    HttpClient(engine) { debugTools() }
+
+// app/src/debug, with debugImplementation("io.github.felipekoga.hopi:hopi-ktor:$v")
+fun HttpClientConfig<*>.installDebugTools() { install(Hopi) }
+
+// app/src/release
+fun HttpClientConfig<*>.installDebugTools() = Unit
 ```
 
-The selection is the `io.github.felipekoga.hopi` plugin's, applied to the shared module (`HopiKmp`, the
-runtime-split plan's O8), per Gradle invocation, since one compilation serves both build types:
+*iOS.* The selection is the `io.github.felipekoga.hopi` plugin's, which stays applied in every build
+(`HopiKmp`, the runtime-split plan's O8; since 0.3.0 with nothing outside a Debug build), per Gradle
+invocation, since one compilation serves both build types:
 the Gradle property `hopi.enabled` (`true` or `false`) when it is set; else Xcode's environment as
 the Kotlin plugin reads it for `embedAndSignAppleFrameworkForXcode` (`CONFIGURATION` matched
 exactly, ignoring case, to `debug` or `release`; for another name `KOTLIN_FRAMEWORK_BUILD_TYPE`
-the same way; nothing without `CONFIGURATION`); else no runtime. It reads them through providers,
+the same way; nothing without `CONFIGURATION`); else no Hopi. It reads them through providers,
 so the configuration cache keeps them as inputs and a switch from Debug to Release configures
-again. A Debug build (with `hopi { enabled }`, the default) of a module that declares a runtime
-gets `hopi-start` as `api` of `iosMain`, exported from every iOS framework (an Objective-C framework carries only its own declarations and
-those it exports); every build gets `hopi-api` as `api` of `commonMain`, exported from every iOS
-framework, so Swift's and shared code's `HopiRules` and `HopiPerf` calls compile in every
-configuration and, without a runtime, return `-1`, `false` or an empty list, or do nothing.
-`hopi-start` brings the runtimes, `hopi-network` and `hopi-perf` (with `hopi-core`), whatever was
-declared, and names their tools, so Kotlin/Native keeps them in a Debug framework; the declarations
-decide which tools `Hopi` starts. A module that declares no runtime gets no `hopi-start` in
-any build, and its `Hopi.start()` does nothing.
+again. `hopi.iosRuntime`, a read-only `Provider<Boolean>`, is the result: true only for a Debug
+invocation, with `hopi { enabled }` (the default), of a module that declares a runtime. It is also the
+choice for the module's own build logic, such as a source folder for Kotlin that names Hopi.
 
-Swift's one call is the same in every configuration, with no `#if` and no Xcode setting:
-`Hopi.shared.start()`. The plugin generates `dev.koga.hopi.setup.Hopi` into a source
-directory of `iosMain` (`generateHopiSetup`): in a Debug build its `start()` calls `Hopi.start`
+| | `hopi.iosRuntime` true | false |
+| --- | --- | --- |
+| `iosMain` (with a single iOS target and no `iosMain`, that target's own source set) | `hopi-api` and `hopi-start` as `api` | nothing |
+| Debug frameworks' exports | both | nothing |
+| `generateHopiSetup` | writes `dev.koga.hopi.setup.Hopi` once for each iOS target to compile | writes nothing and clears a previous Debug build's output |
+| `commonMain`, Android and JVM targets | nothing | nothing |
+
+`hopi-start` brings the runtimes (with `hopi-core`), whatever was
+declared, and names their tools, so Kotlin/Native keeps them in a Debug framework; the declarations
+decide which tools `Hopi` starts. The generated `start()` calls `Hopi.start`
 with the module's `hopi { }` block (the store's caps, redaction, `summaryLog`, `agentBridge`,
-`network { rules }` and `perf { remoteControl }`; the other settings are Android's) and `network`
-and `perf` set from the declared runtimes, in any other it does nothing and names no Hopi type, so a Release framework
-declares `Hopi` and holds no runtime. `-Phopi.enabled=false` builds a Debug app with no
-runtime (the sample's A/B `nohopi` arm); `hopi.iosRuntime`, a read-only `Provider<Boolean>`, true
-only for an iOS Debug build with a runtime declared, is the choice for the module's own build logic. Release builds get the thin Ktor plugin, `hopi-api` and
-no runtime: a Release link that would hold one, because the invocation is a Debug one
-(`-Phopi.enabled=true`, or one invocation linking both build types) or a module names a runtime,
-fails in the iOS release guard (below). CocoaPods' `kotlin.native.cocoapods.configuration` is not
+`persistRules`, `network { rules }` and `perf { remoteControl }`; the other settings are Android's) and
+one flag per tool set from the declared runtimes.
+
+Swift's one call sits inside the matching condition:
+
+```swift
+#if DEBUG
+Hopi.shared.start()
+#endif
+```
+
+There is no stub, so a framework built without Hopi has no `Hopi` and a call outside the condition
+does not compile. The condition and the plugin's selection are two switches that must agree:
+`DEBUG` comes from the target's `SWIFT_ACTIVE_COMPILATION_CONDITIONS`, the selection from
+`CONFIGURATION` or `-Phopi.enabled`. A custom configuration that carries Hopi needs
+`KOTLIN_FRAMEWORK_BUILD_TYPE=debug` and `DEBUG`; a Debug app built with `-Phopi.enabled=false`, with
+`hopi { enabled = false }` or with no runtime declared must leave `DEBUG` out. A disagreement stops the
+Swift compile or leaves the start out; it puts no Hopi in a Release framework.
+CocoaPods' `kotlin.native.cocoapods.configuration` is not
 read (a pod's Xcode build still sets `CONFIGURATION`), and JVM targets get nothing from the plugin.
 
-An Android app module selects with build types, as with LeakCanary: the thin `hopi-ktor` is the
-same in every variant, whether the app module or a KMP shared module names it, and the app's
-modules call `hopi-api`; the runtimes, `hopi-network` and `hopi-perf`, the app names itself for
-debuggable build types only (`debugImplementation`; a custom debuggable build type needs its own
-`<buildType>Implementation`). An app without the plugin records nothing, the Ktor plugin included
+*Android.* An app module selects with build types, as with LeakCanary: it names every Hopi module it
+uses, `hopi-api` and `hopi-ktor` included, for debuggable build types only (`debugImplementation`; a
+custom debuggable build type needs its own `<buildType>Implementation`), and keeps the code that calls
+them in those build types' source sets, with a counterpart without Hopi in the release one. An app
+without the plugin records nothing, the Ktor plugin included
 (its recorder is `hopi-network`'s network tool's), and has no perf at all: the runtimes start only
 from the configuration the plugin generates.
 
@@ -452,7 +474,7 @@ that declares neither gets no generated configuration, no transform, and a build
 the dependency to add. On Android `hopi-network` and `hopi-perf`
 take `hopi-core` as `api`, so javac compiles the generated configuration against core's types with
 nothing more from the plugin, and core's provider starts it; the `HopiRules` and `HopiPerf` the
-app's modules call are `hopi-api`'s. Every Hopi module a debuggable build type resolves
+app's debug code calls are `hopi-api`'s. Every Hopi module a debuggable build type resolves
 (`hopi-api`, `hopi-ktor`, `hopi-core`, `hopi-network`, `hopi-perf`) it holds at its own version (a
 `strictly` constraint on each `io.github.felipekoga.hopi` module in `<buildType>Implementation`,
 for the published coordinates; this repository's projects are all one version): core's rules
@@ -460,47 +482,54 @@ runtime and `hopi-perf`'s runtime implement internal interfaces of `hopi-api`, t
 writes its registry's network status, and its Ktor recorder implements `hopi-ktor`'s hooks
 interface, so they come from one Hopi version or fail at run time (a constraint adds nothing to an
 app that never names the module, and the thin plugin catches a `LinkageError` from a recorder of
-another version, leaving that client unrecorded). So a debug build gets the runtimes the app
-declared and a release build none, whatever `-Phopi.enabled` says. A module that names a runtime
-for a release build, by hand (`implementation`) or through a library, is not removed: the release
-guard (below) fails the release variant that resolves it.
-Without the plugin there is no guard: a release that names a runtime ships it, and only the
-provider's `FLAG_DEBUGGABLE` check (Android capture, "Start") keeps it from starting. The property
-is a KMP module's iOS override (above); an Android app without the plugin gets no core through
+another version, leaving that client unrecorded). `-Phopi.enabled` changes nothing in an Android
+variant. A module that names Hopi for a release build, by hand (`implementation`, `compileOnly`) or
+through a library, is not removed: the release guard (below) fails the release variant that resolves it.
+Without the plugin there is no guard: a release that names Hopi ships it, and only the
+provider's `FLAG_DEBUGGABLE` check (Android capture, "Start") keeps a runtime from starting. An Android
+app without the plugin gets no core through
 `hopi-ktor`, so its debug build merges `hopi-core`'s provider only when a module names core, where
 it starts nothing and writes one notice line (see Android capture, "Start").
-(The generated `HOPI_ENABLED` of `sample/shared` follows the plugin's iOS choice,
-`hopi.iosRuntime`, so only the iOS app labels its build with it; the Android activity reads the network status the network tool writes to
-`hopi-api`'s registry, `HopiRuntimes.networkStarted` and `okHttpInstrumented` (`@HopiInternalApi`,
-false and false in a build with no runtime), and passes it to `SampleBuild`, so its Diagnostics
-caption and evidence lines say what the plugin selected.)
 
 #### Release guards
 
-A runtime in a release build fails the build on both platforms (owner decision D9 of the
-runtime-split plan; no opt-out): on Android before any compile or dex task of the variant, on iOS
+Any Hopi module in a release build fails the build on both platforms (no opt-out and, since 0.3.0, no
+exempt link): on Android before any compile or dex task of the variant, on iOS
 before the Release link (the compilation, which Debug and Release binaries share, may run first;
-nothing Release is linked). Both guards refuse the same
-components: the projects `:hopi-core`, `:hopi-network`, `:hopi-perf` and `:hopi-start`, and those
-modules of `io.github.felipekoga.hopi`, alone or with a platform suffix (`-android`, `-jvm`, `-iosarm64`,
-`-iossimulatorarm64`, the modules a KMP root redirects to). The names are exact, not prefixes (the
-`-noop` modules the runtime-split plan deleted on 2026-10-28 and 29, which Maven Local may still
-hold at 0.1.0, are no runtime); `hopi-api` and `hopi-ktor` pass, and the thin `hopi-ktor` brings
-no runtime. The failure lists each component as Gradle displays it with
-the components that depend on it, the module itself left out (`project ':hopi-core' (via project
-':hopi-network')`, `io.github.felipekoga.hopi:hopi-network:0.1.0 (via project ':sdk')`), so a runtime a library
-brings names the library.
+nothing Release is linked). Until 0.2.0 the guards refused the runtimes alone (owner decision D9 of the
+runtime-split plan) and let `hopi-api` and `hopi-ktor` pass. Both now run the same two checks:
+
+1. **The resolved graph.** They refuse every module of the group `io.github.felipekoga.hopi`, whatever
+   its name (a KMP root's platform module, an old `-noop` twin), and the projects named as Hopi's
+   modules: `hopi-api`, `hopi-ktor`, `hopi-start`, `hopi-core`, the runtimes and the host tools, with or
+   without a platform suffix. The failure lists each component as Gradle displays it with
+   the components that depend on it, the module itself left out (`project ':hopi-core' (via project
+   ':hopi-network')`, `io.github.felipekoga.hopi:hopi-api:0.3.0 (via project ':sdk')`), so a module a
+   library brings names the library.
+2. **The archives.** A file dependency has no module identity, so they open the JARs, AARs and klibs of
+   the same classpaths, local files and third-party libraries alike (`HopiReleaseArtifacts`), and refuse
+   one that holds classes of `dev.koga.hopi` (in an AAR's nested JARs too), a klib package of it, or a
+   klib manifest of Hopi's. An archive that cannot be read fails the build. For project dependencies, the guards also
+   inspect the Android classes or Kotlin/Native libraries. A subproject can supply a prebuilt archive
+   with no Hopi module in its graph.
+
+They recognize Hopi by those names. A relocated or obfuscated copy, a prebuilt Apple framework or
+XCFramework, code downloaded at run time and a build without the plugin are outside their reach, which
+is why principle 1 asks for a check of the final artifact too.
 
 *Android.* The plugin registers `hopiReleaseGuard<Variant>` (`HopiReleaseGuard`) for every variant
 that is not debuggable, whatever `hopi { enabled }` says, and AGP runs it before the variant's
 `pre<Variant>Build` (`variant.lifecycleTasks.registerPreBuild`), so before any of the variant's
-compile or dex tasks, and an APK is never packaged. Its input is the variant's runtime classpath,
-through its resolution result, mapped to the runtimes it holds
+compile or dex tasks, and an APK is never packaged. A `release` build type marked debuggable stops the
+build instead; another debuggable build type gets the debug behavior, whatever it is used for. The
+guard's input is the variant's runtime and compile classpaths (`compileOnly` packages nothing, but the
+code that names it would fail at run time),
+through their resolution results, mapped to the Hopi modules they hold
 when the task's inputs are read (or when the configuration cache stores the task), never while
 projects are configured; it has no outputs, so it runs in every build of the variant. Its
-failure then says which to declare as `debugImplementation`, not as `implementation` or
-`<buildType>Implementation` (in the module or the one that brings it): each runtime something
-other than a runtime brings (the module itself, a library), not one only other runtimes bring (the
+failure then says which to declare as `debugImplementation`, not as `implementation`,
+`<buildType>Implementation` or `compileOnly` (in the module or the one that brings it): each module
+something other than Hopi brings (the app itself, a library), not one only other Hopi modules bring (the
 `hopi-core` under `hopi-network`, a KMP root's platform module). A runtime
 that reaches a non-debuggable app all the same, where the guard is not applied, starts nothing: the
 provider reads `FLAG_DEBUGGABLE` first and writes one notice line (Android capture, "Start").
@@ -515,56 +544,48 @@ of `Debug` or `Release`; an unrecognised name without it fails in the embed task
 link), the Release half of `assemble<Name>XCFramework` (`assemble<Name>ReleaseXCFramework`, every
 slice; one invocation of `assemble<Name>XCFramework` links both build types from one compilation,
 so that invocation fails, while `assemble<Name>DebugXCFramework` links Debug only), CocoaPods' pod
-frameworks and `link…Release…` itself. Its input is the binary's
+frameworks and `link…Release…` itself. In an Xcode archive (`ACTION=install`) it also runs before the
+Debug links of the iOS targets, since an archive can use a configuration mapped to `debug`. Its input is the binary's
 compile classpath (its compilation's `<target>CompileKlibraries`, which the Debug and the Release
-binary of a target share, so it holds every runtime the build adds; a Kotlin/Native compile
+binary of a target share, so it holds every Hopi module the build adds; a Kotlin/Native compile
 classpath is transitive, which is how `hopi-perf` and `hopi-network` reach it through
 `hopi-start`) and, for a framework, its export configuration, through their resolution results,
 resolved when the configuration cache stores the task or when it runs, never while projects are
 configured (resolving there broke Kotlin's own configurations in the stage 9 experiments). It
-fails with `Hopi's iOS release guard: <path>:<link task> links a Release binary with Hopi's runtime
-on its classpath: <components>`, and names the fixes: link Release in a build that is not a Debug
-one (Xcode's Release configuration, or `-Phopi.enabled=false`; the plugin adds `hopi-start` to a
-Debug build only); name no runtime yourself, since a module that names one fails here in every
-build; or link only the Debug binary. For
-the link the release check consumes it also says to request that check by its own name. It cannot
-see a custom Xcode configuration a consumer maps to `debug`: that links a Debug binary, by the
-consumer's choice. One exemption, for the release check's positive control, which links a Release
-framework with every runtime on purpose: the link the module's build script names
-(`extra["hopiIosReleaseGuardExemptLink"]`, a build-script value, read when the guard is created,
-after the script ran; a Gradle property of that name exempts nothing), and only while `verifyIosReleaseExcludesCapture` is requested by name
-(`verifyIosReleaseExcludesCapture` or `<path>:verifyIosReleaseExcludesCapture`, no abbreviation):
-its guard still walks the classpath and logs what it would refuse, then passes; every other
-Release link of the invocation stays guarded. The positive control is therefore
-requested by its own name, and `./gradlew check -Phopi.enabled=true`, like any invocation that links
-a Release framework with the flag, fails in the guard.
+fails with `Hopi's iOS release guard: <path>:<link task> has Hopi on its classpath: <components>`, and
+names the fixes: build Release on its own, in an invocation that is not a Debug
+one (Xcode's Release configuration, or `-Phopi.enabled=false`), and remove Hopi from shared sources and
+exports, since a module that names one fails here in every Release build. It does not stop a plain
+build, not an archive, of a custom Xcode configuration a consumer maps to `debug`: that links a Debug
+binary, by the consumer's choice. No link is exempt: 0.2.0's `extra["hopiIosReleaseGuardExemptLink"]`,
+which let the sample's positive control link a Release framework with every runtime, is gone, and
+`-Phopi.enabled=true` with any Release link fails.
 
-The guard, not dead-code elimination, keeps a runtime out of a Release framework (the stage 9
-experiments, E2.3): Kotlin/Native drops a dependency's unreferenced Kotlin in every framework kind,
+The guard, not dead-code elimination, keeps Hopi out of a Release framework (the stage 9
+experiments, E2.3, on 0.2.0's code): Kotlin/Native drops a dependency's unreferenced Kotlin in every framework kind,
 but a cinterop archive member lands whole in every static framework, Debug and Release
 (`hopi_urlsession.o` with its 139 `_hopi_us_` symbols, `hopi_perf.o`, with no Hopi Kotlin symbol at
 all), and a dynamic framework drops both. So `nm` on a static framework sees a runtime that is only
 on the classpath through its native part only (never its Kotlin, and, inferred, nothing of
-`hopi-start`, which has no native library), and the release check below is a second, partial line.
+`hopi-start`, which has no native library), and an exported module (0.2.0's `hopi-api`) stays whole. The
+release check below is a second, partial line.
 
 #### The sample's release checks
 
-The sample checks it mechanically. `:sample:androidApp:verifyReleaseHasNoRuntime` (part of the
-app's `check`) reads the release APK's dex files with the plugin's `DexReader` (class
+The guards refuse Hopi before the build; the sample also reads what was built. A passing check proves
+the sample's artifact, not a consumer's.
+
+`:sample:androidApp:verifyReleaseHasNoRuntime` (part of the
+app's `check`; its name predates 0.3.0, which forbids more than runtimes) reads the release APK and AAB dex files with the plugin's
+`DexReader` (class
 definitions, every referenced type and method, and each class's `invoke-*` instructions) and its
-merged manifest, and fails unless the release runtime classpath's Hopi components are exactly
-`:hopi-api` and `:hopi-ktor` (the thin plugin, since stage 10; an `io.github.felipekoga.hopi` module is reported
-as `io.github.felipekoga.hopi:<module>`), its Hopi classes (outside `dev.koga.hopi.sample`, D8's
-`$$ExternalSynthetic…` classes counted as their owner's) are exactly those the two components'
-jars hold (the release build is unminified), no type of `dev.koga.hopi.core`, `.android`,
-`.perf.internal`, `.ui`, `.network`, `.urlsession` or `.start` is defined or even referenced, with
-no exemption, no class calls a Hopi hook or the perf monitors' APIs, and the merged manifest
-declares no provider, activity, service or receiver of `dev.koga.hopi.` other than the app's own
-(`dev.koga.hopi.sample.`); as its negative control, OkHttp's `RealCall` must still call
-`OkHttpClient.interceptors()` and the fake SDK `URL.openConnection()`. Run with
-`-Phopi.enabled=true` it proves that the property no longer reaches the release APK (the shared
-module names the same `hopi-ktor` either way since stage 10). The guard refuses a runtime on the
-release classpath before the build; this check reads what was built.
+merged manifest, and fails unless the release runtime classpath has no Hopi component, no type of
+`dev.koga.hopi`, `hopi-api`'s and `hopi-ktor`'s included, is defined or even referenced
+(the app's own `dev.koga.hopi.sample` aside), no class calls a Hopi hook, and the merged manifest
+declares no provider, activity, service or receiver of `dev.koga.hopi.` other than the app's own;
+as its negative control, OkHttp's `RealCall` must still call
+`OkHttpClient.interceptors()` and the fake SDK `URL.openConnection()`. The sample's release build is
+unminified, so names are enough there; a minified one also needs its R8 mapping.
 `:sample:androidApp:verifyDebugCapture` (also in `check`) is the positive control on the debug
 APK: `RealCall` calls `HopiOkHttpHooks.interceptors` and no longer the getter, no class outside the
 runtime opens a `URL` connection directly, the fake SDK and `kotlin.io.TextStreamsKt` call the URL
@@ -572,7 +593,8 @@ hooks, the provider is in the merged manifest, the Ktor plugin's recorder is pac
 (`dev.koga.hopi.network.internal.ktor.KtorHooks`, the forwarder the network tool registers), and
 the debug runtime classpath holds `:hopi-api`, `:hopi-core`, `:hopi-ktor`, `:hopi-network` and
 `:hopi-perf`.
-Measured when the plugin landed (2026-10-24): the release APK has 13 Hopi classes, 0 referenced
+Dated history, all before 0.3.0, when a release build could hold `hopi-api` and `hopi-ktor`. Measured
+when the plugin landed (2026-10-24): the release APK has 13 Hopi classes, 0 referenced
 core or capture types and 0 classes calling a hook; the debug APK has 6 classes calling a URL hook (the fake SDK, the stdlib,
 Ktor's `URIFileContent`, kotlinx-coroutines' `FastServiceLoader`, Okio's `ResourceFileSystem`, and
 the runtime itself) and 0 still opening connections directly. Before the plugin: 12 Hopi classes and
@@ -593,21 +615,25 @@ On iOS, a framework linked without the flag has no
 Release framework for `iosSimulatorArm64` and checks it mechanically, by families: in
 `xcrun nm -m` (an argument array) the `_hopi_us_` symbols, the `HopiUSTask`/`HopiUSObserver`
 capture classes and the rules' `HopiUSRuleProtocol`/`_hopi_us_rule…` symbols (`hopi-network`'s
-URLSession library), `_hopi_hits_` (core's hit counter library), Kotlin symbols of every kind
-(`_kfun:`, `_kclass:`, …) in `dev.koga.hopi.core`, `.network`, `.urlsession`, `.android`, `.ui`,
-`.perf.internal` or `.start`, `_hopi_perf_` and the `HopiPerfCadence` class (perf's C library),
-and exactly `_OBJC_CLASS_$_SharedHopi` (hopi-start's `Hopi`); in the framework's bytes the C
+URLSession library), `_hopi_hits_` (core's hit counter library), `_hopi_perf_` and the
+`HopiPerfCadence` class (perf's C library), every symbol that names `dev.koga.hopi.` outside the
+sample's own package, `hopi-api` and `hopi-ktor` included, and every `_OBJC_CLASS_$_SharedHopi…`
+class, the generated `Hopi` among them; in the framework's bytes the C
 strings of the capture and rule queues' labels and of the private selectors
 `_didReceiveData:`/`_didFinishWithError:`, and the UTF-16 thread names `hopi-perf-hang` and
-`hopi-perf-samp`; in its header (`Headers/Shared.h`), a declaration of `Hopi`, `HopiStartConfig`
-or the sample's capture probe (`SampleCaptureProbe`). Without the flag every family must be 0 and
-every string absent; with `-Phopi.enabled=true` every one must be there (the positive control, so
-the check is known to see what it looks for); either way the header must declare no
+`hopi-perf-samp`; in its header (`Headers/Shared.h`), a declaration of any `SharedHopi…` type or of
+the sample's capture probe (`SampleCaptureProbe`). Every family must be 0 and
+every string absent. The positive control is a check of its own on the Debug framework,
+`./gradlew :sample:shared:verifyIosDebugIncludesCapture -Phopi.enabled=true`, where every family and
+string must be there, with exactly one generated `Hopi`, so
+the check is known to see what it looks for; either way the header must declare no
 module-prefixed Hopi class (`SharedHopi_…`, an internal type that reached Swift) and no
 `HopiRuntimes`. It reads the header as declarations (`@interface`, `@protocol`, the `@class` and
-`@protocol` lists), never as text: the exported KDoc names types in prose. Allowed: `hopi-api`'s
-symbols and exported classes (`dev.koga.hopi.api`, `.rules`, `.perf`) and the Ktor plugin's
-`dev.koga.hopi.ktor` (P1). Measured before stage 9, with fewer families: 0, 0, 0 and none without
+`@protocol` lists), never as text: the exported KDoc names types in prose. No Release link takes part
+in the positive control, since the guard exempts none. The check reads the simulator slice, not an
+archive.
+Dated history, before 0.3.0, when `hopi-api`'s and `hopi-ktor`'s symbols and the generated `Hopi` were
+allowed in Release and the positive control was a flagged Release link. Measured before stage 9, with fewer families: 0, 0, 0 and none without
 the flag; 99 `_hopi_us_` symbols, 36 class symbols, 185 core symbols and all three strings with
 it. Stage 9 (2026-10-29), by the same rules on frameworks on disk: the Release framework built
 without the flag has every family 0 and no string; the flagged Debug framework has every one (245
@@ -1064,7 +1090,7 @@ How the plugin implements this (Ktor 3.5.2):
   see URLSession capture, "One record per request"; since the runtime-split plan's stage 10 no
   recorder does once the Ktor recorder is registered, so only the tests reach the withdrawal,
   kept for a recorder that would).
-- `enabled = false`, or no recorder registered (a release build, iOS, a JVM process before
+- `enabled = false`, or no recorder registered (iOS, a JVM process before
   `Hopi.start`, a client built before the start): no hook, the store untouched, nothing of the
   recorder loaded.
 
@@ -1263,10 +1289,10 @@ the provider reads with one lookup. A debuggable variant that declares no runtim
 generated class and no transform, and the build prints a warning naming the dependency to add; a
 runtime that reaches it only through another module writes the "no generated configuration"
 notice at launch and starts nothing. The plugin substitutes nothing (the thin
-`hopi-ktor` is the same in every variant), holds every Hopi module a debuggable build type
+`hopi-ktor` has one artifact), holds every Hopi module a debuggable build type
 resolves at its own version (strict constraints), and gives every variant that is not debuggable
-the release guard, which fails its build before any compile or dex task when its runtime classpath
-holds a runtime (see "Release guards"). `hopi { enabled = false }` gives no variant a transform or
+the release guard, which fails its build before any compile or dex task when its runtime or compile
+classpath holds any Hopi module (see "Release guards"). `hopi { enabled = false }` gives no variant a transform or
 a generated class; the guard still runs.
 
 **Start.** `hopi-core`'s manifest declares `HopiInitProvider` (`initOrder` the highest, so it runs
@@ -1373,18 +1399,18 @@ code loaded at run time), Cronet's native API, WebView, `DownloadManager`, nativ
 processes other than the main one, requests made before the provider runs, `URLConnection`s
 obtained by reflection or through a `MethodHandle` constant, WebSocket frames.
 
-**Release.** Non-debuggable variants get no runtime (no `hopi-network`, no `hopi-core`, no
-manifest entry: the app declares them as `debugImplementation`) and no instrumentation, and their
-release guard fails the build when a module brought a runtime there all the same (see "Release
+**Release.** Non-debuggable variants get no Hopi module (the app declares every one as
+`debugImplementation`), no instrumentation and no manifest entry, and their
+release guard fails the build when a module or an archive brought one there all the same (see "Release
 guards").
-`:sample:androidApp:verifyReleaseHasNoRuntime` proves it on the release APK, and the plugin's
+`:sample:androidApp:verifyReleaseHasNoRuntime` checks it on the sample's release APK and AAB, and the plugin's
 TestKit tests (`:gradle-plugin:hopi-gradle-plugin:functionalTest`, part of the root `check`) build
 fixture apps with AGP and check that a debug APK is instrumented and a release APK untouched, with
 no Hopi class, its guard run; that an app without OkHttp builds and is instrumented; that
 an app that declares only `hopi-perf` gets no transform and a generated configuration naming
 perf's tool alone, and one that declares no runtime gets no transform, no generated configuration,
-no Hopi class and the build warning; and that a runtime named for release by project, by coordinates or through a library fails the release build in its guard,
-before any dex task (`aRuntimeInANonDebuggableVariantFailsTheBuild`).
+no Hopi class and the build warning; and that Hopi named for release by project, by coordinates or
+through a library fails the release build in its guard, before any dex task.
 
 **Measured** (2026-10-24, API 35 emulator, debuggable builds against the same app built
 with `hopi { enabled = false }`, interleaved, the "noop" build of these figures, which then linked
@@ -1577,18 +1603,18 @@ are additive (older decoders ignore them; a new decoder reads their absence as n
 (`hopi-network`) must come from the same Hopi version, as they always do (the plugin holds every
 Hopi module of a debuggable build type at its own version).
 
-**Release.** The engine and the rules runtime are in `hopi-core`, which no release build contains.
-A release build links `hopi-api`, whose `HopiRules` finds no runtime registered and answers `-1`,
-`false` or an empty list (its block and builders still run). Since the runtime-split plan's stage
-7 (2026-10-28) it replaces `hopi-rules`; `hopi-api`'s ABI dump holds the consumer API alone (its
+**Release.** No release build contains the engine and the rules runtime (`hopi-core`) or, since 0.3.0,
+the API (`hopi-api`'s `HopiRules`): code that adds rules is debug-only code, in `src/debug` on Android
+and behind `hopi.iosRuntime` or `#if DEBUG` on iOS. Both release guards refuse either module (see
+"Release guards"). In a debug build with no runtime registered, `HopiRules` answers `-1`,
+`false` or an empty list (its block and builders still run). `hopi-api` replaced `hopi-rules` in the
+runtime-split plan's stage 7 (2026-10-28); its ABI dump holds the consumer API alone (its
 `@HopiInternalApi` declarations excluded), the declarations `hopi-rules` had.
-`:sample:androidApp:verifyReleaseHasNoRuntime` expects exactly `:hopi-api` and `:hopi-ktor` (the
-thin plugin, since the runtime-split plan's stage 10) on the release classpath and no
-`dev.koga.hopi.core` type in the APK, and `verifyDebugCapture` requires `:hopi-api` and
+`:sample:androidApp:verifyReleaseHasNoRuntime` expects no Hopi type in the APK or AAB, and
+`verifyDebugCapture` requires `:hopi-api` and
 `RuleEngine` in the debug APK; `:sample:shared:verifyIosReleaseExcludesCapture` fails on any
-`HopiUSRuleProtocol`, `_hopi_us_rule` or `_hopi_hits_` symbol and the rule queue's label without
-the flag and requires them with it. Both release guards refuse `hopi-core`, the
-engine's module, on a release classpath (see "Release guards").
+`HopiUSRuleProtocol`, `_hopi_us_rule` or `_hopi_hits_` symbol and the rule queue's label, which
+`verifyIosDebugIncludesCapture` requires.
 
 ## Performance monitors (`hopi-core` model; `hopi-perf`)
 
@@ -1684,14 +1710,13 @@ wakes once per interval at about 1 ms of CPU per tick.
   for a monitor the platform lacks, or a start/stop with `remoteControl = false`; `LIMIT` for a
   value out of range. Replies: `perf.status`, `perf.series`, `perf.frames`, `perf.summary`,
   `perf.event`, `perf.sample`, `perf.threads`, `perf.pss`, then `end` for a snapshot.
-- **Release.** A release build holds `hopi-api`'s `HopiPerf`, which does nothing there, and no
-  `hopi-perf` (since the runtime-split plan's stage 8). On Android the app declares `hopi-perf`
-  for debuggable build types only (`debugImplementation`), and the plugin substitutes nothing for
-  it; a module that names `hopi-perf` for a release build fails it in the release guard (see
-  "Release guards"). `verifyReleaseHasNoRuntime` expects no `hopi-perf` project, forbids
-  `dev.koga.hopi.perf.internal` and any Hopi call of `Window.addOnFrameMetricsAvailableListener` or
-  `Looper.setMessageLogging`;
-  `verifyDebugCapture` requires `PerfEntry` and both calls. `hopi-perf`'s dumps are empty (its
+- **Release.** A release build holds neither `hopi-perf` nor, since 0.3.0, `hopi-api`'s `HopiPerf`.
+  On Android the app declares both for debuggable build types only (`debugImplementation`), and the
+  plugin substitutes nothing for them; a module that names either for a release build fails it in the
+  release guard (see "Release guards"). `verifyReleaseHasNoRuntime` expects no Hopi type in the release
+  APK or AAB. `verifyDebugCapture` requires `PerfEntry` and the calls the monitors are built on
+  (`Window.addOnFrameMetricsAvailableListener`, `Looper.setMessageLogging`).
+  `hopi-perf`'s dumps are empty (its
   public declarations are all in `dev.koga.hopi.perf.internal`, excluded), and `hopi-api`'s hold
   `HopiPerf`.
 - **Surfaces.** `hopi perf start|stop|status|snapshot|tail` and `hopi hangs` (see "CLI");
@@ -2082,9 +2107,10 @@ bounds the work.)
 
 Full detail encodes bodies as `{"encoding":"utf8","text":"…"}` when decodable as UTF-8 text,
 otherwise `{"encoding":"base64","data":"…"}`, plus `truncated`, `totalBytes`, `contentType`,
-`skippedReason`. Redaction applies to everything sent over the bridge: header values, query
-parameters and the URL's userinfo. Bodies are sent as captured, so a server that echoes a credential in its response
-body shows it (the sample dev server masks credentials in its echo for that reason).
+`skippedReason`. The bridge masks configured headers, URL credentials and query parameters.
+For text bodies the redactor handles recognized JSON fields and URL-encoded form parameters.
+Free text, binary payloads and unrecognized fields can still contain identifying information.
+The app retains captured bytes for local operations such as creating a mock from a response.
 
 Full detail shape: `{"type":"transaction","id","startedAt","method","url","state","code","ms",
 "protocol","error","request":{"headers":[["name","value"],…],"body":{…}|null},"response":{…}}`;
@@ -2282,7 +2308,7 @@ behind.
   device, listed after the simulators. No target prints nothing.
 - `wait`: the first transaction to end (complete or failed) that passes the filters, as its
   summary line, newer than `--since` or, without it, than the newest when `wait` connected; exit
-  3 when `--timeout` (30s) passes first. `get --body request|response` prints that body's bytes
+  6 when `--timeout` (30s) passes first. `get --body request|response` prints that body's bytes
   alone (a truncated or skipped one is noted on stderr).
 - `export`: HAR 1.2 (one JSON document) or, with `--format ndjson`, one `get --json` line per
   transaction, written by `SessionExport` (see "Export" below) over every retained
@@ -2335,6 +2361,17 @@ stdout is a buffered writer over the raw file descriptor (not `System.out`, whic
 errors), flushed once at the end, and after every line in `tail`; when stdout is closed (`hopi
 tail | head -1`) the CLI exits 0 without a message.
 
+**Session diagnostics.** `hopi diagnose --json` reads summaries over one verified connection
+and returns a version 1 [session report](GUIDE.md#session-diagnostics). Its five-minute window
+uses request start times and log timestamps. Each network group (`http4xx`, `http5xx`,
+`transport`, `pending`) counts all matching records, including ruled ones. `pending` tracks
+requests still open in the snapshot. A failed request can also carry an HTTP status.
+Within each group, `ruleCount` counts records with a positive rule ID across the whole window,
+even when only the five most recent references fit. Such references include `rule` and, when
+the summary carries a canonical `RuleMark`, `applied`. These are the recorder's marks.
+Older summaries may lack them. The report omits free text, URLs, headers, bodies and rule
+definitions. It never fetches a transaction or a rule to infer missing information.
+
 **Export.** `SessionExport` (hopi-connect), behind `hopi export`, streams one transaction at a
 time, giant bodies in 32K-char slices (`JsonWriter.chunkedValue`). Each transaction known only by
 its summary is first completed with `get` while it fits the budget (`ExportBudget`): 32 MB per
@@ -2342,6 +2379,11 @@ transaction and 256 MB per export, counted in the bytes `get` would move (the su
 `reqHeld`/`resHeld`), so a 50 MB download the app truncated to 256 KB costs 256 KB. Beyond that it
 is written with its sizes and a comment, so an export never pulls every giant body over the bridge
 at once. A row gone from the app is written without bodies, and its comment says so.
+For either format, `--output` writes a temporary file beside the destination with
+mode 0600 on POSIX from creation. Use a private directory with no shared access grants. After the stream closes successfully, a single atomic move
+publishes the file. The destination must be new or a writable regular file. A link, directory,
+special file or filesystem without atomic replacement yields a write error. On failure or
+normal JVM shutdown the CLI removes the temporary file and keeps any previous export.
 
 - **HAR 1.2:** `log.version` `"1.2"`, `creator` (`Hopi`, the app's jar version), one entry
   per transaction in store order. Each entry has `startedDateTime` (ISO 8601, UTC, milliseconds)
@@ -2406,24 +2448,27 @@ A Compose Multiplatform app for Android and iOS that makes real requests to a de
 host, so the inspector, the log stream and the CLI can be exercised (and measured) end to end.
 
 - **`sample/shared`** (KMP: `android`, `iosArm64`, `iosSimulatorArm64`; foundation only, no
-  Material) holds everything both apps share. It takes the thin `hopi-ktor` in every build (no
-  selection since the runtime-split plan's stage 10; see "Selecting the runtimes in a KMP
-  project"), and applies `io.github.felipekoga.hopi` (O8): `hopi-api` (`HopiRules`, `HopiPerf`) in every
-  build, exported from the framework, `hopi-start`, which brings the runtimes, in a Debug build
-  only, the generated `Hopi`, and the iOS release guard (its build script names the link its
-  release check consumes). It declares `hopi-network` and `hopi-perf` as `debugImplementation`, as
+  Material) holds everything both apps share. Its `commonMain` names no Hopi module (see "Selecting
+  the runtimes in a KMP project"): its screens, the perf lab and the benches call an optional
+  interface of the sample, `SampleInspector` (`SampleBuild.inspector`, null unless a debug host sets
+  it). The implementation (`Inspector`, over `HopiAnalytics`, `HopiLogs` and `HopiPerf`) and the rules
+  self-test are in `src/inspected/kotlin`, a folder that the Android app's debug source set and, when
+  `hopi.iosRuntime` is true, `iosMain` compile, and no release build does. The Android app's debug
+  `MainActivity` sets it; on iOS Swift calls `installInspector()` after `Hopi.shared.start()`.
+  The module applies `io.github.felipekoga.hopi`, which adds and exports `hopi-api` and `hopi-start` and
+  generates `Hopi` in a Debug build only, and guards every Release link. It declares the runtimes as
+  `debugImplementation`, as
   the Android app does; its `hopi { }` block sets what the Android app's does (`agentBridge`, the
-  caps from `-Psample.maxBodyBytes`/`-Psample.maxTotalBytes`), and it generates
-  `HOPI_ENABLED` from the plugin's choice (`hopi.iosRuntime`), so the iOS app says which one it was
-  built with. On Android the plugin selects per variant whatever the property says, so the activity sets
-  `SampleBuild.androidCaptureStarted` from the network status in `hopi-api`'s registry
-  (`HopiRuntimes.networkStarted`) before the UI; the Diagnostics
+  caps from `-Psample.maxBodyBytes`/`-Psample.maxTotalBytes`). The Diagnostics
   caption and the evidence lines (`"build"` of the giant-JSON, perf-lab and perf-bench lines,
-  `"real"` of the rules self-test's `done` line) read `SampleBuild` on both platforms. One
+  `"real"` of the rules self-test's `done` line) say whether the build records: on Android from the
+  network status in `hopi-api`'s registry (`HopiRuntimes.networkStarted`), read by the debug
+  `MainActivity`, on iOS because `installInspector()` ran. One
   process-wide Ktor client (`SampleHttp`; OkHttp on Android, Darwin on iOS,
-  `ContentNegotiation` with kotlinx-serialization JSON) installs Hopi with
-  `logSink = Summary` and `agentBridge = true` (which do nothing on iOS, where the plugin installs
-  nothing and `Hopi.start` starts the bridge). The UI is a small shop with three tabs:
+  `ContentNegotiation` with kotlinx-serialization JSON) serves the UI; the Android debug build installs
+  the Ktor plugin on it, with
+  `logSink = Summary` and `agentBridge = true`, from its debug sources, and iOS installs none
+  (URLSession capture records the Darwin engine and `Hopi.start` starts the bridge). The UI is a small shop with three tabs:
   **Items** (`GET /items`, a lazy list keyed by id, then `GET /items/{id}` for the detail),
   **New item** (a validated form that POSTs JSON to `/items` with an
   `Authorization` header and opens the created item), and **Diagnostics**, whose "Fire requests"
@@ -2453,10 +2498,9 @@ host, so the inspector, the log stream and the CLI can be exercised (and measure
   the item list. iOS gets `MainViewController()`, a `ComposeUIViewController`; the static
   framework is `Shared`.
 - **Perf lab and bench** (`sample/shared`, `PerfLab.kt`, `PerfBench.kt`; docs/design/perf-monitors.md,
-  "Device verification plan" and "Performance plan"). They call `hopi-api`'s `HopiPerf`, which
-  `sample/shared` takes in every build; since the runtime-split plan's stage 8 it names no
-  `hopi-perf`: on Android `sample/androidApp` declares it as `debugImplementation` and the
-  start registers its tool, on iOS `hopi-start` brings it and `iOSApp.init`'s `Hopi.shared.start`
+  "Device verification plan" and "Performance plan"). They reach `hopi-api`'s `HopiPerf` through `SampleInspector` (above), so a build without Hopi runs
+  the same work with no monitor; since the runtime-split plan's stage 8 nothing here names `hopi-perf`: on Android `sample/androidApp` declares it as `debugImplementation` and the
+  start registers its tool, on iOS `hopi-start` brings it and `IOSApp.init`'s `Hopi.shared.start`
   registers it before the UI. Diagnostics opens the **Perf lab**
   screen: a full-width "Click burn" button (600 ms of spinning inside
   `onClick`, `PerfLab.clickBurn`), one button per step and "Stop every monitor". A run starts every
@@ -2484,11 +2528,13 @@ host, so the inspector, the log stream and the CLI can be exercised (and measure
   `benchmark/perf/idle.py` reads every thread's CPU ticks and context switches over an idle minute.
 - **`sample/androidApp`** (`applicationId` `dev.koga.hopi.sample`) hosts the shared UI in one
   activity, applies `id("io.github.felipekoga.hopi")` (with `agentBridge = true`), and depends on
-  `sample/shared` and `sample/fakesdk`, and declares `hopi-network` and `hopi-perf` as
+  `sample/shared` and `sample/fakesdk`, and declares every Hopi module it uses, `hopi-api` and
+  `hopi-ktor` included, as
   `debugImplementation`: its debug build gets the runtimes (automatic capture with the Ktor
-  plugin's recorder, perf) and its release build none, and the plugin fails a release build that
-  would link one; `-Psample.hopiCapture=false` builds the debug variant as release is built (no
-  runtime declared and `hopi { enabled = false }`: the thin Ktor plugin and `hopi-api`), the
+  plugin's recorder, perf) and its release build no Hopi module, and the plugin fails a release build that
+  would resolve one; `-Psample.hopiCapture=false` builds the debug variant without the runtimes and
+  their instrumentation (`hopi { enabled = false }`), with the same debug sources and so the inert Ktor
+  plugin and `hopi-api`, the
   control arm of the capture A/B. **`sample/fakesdk`** is a Java-only Android
   library with neither the plugin nor any Hopi dependency, the stand-in for a third-party SDK: a
   static `OkHttpClient` with its own application and network interceptors (`enqueue` and
@@ -2518,8 +2564,8 @@ host, so the inspector, the log stream and the CLI can be exercised (and measure
   view hosts `MainViewController()`. `project.yml` describes it and the checked-in
   `iosApp.xcodeproj` is generated from it with XcodeGen (2.46.0); no CocoaPods, no SwiftPM. A
   pre-build phase runs `./gradlew :sample:shared:embedAndSignAppleFrameworkForXcode`, and the
-  plugin reads Xcode's configuration, so Release links no runtime (the thin Ktor plugin and
-  `hopi-api`), and the iOS release guard fails a Release link that would hold one.
+  plugin reads Xcode's configuration, so Release links no Hopi module, and the iOS release guard fails
+  a Release link that would hold one.
   Script sandboxing is off for that phase (Gradle writes to `sample/shared/build`). ATS: the Debug
   configuration's `Info-Debug.plist` allows insecure HTTP loads to `127.0.0.1` and `localhost`
   only (`NSExceptionDomains`; no `NSAllowsArbitraryLoads`, no `NSAllowsLocalNetworking`);
@@ -2529,16 +2575,14 @@ host, so the inspector, the log stream and the CLI can be exercised (and measure
   that matters, and the sample does not use that name). The simulator build excludes `x86_64`
   (`EXCLUDED_ARCHS[sdk=iphonesimulator*]`), since the framework has only an `iosSimulatorArm64`
   slice and a Release build otherwise builds, and fails on, every architecture.
-  `IOSApp.init` calls `Hopi.shared.start()` first thing, the same line in every
-  configuration (O8; before it, `Hopi.shared.start { … }` inside `#if HOPI`, a Swift condition
-  `project.yml` derived from `HOPI_ENABLED`): a Debug build starts Hopi with `sample/shared`'s
-  `hopi { }` block, a Release build does nothing. The giant-body caps are build properties now
+  `IOSApp.init` calls `Hopi.shared.start()` first thing, inside `#if DEBUG` (since 0.3.0; from O8 to
+  0.2.0 the same line ran in every configuration, against a stub in Release): a Debug build starts Hopi
+  with `sample/shared`'s `hopi { }` block, a Release build has neither the call nor `Hopi`. The giant-body caps are build properties now
   (`-Psample.maxBodyBytes=N`, as on Android), no longer the launch arguments
   `-maxBodyBytes`/`-maxTotalBytes`, which only set the Ktor plugin's caps (nothing on iOS).
   `project.yml` sets no Hopi setting; its build phase runs `embedAndSignAppleFrameworkForXcode`,
-  passing `SAMPLE_GRADLE_ARGS` if the xcodebuild command line sets it. `hopi-api` is exported in
-  every configuration, since Swift calls `HopiRules.shared` (and it holds `HopiPerf`, which Swift
-  does not call).
+  passing `SAMPLE_GRADLE_ARGS` if the xcodebuild command line sets it. Swift's `HopiRules.shared`
+  calls need `hopi-api`, which only the Debug framework exports, so they are inside `#if DEBUG` too.
   `ThirdPartySDK.swift` stands in for an SDK the app does not own: plain Swift, no Kotlin import, `URLSession.shared` with a completion
   handler, an ephemeral session with its own data delegate uploading JSON, and `data(for:)`,
   `upload(for:from:)` and `bytes(for:)`; the launch argument `-thirdPartySDK` runs it
@@ -2555,12 +2599,13 @@ host, so the inspector, the log stream and the CLI can be exercised (and measure
   `CaptureVerification.swift` (launch arguments `-verifyCapture`, `-captureBench <spec>`,
   `-idleCPU S`) and `-ktorVerify` (`KtorVerify.kt`, iosMain) drive the end-to-end check in
   `benchmark/urlsession/e2e/`; `xcodebuild ... SAMPLE_GRADLE_ARGS=-Phopi.enabled=false` builds
-  the Debug app with no runtime (the thin Ktor plugin and `hopi-api`) and without `hopi-start`
-  (its `Hopi.start()` does nothing), for A/B runs at the same optimisation level (the
-  scripts' `nohopi` arm).
-- **Rules scenarios.** `sample/shared` depends on `hopi-api` in every build, as `api` so the
-  Android app names it too; the iOS framework exports it for Swift.
-  `RulesVerify.kt` (commonMain) runs the self-test over a list of `RulesTarget`s, each a way of
+  a Debug framework without Hopi, for A/B runs at the same optimisation level (the
+  scripts' `nohopi` arm); it declares no `Hopi`, so that build also passes
+  `'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG NO_HOPI'`: the sample's own `NO_HOPI` compiles out the
+  Swift calls into Hopi and keeps the rest of the Debug-only code.
+- **Rules scenarios.** Debug-only code, on `hopi-api`: `debugImplementation` in the Android app,
+  added and exported for Swift by the plugin in an iOS Debug build.
+  `RulesVerify.kt` runs the self-test over a list of `RulesTarget`s, each a way of
   sending a request named by the source that records it: for each target, a mock, every fail
   kind, a before-request delay, a delayed mock, a request edit (path `/missing` to `/echo` plus a
   header, which the echo shows), a request body edit, a response edit (expected unsupported, and
@@ -2570,10 +2615,9 @@ host, so the inspector, the log stream and the CLI can be exercised (and measure
   the line notes the status expected), each rule limited to the target's
   source and to its own `rv=<target>-<scenario>` query key and removed again afterwards; one
   `{"rules":…,"ok":…}` line per scenario and a `{"rules":"done","failed":N}` line under
-  `HopiSample` (stdout on iOS). A build with no runtime registered (a Release build,
-  `-Phopi.enabled=false`, or `hopi { enabled = false }`) answers `"ok":false` everywhere, the
-  control; on iOS a Debug app built that way (`-Phopi.enabled=false`) is still a Debug binary, so its first rule also writes
-  the one `NSLog` line of a rule added with no runtime.
+  `HopiSample` (stdout on iOS). A debug build with no runtime registered (on Android
+  `hopi { enabled = false }`) answers `"ok":false` everywhere, the
+  control; a Release build, and an iOS build with `-Phopi.enabled=false`, have no rules scenarios.
   `runRulesTargets` instead sends a GET of `/json`, a GET of `/missing` and a POST of `/echo`
   tagged `rv=host-<target>` per target, for rules the host adds with the CLI or the desktop. Android (`--es rulesVerify all`, `--es rulesTargets all`, and
   the Diagnostics buttons "Rules self-test", "Rules targets"): the targets are the Ktor plugin (a
@@ -2774,7 +2818,7 @@ Hopi rejects each of them:
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | Many monitors on by default (FPS, CPU, memory, leaks, UI tree)   | Each tool a module of its own, in debug builds only: network capture is on by default there, every performance monitor off until started, each on its own |
 | Polling timers sampling the app continuously                     | **No timers, no polling, no periodic work anywhere.** Everything is event-driven |
-| Global interception that re-sends every request through a `URLProtocol` | Observe only, unless a rule the developer added applies: a rule's `URLProtocol` claims only the requests a mock or fail rule matches and answers them itself, re-issuing nothing, and with no rule a task of a session created after `start()` costs one `canInitWithTask:` answer; every other recorder pays one volatile read. The OkHttp before-response wait checks for cancel every 50 ms only while a delayed request waits. Global capture exists, but only after an explicit start (`Hopi.shared.start`) in a debug build, never in release (no `hopi-start` and no runtime there, checked, and the iOS release guard fails a Release framework that would link one). It re-issues nothing, replaces method implementations only on `NSURLSessionTask`, `NSURLSession`'s upload factories (with rules on, also its session factory, and its task factories once an edit or delay rule was added) and CFNetwork's connection class (never an app or SDK class), adds no method, copies no bytes on the app's threads, and wakes nothing while no request runs. On Android, global capture exists only in debuggable variants of an app that applies `io.github.felipekoga.hopi` (a release variant gets no runtime, and its release guard fails a build that resolves one): it rewrites at build time one call inside OkHttp's `RealCall` and the `java.net.URL` connection call sites, adds no method, field or interface to any class (one annotation on `RealCall`), changes no list or object the app reads except the delegating bodies and connection wrappers it hands on, and wakes nothing while no request runs |
+| Global interception that re-sends every request through a `URLProtocol` | Observe only, unless a rule the developer added applies: a rule's `URLProtocol` claims only the requests a mock or fail rule matches and answers them itself, re-issuing nothing, and with no rule a task of a session created after `start()` costs one `canInitWithTask:` answer; every other recorder pays one volatile read. The OkHttp before-response wait checks for cancel every 50 ms only while a delayed request waits. Global capture exists, but only after an explicit start (`Hopi.shared.start`) in a debug build, never in release (no Hopi module there, and the iOS release guard fails a Release framework that would link one). It re-issues nothing, replaces method implementations only on `NSURLSessionTask`, `NSURLSession`'s upload factories (with rules on, also its session factory, and its task factories once an edit or delay rule was added) and CFNetwork's connection class (never an app or SDK class), adds no method, copies no bytes on the app's threads, and wakes nothing while no request runs. On Android, global capture exists only in debuggable variants of an app that applies `io.github.felipekoga.hopi` (a release variant gets no Hopi module, and its release guard fails a build that resolves one): it rewrites at build time one call inside OkHttp's `RealCall` and the `java.net.URL` connection call sites, adds no method, field or interface to any class (one annotation on `RealCall`), changes no list or object the app reads except the delegating bodies and connection wrappers it hands on, and wakes nothing while no request runs |
 | UI/overlay work on the main thread while the app runs            | No Hopi UI in the app: the macOS viewer and the CLI run on the developer's machine |
 | Formatting and storing everything eagerly                        | Capture raw bytes only; decode, pretty-print, encode only when a screen, log line, or agent asks |
 

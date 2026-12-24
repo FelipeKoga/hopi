@@ -61,7 +61,7 @@ internal fun runCli(argv: List<String>, environment: CliEnvironment): Int {
     val out = LineOutput(environment.stdout)
     return try {
         when (val invocation = parseInvocation(argv)) {
-            Invocation.Help -> out.line(USAGE_TEXT)
+            is Invocation.Help -> out.line(usageText(invocation.topic))
             is Invocation.Run -> Cli(environment, out, invocation.args).run()
         }
         out.flush()
@@ -74,8 +74,14 @@ internal fun runCli(argv: List<String>, environment: CliEnvironment): Int {
         if (argv.firstOrNull() == "diagnose") {
             val exit = (e as? CliException)?.exitCode ?: ExitCode.NOT_REACHABLE
             val error = JsonWriter().beginObject().field("type", "error").field("version", 1)
-                .field("exit", exit).field("code", ExitCode.name(exit)).endObject().toString()
-            printError(environment.stderr, error)
+                .field("exit", exit).field("code", ExitCode.name(exit))
+            // Keep hints fixed. App names, command arguments and exception text stay private.
+            when (e) {
+                is MissingDiagnosticJson -> error.field("hint", "Use hopi diagnose --json")
+                is AmbiguousTargetException -> error.field("hint", "Run hopi apps and select one target")
+                else -> if (exit == ExitCode.USAGE) error.field("hint", "Run hopi diagnose --help")
+            }
+            printError(environment.stderr, error.endObject().toString())
             return exit
         }
         if (e !is CliException) throw e
@@ -88,7 +94,7 @@ internal fun runCli(argv: List<String>, environment: CliEnvironment): Int {
         if ("--json" in argv) {
             printError(environment.stderr, errorLine(e))
         } else {
-            val hint = if (e.exitCode == ExitCode.USAGE) " (see hopi --help)" else ""
+            val hint = if (e.exitCode == ExitCode.USAGE) usageHint(argv) else ""
             printError(environment.stderr, "hopi: ${e.message}$hint")
         }
         e.exitCode
@@ -120,6 +126,8 @@ private fun errorLine(e: CliException): String {
 
 /** Several apps answer and the command line names none of them. */
 internal class AmbiguousTargetException(val apps: List<FoundApp>, message: String) : CliException(ExitCode.USAGE, message)
+
+internal class MissingDiagnosticJson : CliException(ExitCode.USAGE, "diagnose requires --json")
 
 private fun appLine(app: FoundApp): String = JsonWriter().beginObject()
     .field("type", "app")
@@ -669,7 +677,8 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
                 } else if (reply.json.bool("enabled") == true) {
                     "rules and their bodies are saved across restarts"
                 } else {
-                    "rules are not saved: they are gone when the app restarts"
+                    "rules are not saved or restored. Any previous file stays on disk. " +
+                        "--on replaces it with current rules or deletes it if there are none."
                 },
             )
         }
@@ -796,6 +805,8 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         } else {
             if (kept.isEmpty()) {
                 out.line(if (filter != null) "no matching transactions" else "no transactions")
+            } else if ("--brief" in args.switches) {
+                kept.forEach { out.line(Render.brief(it.json)) }
             } else {
                 Render.table(listOf(Render.SUMMARY_HEADER) + kept.map { Render.summaryCells(it.json) }).forEach(out::line)
             }
@@ -807,19 +818,24 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
     private fun compact(reply: Reply): String = CliJson.write(CliJson.withoutNulls(reply.json))
 
     /** The newest [limit] summaries above `--since` that pass [filter]; `list` was sent with the handshake. */
-    private fun summaries(client: BridgeClient, filter: TransactionFilter?, limit: Int, since: Long = args.since): ArrayDeque<Reply> {
-        val kept = ArrayDeque<Reply>()
-        var after = since
+    private fun summaries(client: BridgeClient, filter: TransactionFilter?, limit: Int): ArrayDeque<Reply> =
+        summaries(client, filter, limit) { it }
+
+    private fun <T> summaries(client: BridgeClient, filter: TransactionFilter?, limit: Int, decode: (Reply) -> T): ArrayDeque<T> {
+        val kept = ArrayDeque<T>()
+        var after = args.since
         while (true) {
             var page = 0
             while (true) {
                 val reply = client.reply()
                 if (reply.type == "end") break
-                if (reply.type != "transaction") continue
+                if (reply.type != "transaction") throw notReachable("unexpected reply to list")
+                val summary = decode(reply)
                 page++
-                after = reply.json.long("id") ?: after
+                after = reply.json.long("id")?.takeIf { it > after }
+                    ?: throw notReachable("invalid transaction ID in list")
                 if (filter != null && !filter.matches(reply.json)) continue
-                kept.addLast(reply)
+                kept.addLast(summary)
                 if (kept.size > limit) kept.removeFirst()
             }
             if (page < MAX_LIMIT) return kept
@@ -875,11 +891,15 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         val filter = TransactionFilter.of(args)
         val limit = if (args.values["--limit"] != null) args.limit else MAX_LIMIT
         val result = withBridge(listRequest(args.since)) { client ->
-            val transactions = summaries(client, filter, limit).mapNotNull { BridgeDecoder.summary(it.json, startedAtFallback = 0) }
+            val transactions = summaries(client, filter, limit) {
+                BridgeDecoder.summary(it.json, startedAtFallback = 0)
+                    ?: throw notReachable("invalid transaction summary during export")
+            }
             val fetch = { id: Long ->
                 client.send(BridgeClient.request("get").field("id", id).endObject().toString())
                 try {
-                    BridgeDecoder.detail(client.reply().json)
+                    BridgeDecoder.detail(client.reply().json)?.takeIf { it.id == id }
+                        ?: throw notReachable("invalid detail for transaction $id during export")
                 } catch (e: CliException) {
                     if (e.exitCode != ExitCode.NOT_FOUND) throw e
                     null
@@ -890,7 +910,7 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
                 SessionExport.write(format, transactions, Redactor.Disabled, out.writer(), fetch, creatorVersion = "hopi-cli")
             } else {
                 val written = try {
-                    Files.newBufferedWriter(output, Charsets.UTF_8).use { file ->
+                    writeExportFile(output, environment.host.shutdownHooks) { file ->
                         SessionExport.write(format, transactions, Redactor.Disabled, file, fetch, creatorVersion = "hopi-cli")
                     }
                 } catch (e: IOException) {
@@ -1121,6 +1141,7 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
             )
         }
         if (reply.type != "transaction") throw notReachable("unexpected reply from the bridge: ${reply.type?.let(::visible)}")
+        if (reply.json.long("id") != args.id) throw notReachable("unexpected transaction ID in get")
         reply
     }
 

@@ -11,6 +11,8 @@ import androidx.activity.enableEdgeToEdge
 import dev.koga.fakesdk.FakeSdk
 import dev.koga.hopi.api.HopiInternalApi
 import dev.koga.hopi.api.HopiRuntimes
+import dev.koga.hopi.ktor.Hopi
+import dev.koga.hopi.ktor.HopiLogSink
 import dev.koga.hopi.rules.HopiRules
 import dev.koga.hopi.rules.HopiSource
 import java.io.IOException
@@ -119,7 +121,8 @@ class MainActivity : ComponentActivity() {
         // The plugin adds Hopi's runtimes to debuggable variants only, whatever -Phopi.enabled says:
         // the network status says whether capture runs (the provider started it before the
         // application was created), for the Diagnostics caption and the evidence lines.
-        SampleBuild.androidCaptureStarted = HopiRuntimes.networkStarted
+        SampleBuild.inspector = Inspector
+        SampleBuild.captureStarted = HopiRuntimes.networkStarted
         if (intent.hasExtra(MAX_BODY_BYTES_EXTRA)) {
             SampleHttp.maxBodyBytes = intent.getLongExtra(MAX_BODY_BYTES_EXTRA, 0L).takeIf { it > 0 }
         }
@@ -127,6 +130,14 @@ class MainActivity : ComponentActivity() {
             SampleHttp.maxTotalBytes = intent.getLongExtra(MAX_TOTAL_BYTES_EXTRA, 0L).takeIf { it > 0 }
         }
         // Created with the first activity, so the first request does not pay for creating the client.
+        SampleHttp.configureClient = {
+            install(Hopi) {
+                logSink = HopiLogSink.Summary
+                agentBridge = true
+                SampleHttp.maxBodyBytes?.let { maxBodyBytes = it }
+                SampleHttp.maxTotalBytes?.let { maxTotalBytes = it }
+            }
+        }
         SampleHttp.start()
         // `am start … --es selfCheck <process name>` runs the self-check against that app's bridge
         // at launch: from a second install (another uid) it must be refused.
@@ -151,6 +162,7 @@ class MainActivity : ComponentActivity() {
             ?: selfCheck.takeIf { runSelfCheckNow }
         setContent {
             SampleApp(
+                debug = true,
                 platformActions = listOf(selfCheck, capture, rulesVerify, rulesTargets),
                 launchAction = launchAction,
                 perfVerify = intent.getStringExtra(PERF_VERIFY_EXTRA),

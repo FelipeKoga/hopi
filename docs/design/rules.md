@@ -1,5 +1,9 @@
 # Design: Hopi Rules (mock, delay, fail, edit)
 
+> **Mobile builds since 0.3.0.** The [production isolation guide](production-isolation.md)
+> supersedes earlier release instructions here. Keep the API, Ktor adapter, runtime and Swift
+> startup in Debug only.
+
 Status: built (2026-10-25); device verification, the performance plan and the "As built" notes
 are pending (docs/ROADMAP.md). The roadmap item "Rules: mock, edit". A rule
 matches a request and changes what happens to it: the app gets a made-up response (**mock**), the
@@ -33,12 +37,9 @@ Goals:
   on every source.
 - **Bounded cost with rules.** At most 64 rules, compiled at `add` time, matched without
   backtracking blow-up. A request that matches nothing costs a stated, measured number.
-- **Zero production impact.** The engine lives in `hopi-core`, which a release build does not
-  contain. The consumer API (`HopiRules`) had a noop twin with the same API that did nothing until
-  the runtime-split plan's stage 7 (2026-10-28); since then it lives in `hopi-api`, the same in every build, which
-  stores nothing until a debug build registers core's rules runtime. Release builds hold no rule
-  engine or runtime, and the release checks prove it; `HopiRules`' builders still run the block
-  and copy what they are given (see "In-process API").
+- **Zero production impact.** Since 0.3.0 [mobile release builds](production-isolation.md)
+  exclude both the engine in `hopi-core` and the consumer API in `hopi-api`. Keep rules and
+  their builders in Debug sources.
 - **Offline.** Nothing is sent anywhere and no new transport is opened. Rules are kept across
   restarts, bodies included, in the app's private storage, on by default (see "Persistence"); blobs
   stay in memory only.
@@ -981,23 +982,23 @@ rebuild first fails the agent use case; the switch exists for the app whose code
 | Module | Content |
 | --- | --- |
 | `hopi-core` | `RuleEngine`, specs, compiled rules, matcher, the tree parser, bridge commands, record fields, and since the runtime-split plan's stage 7 the rules runtime behind `HopiRules` (`ApiRules`), registered first by the start sequence (all `@HopiInternalApi`) |
-| `hopi-api` (since stage 7) | `HopiRules` and its builders, in every build: no dependency at all; with no runtime registered every call returns `-1`, `false` or an empty list and stores nothing; targets android, iosArm64, iosSimulatorArm64, jvm |
+| `hopi-api` (since stage 7) | `HopiRules` and its builders, Debug only: no dependency at all; with no runtime registered every call returns `-1`, `false` or an empty list and stores nothing; targets android, iosArm64, iosSimulatorArm64, jvm |
 | `hopi-network` | The per-source application above, the Ktor plugin's recorder included (its `androidAndJvmMain` since the runtime-split plan's stage 10, when it moved there from `hopi-ktor`); the ObjC protocol, factory hooks and C matcher live in `hopi-network`'s ObjC library next to the capture code (core's until the runtime-split plan's stage 9), the hit counters in core's `hopi_hits` library |
-| `hopi-ktor` (thin since stage 10) | No rule code: the plugin, its `HopiConfig.rules` (read by the recorder) and the hooks interface the recorder implements; in every build, release included |
+| `hopi-ktor` (thin since stage 10) | No rule code: the plugin, its `HopiConfig.rules` (read by the recorder) and the hooks interface the recorder implements; Debug only since 0.3.0 |
 | `hopi-connect`, `hopi-cli`, `hopi-desktop`, `hopi-ui` | Surfaces (`hopi-ui`: the desktop viewer's screens since the runtime-split plan's stage 5) |
 
-Since the runtime-split plan's stage 7 (2026-10-28) `hopi-rules` and `hopi-rules-noop` are gone:
-the Gradle plugin holds `hopi-api` at its own version in debuggable variants (its functional test
-finds `hopi-api` in both APKs), and `hopi-api`'s ABI dump is the consumer API alone (its
+**Historical checks through 0.2.0.** Stage 7 of the runtime-split plan (2026-10-28) removed `hopi-rules` and `hopi-rules-noop`.
+The Gradle plugin held `hopi-api` at its own version in debuggable variants (its functional test
+found `hopi-api` in both APKs), and `hopi-api`'s ABI dump held the consumer API alone (its
 `@HopiInternalApi` declarations excluded), the declarations `hopi-rules` had. KMP shared modules
-take `hopi-api` in every build and export it from the iOS framework. The sample's release checks
+took `hopi-api` in every build and exported it from the iOS framework. The sample's release checks
 then expected `:hopi-api` on the release classpath where they had expected `:hopi-rules-noop`,
 `verifyDebugCapture` `:hopi-api` where it expected `:hopi-rules`, and
 `verifyIosReleaseExcludesCapture` was unchanged. Since stage 9 (2026-10-29) one release check,
-`verifyReleaseHasNoRuntime`, expects exactly `:hopi-api` and `:hopi-ktor-noop` there (since stage
-10, `:hopi-api` and the thin `:hopi-ktor`), both release guards refuse `hopi-core`, the engine's
+`verifyReleaseHasNoRuntime`, expected exactly `:hopi-api` and `:hopi-ktor-noop` there (since stage
+10, `:hopi-api` and the thin `:hopi-ktor`), both release guards refused `hopi-core`, the engine's
 module, on a release classpath, and
-`verifyIosReleaseExcludesCapture` also fails on core's `_hopi_hits_` (ARCHITECTURE, "Release
+`verifyIosReleaseExcludesCapture` also failed on core's `_hopi_hits_` (ARCHITECTURE, "Release
 guards").
 
 The knock-ons as built on 2026-10-25, before stage 7 (history):

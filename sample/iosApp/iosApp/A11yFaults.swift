@@ -1,3 +1,4 @@
+#if DEBUG
 import SwiftUI
 import UIKit
 
@@ -156,3 +157,4 @@ private struct SwiftUIFaults: View {
         .background(Color.white)
     }
 }
+#endif

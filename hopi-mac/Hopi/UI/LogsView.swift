@@ -297,7 +297,7 @@ struct LogsView: View {
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             do {
-                try Data(text.utf8).write(to: url, options: .atomic)
+                try Export.save(Data(text.utf8), to: url)
             } catch {
                 NSAlert(error: error).runModal()
             }

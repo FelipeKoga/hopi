@@ -39,6 +39,7 @@ import java.io.OutputStream
 import java.net.ServerSocket
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -46,6 +47,7 @@ import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -308,6 +310,13 @@ class CliBridgeTest {
             val choices = parse(runCapturing("list", "--json", jvmBridgeRoot = root).stderr.trim())
             assertEquals("usage", choices["code"]!!.jsonPrimitive.content)
             assertEquals(setOf(APP, "dev.koga.other"), choices["apps"]!!.jsonArray.map { it.jsonObject["app"]!!.jsonPrimitive.content }.toSet())
+            val diagnostic = runCapturing("diagnose", "--json", jvmBridgeRoot = root)
+            assertEquals(ExitCode.USAGE, diagnostic.exitCode)
+            assertEquals("", diagnostic.stdout)
+            assertEquals(
+                """{"type":"error","version":1,"exit":1,"code":"usage","hint":"Run hopi apps and select one target"}""",
+                diagnostic.stderr.trim(),
+            )
         } finally {
             second.close()
         }
@@ -339,6 +348,72 @@ class CliBridgeTest {
         // get --json is the same line, without its null fields.
         assertEquals(cli("get", missing.id.toString(), "--bridge-file", bridgeFile, "--json").lines.map(::parse), ndjson.lines.map { CliJson.withoutNulls(parse(it)) })
         assertTrue("--format must be har or ndjson" in cli("export", "--bridge-file", bridgeFile, "--format", "csv").stderr)
+    }
+
+    @Test
+    fun outputPublishesTheSameBytesAsStdoutAndReplacesPublicFilesPrivately() {
+        postUser()
+        val target = root.resolve("session")
+        val posix = "posix" in root.fileSystem.supportedFileAttributeViews()
+        for (format in listOf("har", "ndjson")) {
+            val args = arrayOf("export", "--bridge-file", bridgeFile, "--format", format)
+            val stdout = cli(*args)
+            assertEquals(ExitCode.OK, stdout.exitCode, stdout.toString())
+            if (posix && Files.exists(target)) {
+                Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("rw-r--r--"))
+            }
+            val run = cli(*args, "--output", target.toString())
+            assertEquals(ExitCode.OK, run.exitCode, run.toString())
+            assertEquals("exported 1 transactions to $target", run.lines.single())
+            assertEquals(stdout.stdout, Files.readString(target))
+            if (posix) assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(target)))
+        }
+    }
+
+    @Test
+    fun exportFailureAndShutdownLeaveOnlyThePreviousFile() {
+        val directory = Files.createDirectory(root.resolve("exports"))
+        val target = Files.writeString(directory.resolve("session.har"), "previous")
+        val hooks = RecordingShutdownHooks()
+        for (shutdown in listOf(false, true)) {
+            assertFailsWith<IOException> {
+                writeExportFile(target, hooks) { writer ->
+                    writer.write("partial")
+                    writer.flush()
+                    assertEquals("previous", Files.readString(target))
+                    val temporary = Files.list(directory).use { it.toList() }.single { it != target }
+                    if ("posix" in root.fileSystem.supportedFileAttributeViews()) {
+                        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(temporary)))
+                    }
+                    if (!shutdown) throw IOException("failed to fetch the next detail")
+                    hooks.active.single().run()
+                    assertFalse(Files.exists(temporary))
+                }
+            }
+            assertTrue(hooks.active.isEmpty())
+            assertEquals(listOf(target), Files.list(directory).use { it.toList() })
+            assertEquals("previous", Files.readString(target))
+        }
+    }
+
+    @Test
+    fun exportRefusesDirectoriesAndLinksWithoutFollowingThem() {
+        fun attempt(path: Path) {
+            val run = cli("export", "--bridge-file", bridgeFile, "--output", path.toString())
+            assertEquals(ExitCode.USAGE, run.exitCode, run.toString())
+            assertEquals("", run.stdout)
+        }
+        attempt(root)
+        if ("posix" in root.fileSystem.supportedFileAttributeViews()) {
+            val original = Files.writeString(root.resolve("original"), "previous")
+            val link = Files.createSymbolicLink(root.resolve("session.har"), original)
+            attempt(link)
+            assertTrue(Files.isSymbolicLink(link))
+            assertEquals("previous", Files.readString(original))
+            Files.delete(original)
+            attempt(link)
+            assertFalse(Files.exists(original))
+        }
     }
 
     @Test
@@ -645,7 +720,10 @@ class CliBridgeTest {
         val run = cli("list", "--bridge-file", bridgeFile, "--limit", "0")
         assertEquals(ExitCode.USAGE, run.exitCode)
         assertEquals("", run.stdout)
-        assertEquals(listOf("hopi: --limit must be 1..10000 (see hopi --help)"), run.stderr.lines().filter { it.isNotEmpty() })
+        assertEquals(listOf("hopi: --limit must be 1..10000 (see hopi list --help)"), run.stderr.lines().filter { it.isNotEmpty() })
+        assertTrue(cli("rules", "persist", "--bad").stderr.contains("(see hopi rules persist --help)"))
+        assertTrue(cli("rules", "bad").stderr.contains("(see hopi rules --help)"))
+        assertTrue(cli("bad").stderr.contains("(see hopi --help)"))
     }
 
     @Test

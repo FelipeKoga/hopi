@@ -24,6 +24,11 @@ Full base check, the CI's (slow; needs the iOS simulator). Run it before a PR:
 
 macOS viewer changes: `cd hopi-mac && xcodebuild -project Hopi.xcodeproj -scheme Hopi -configuration Debug -derivedDataPath build build`.
 
+Check the sample's iOS Debug framework in a separate Gradle invocation. CI also checks a Debug
+consumer in `compat/run.sh`.
+
+    ./gradlew -Phopi.enabled=true :sample:shared:verifyIosDebugIncludesCapture
+
 ## See a change running (viewer, CLI)
 
 The viewer and the CLI need a live debug app with traffic. With the Android emulator:
@@ -53,7 +58,8 @@ permission). The accessibility tree is also the proof of the screen when `screen
 ## Rules
 
 - A public API change updates its ABI dump: `./gradlew updateLegacyAbi`, and commit the dump.
-- Release builds link no runtime: `verifyReleaseHasNoRuntime` and `verifyIosReleaseExcludesCapture`
+- Android and iOS release builds must contain no Hopi code, including the API and Ktor plugin.
+  Both `verifyReleaseHasNoRuntime` and `verifyIosReleaseExcludesCapture`
   must keep passing. Credentials stay redacted on every surface.
 - A new tool is its own runtime module, off by default (`docs/ROADMAP.md`), with its data on the
   log line, the bridge/CLI and the macOS viewer.

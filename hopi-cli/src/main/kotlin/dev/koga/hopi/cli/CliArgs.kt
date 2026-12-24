@@ -17,7 +17,7 @@ internal enum class Command(val wireName: String, val ids: Ids, val flags: Set<S
     Apps("apps", Ids.NONE, setOf("--json", "--platform", "--device", "--no-trust-host-simulator")),
     Diagnose("diagnose", Ids.NONE, TARGET_FLAGS + "--json"),
     Timeline("timeline", Ids.NONE, TARGET_FLAGS + setOf("--json", "--limit", "--source", "--grep")),
-    List("list", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--json", "--limit", "--since")),
+    List("list", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--json", "--brief", "--limit", "--since")),
     Tail("tail", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--json", "--since", "--full-bodies", "--max", "--duration")),
     Get("get", Ids.ONE, TARGET_FLAGS + setOf("--json", "--body", "--max-body", "--headers-only")),
     Wait("wait", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--json", "--since", "--timeout")),
@@ -94,6 +94,7 @@ internal val REPEATABLE: Set<String> = setOf(
 
 /** Flags without a value. */
 private val SWITCHES = setOf(
+    "--brief",
     "--json", "--no-trust-host-simulator", "--disabled", "--allow-other-origin", "--full-bodies", "--headers-only", "--frames", "--hangs", "--cpu", "--memory", "--no-expiry", "--threads", "--pss", "--samples", "--fps", "--on", "--off",
 )
 
@@ -141,7 +142,7 @@ internal class CliArgs(
 )
 
 internal sealed interface Invocation {
-    object Help : Invocation
+    class Help(val topic: String? = null) : Invocation
 
     class Run(val args: CliArgs) : Invocation
 }
@@ -158,12 +159,12 @@ private val DEVICE_ID = TargetIds.DEVICE
 
 internal fun parseInvocation(argv: kotlin.collections.List<String>): Invocation {
     // Only in a flag's place: `--label -h` is a label, not a request for help.
-    if (argv.isEmpty() || argv[0] in HELP || argv[0] == "help" && argv.size == 1) return Invocation.Help
+    if (argv.isEmpty() || argv[0] in HELP || argv[0] == "help" && argv.size == 1) return Invocation.Help()
     // `a11y` is a command on its own and the noun of `a11y tree`.
     val eventsSub = argv[0] == "events" && argv.getOrNull(1) in EVENT_SUBCOMMANDS
     val logsSub = argv[0] == "logs" && argv.getOrNull(1) in LOG_SUBCOMMANDS
     val twoWords = argv[0] in NOUNS || eventsSub || logsSub || argv[0] == "a11y" && argv.getOrNull(1) == "tree"
-    if (twoWords && argv.getOrNull(1) in HELP) return Invocation.Help
+    if (twoWords && argv.getOrNull(1) in HELP) return Invocation.Help(argv[0])
     val name = if (twoWords) argv[0] + " " + (argv.getOrNull(1) ?: throw usageError("${argv[0]} needs a subcommand")) else argv[0]
     val command = Command.entries.firstOrNull { it.wireName == name }
         ?: throw usageError("unknown command '$name'")
@@ -175,7 +176,7 @@ internal fun parseInvocation(argv: kotlin.collections.List<String>): Invocation 
     var i = if (twoWords) 2 else 1
     while (i < argv.size) {
         val arg = argv[i++]
-        if (arg in HELP) return Invocation.Help
+        if (arg in HELP) return Invocation.Help(command.wireName)
         if (!arg.startsWith("--")) {
             if (command.ids == Ids.NONE || command.ids == Ids.ONE && positional.isNotEmpty()) {
                 throw usageError("unexpected argument '$arg' for ${command.wireName}")
@@ -203,7 +204,8 @@ internal fun parseInvocation(argv: kotlin.collections.List<String>): Invocation 
         }
     }
 
-    if (command == Command.Diagnose && !json) throw usageError("diagnose requires --json")
+    if (command == Command.Diagnose && !json) throw MissingDiagnosticJson()
+    if (json && "--brief" in switches) throw usageError("list takes --brief or --json, not both")
     val bridgeFile = values["--bridge-file"]?.let {
         if (it.isEmpty()) throw usageError("--bridge-file needs a path")
         Paths.get(it)
@@ -255,127 +257,3 @@ internal fun parseInvocation(argv: kotlin.collections.List<String>): Invocation 
         CliArgs(command, app, platform, device, bridgeFile, json, limit, since, ids.firstOrNull() ?: 0L, ids, values, lists, switches),
     )
 }
-
-internal val USAGE_TEXT: String = """
-    |Usage: hopi <command> [options]
-    |
-    |Reads what Hopi records in a running app (HTTP traffic, rules, performance) and drives its
-    |rules and monitors. A debug build serves it unless the app set agentBridge = false.
-    |
-    |Commands:
-    |  devices                 list reachable targets: adb devices, booted iOS simulators, iPhones on USB
-    |  apps                    list the apps whose Hopi bridge answers (Android, simulators, JVM),
-    |                          with the --platform, --device and --app that reach each
-    |  diagnose --json         bounded failure counts and references for one session
-    |  timeline [--source log,network,analytics] [--grep TEXT] [--limit N] [--json]
-    |                          newest matching session rows, oldest first (time does not imply cause)
-    |                          --grep searches the displayed summary only (level, method/status,
-    |                          provider/event name), ignoring case
-    |  list                    the newest transactions (--limit, default $DEFAULT_LIMIT), oldest first
-    |  mark                    the newest transaction id, for --since: N=$(hopi mark), act, hopi wait --since ${'$'}N
-    |  wait [--timeout 30s]    until a transaction passing --url, --method, --status ends, then print it
-    |                          (exit 6 at the timeout); --since N: any after N, ended already or not;
-    |                          else the ones that end after it connects (stderr says when)
-    |  tail [--full-bodies]    transactions as they end, until interrupted, --max N lines or --duration D;
-    |                          --since N replays the retained ones after N first (0: all); with
-    |                          --full-bodies, requests that start while it runs keep whole bodies
-    |                          (8 to 64 MB, by the app's memory), for hopi get while tail runs
-    |  get <id>                one transaction: overview, headers, each body cut to --max-body
-    |                          (default 8k; 0: whole), or --headers-only
-    |  get <id> --body request|response   that body's bytes alone, whole, for jq or a file
-    |                          (exit 3 when there is none)
-    |  curl <id>               the request as a cURL command
-    |  clear                   drop every recorded transaction
-    |  export [--format har|ndjson] [--output FILE]   every retained transaction (or the newest
-    |                          --limit) with headers and bodies, to FILE or stdout: HAR 1.2 (default)
-    |                          or one get --json line each
-    |  viewer                  open the macOS viewer (Hopi.app); with --app it connects to that app
-    |
-    |Rules (a debug build keeps them across restarts, bodies included; see rules persist):
-    |  mock add  --match M --status N [--header 'K: V']... [--body B] [--from <id>] [--delay D]
-    |  mock add  --from <id> [--status N] ...   that request's response, matching its method and
-    |            URL exactly (any query) when --match is left out
-    |  fail add  --match M --with timeout|reset|unknown-host|cancel [--after D]
-    |  delay add --match M [--before-request D] [--before-response D]
-    |  edit add  --match M [--method X] [--host H --port N --allow-other-origin] [--path P] [--set-query k=v]...
-    |            [--remove-query k]... [--set-header 'K: V']... [--add-header 'K: V']...
-    |            [--remove-header K]... [--body B] [--status N] [--set-response-header 'K: V']...
-    |            [--add-response-header 'K: V']... [--remove-response-header K]... [--response-body B]
-    |  rules ls | rm <id>... | clear | enable <id>... | disable <id>... | reset <id>...
-    |  rules set <id>... [--times N|none] [--priority N]   change a rule's limit (none: no limit) or priority
-    |  rules persist [--on|--off]   whether the app saves its rules and their bodies (which can hold
-    |            tokens or personal data) across restarts; on by default. --off stops saving and
-    |            leaves the saved file unread
-    |
-    |  M is '[METHODS ]URL-PATTERN': GET or GET|POST or *, then [scheme://]host[:port]path[?query];
-    |  in a host * matches any run, in a path * one segment and ** any; ?page=2&debug&!trace adds
-    |  query predicates. Every add also takes --query, --match-header 'K: glob', --times N,
-    |  --priority N, --source ktor,okhttp,urlconnection,urlsession, --label TEXT and --disabled.
-    |  --host and --port send the matched requests elsewhere (credentials stay behind): they need
-    |  --allow-other-origin, which an AI agent adds only once its user has agreed.
-    |  B is @file, @- (stdin) or the text itself. D is a duration: 500ms, 2s (at most 120s).
-    |
-    |Performance (the app needs hopi-perf; every monitor is off until started):
-    |  perf start    [--frames] [--hangs [--hang-ms 250]] [--cpu] [--memory] [--interval 1s]
-    |                [--for 10m | --no-expiry]   the app stops them when the lease ends (10m)
-    |  perf stop     [--frames] [--hangs] [--cpu] [--memory]   none named: all, whoever started them
-    |  perf status   one line per monitor: setting, owners and lease, counts
-    |  perf snapshot [--threads] [--pss] [--since SEQ] [--events N|all]   summaries, the newest
-    |                events (20), the top threads
-    |  perf tail     [--since SEQ] [--samples] [--fps] [--threads] [--start hangs,frames] [--max N]
-    |                [--duration D]   events (and samples) from now on (--since 0: the held ones
-    |                first); --start holds monitors until it ends
-    |  hangs         [--since SEQ] [--limit N] [--stack-frames N]   the newest hangs (5), each with its
-    |                main-thread stacks cut to 20 frames (0: all)
-    |
-    |Accessibility (the app needs hopi-a11y in its debug build; Android 14, API 34, or newer, or iOS):
-    |  a11y          check the screen in front: missing labels, touch targets (48 dp Android, 44 pt iOS),
-    |                unlabeled inputs, focus order; Android checks the focused Activity, iOS every window
-    |  a11y tree     that screen's accessibility tree, as a screen reader gets it
-    |
-    |Analytics (the app needs hopi-analytics in its debug build; events come from HopiAnalytics.track):
-    |  events        the newest events (--limit, default $DEFAULT_LIMIT), oldest first: provider, name, params
-    |                and extras with their values; a credential value shows as "<redacted>"
-    |  events tail   events as they are tracked, until interrupted; --since N replays the held ones after N
-    |                first (0: all); --max N lines or --duration D
-    |  events get <seq>   one event with every param and extra on its own line
-    |  events clear  drop every held event
-    |  --provider <p>, --name <n> on events and events tail: only events with that provider or name
-    |
-    |Logs (the app needs hopi-logs in its debug build):
-    |  logs          the newest log lines (--limit, default $DEFAULT_LIMIT), oldest first: seq, time,
-    |                level, tag, message; credential values show as "<redacted>"
-    |  logs tail     lines as they are logged, until interrupted; --since N replays the held ones after N
-    |                first (0: all); --max N lines or --duration D
-    |  logs get <seq>     one line with every field and the whole message
-    |  logs clear    drop every held line
-    |  --level <l> (verbose, debug, info, warn, error, fatal: that one and above), --tag <t> (exact),
-    |  --grep <text> (in the tag or message, any case) on logs and logs tail
-    |
-    |Options:
-    |  --app <id>              applicationId (Android) or bundle id (iOS); when left out, the only
-    |                          app hopi apps finds (with --platform and --device narrowing the search)
-    |  --platform <p>          android, ios or jvm; inferred when only one of adb/simctl has a target
-    |  --device <id>           adb serial, simulator UDID or USB iPhone UDID, when several are attached;
-    |                          an iPhone is picked unnamed only when no adb device or simulator is ready
-    |  --bridge-file <path>    bridge.json of a JVM process (implies --platform jvm)
-    |  --no-trust-host-simulator  refuse an app on a detected APKSim device instead of trusting the
-    |                          host for it (on by default; docs/APKSIM.md)
-    |  --json                  NDJSON output, one object per line (the stable contract for agents);
-    |                          null fields left out; a failure is also one object on stderr:
-    |                          {"type":"error","exit":2,"code":"not_reachable","message":...}
-    |  --limit <n>             list, timeline, export, hangs: at most n, 1..$MAX_LIMIT
-    |  --url <text>            list, tail, export, wait: only URLs containing text (any case)
-    |  --method <M,...>        list, tail, export, wait: only these methods (GET,POST)
-    |  --status <S,...>        list, tail, export, wait: only these codes, classes, failed or pending (404,5xx,failed);
-    |                          list keeps the newest --limit that match
-    |  --since <id>            list, tail, wait, export: only transactions with a greater id;
-    |                          perf snapshot, perf tail, hangs: only events with a greater seq;
-    |                          events, events tail: only analytics events with a greater seq;
-    |                          logs, logs tail: only log lines with a greater seq
-    |  -h, --help              this help
-    |
-    |Exit codes: 0 ok, 1 usage, 2 not reachable (no device, app not running or suspended, bridge
-    |off), 3 not found, 4 unsupported (rules off or absent, no perf monitors in the app, a monitor
-    |the platform lacks, no accessibility audit, no analytics, no logs, or Android older than 14), 5 rejected by the app, 6 timeout (wait).
-""".trimMargin()

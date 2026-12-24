@@ -30,8 +30,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import dev.koga.hopi.perf.HopiMonitor
-import dev.koga.hopi.perf.HopiPerf
 import kotlin.coroutines.resume
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -145,16 +143,10 @@ internal class PerfLabRun(
     private fun wants(step: String) = steps.isEmpty() || step in steps
 
     suspend fun run(): String {
-        HopiPerf.start {
-            frames = true
-            hangs = true
-            cpu = true
-            memory = true
-            hangHeartbeat = heartbeat
-        }
+        inspector?.startMonitors(ALL_MONITORS, heartbeat)
         // The frames monitor attaches with one main-thread message, the sampler takes its first point.
         delay(SETTLE_MS)
-        line("{\"perfLab\":\"start\",\"build\":\"${if (SampleBuild.realHopi) "real" else "nohopi"}\",\"heartbeat\":$heartbeat,\"running\":\"${HopiPerf.running.joinToString(",")}\"}")
+        line("{\"perfLab\":\"start\",\"build\":\"${if (SampleBuild.captureStarted) "real" else "nohopi"}\",\"heartbeat\":$heartbeat,\"running\":\"${inspector?.running.orEmpty().joinToString(",")}\"}")
         if (wants("jank")) {
             for (ms in listOf(20L, 50L, 100L)) {
                 val from = labWallMs()
@@ -214,7 +206,7 @@ internal class PerfLabRun(
         }
         // A final second with frames, so the last janky second is closed when the host reads it.
         repeat(3) { withFrameNanos { tick.intValue++ } }
-        val done = "{\"perfLab\":\"done\",\"running\":\"${HopiPerf.running.joinToString(",")}\",\"at\":${labWallMs()}}"
+        val done = "{\"perfLab\":\"done\",\"running\":\"${inspector?.running.orEmpty().joinToString(",")}\",\"at\":${labWallMs()}}"
         line(done)
         return done
     }
@@ -263,8 +255,8 @@ internal fun PerfLabScreen(verify: Set<String>?, onVerifyStarted: () -> Unit, on
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
-        HopiPerf.screen("PerfLab")
-        onDispose { HopiPerf.screen(null) }
+        inspector?.screen("PerfLab")
+        onDispose { inspector?.screen(null) }
     }
     fun launchRun(only: Set<String>) {
         if (busy) return
@@ -304,16 +296,20 @@ internal fun PerfLabScreen(verify: Set<String>?, onVerifyStarted: () -> Unit, on
                     lines.add(json)
                 },
             )
-            Caption("Monitors running: ${HopiPerf.running.joinToString().ifEmpty { "none" }} · frame ${tick.intValue}")
+            Caption("Monitors running: ${inspector?.running.orEmpty().joinToString().ifEmpty { "none" }} · frame ${tick.intValue}")
             SampleButton("Run every injection", enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { launchRun(emptySet()) })
             for ((label, step) in LAB_STEPS) {
                 SampleButton(label, primary = false, enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { launchRun(setOf(step)) })
             }
-            SampleButton("Stop every monitor", primary = false, modifier = Modifier.fillMaxWidth(), onClick = { HopiPerf.stop() })
-            Caption(
-                "Each run starts every monitor (frames, hangs, CPU, memory) and leaves them running. " +
-                    "Read the result in the macOS viewer's Perf panel, with `hopi perf snapshot` or `hopi hangs`.",
-            )
+            if (SampleBuild.captureStarted) {
+                SampleButton("Stop every monitor", primary = false, modifier = Modifier.fillMaxWidth(), onClick = { inspector?.stopMonitors() })
+                Caption(
+                    "Each run starts every monitor (frames, hangs, CPU, memory) and leaves them running. " +
+                        "Read the result in the macOS viewer's Perf panel, with `hopi perf snapshot` or `hopi hangs`.",
+                )
+            } else {
+                Caption("This build runs the workloads without performance monitors.")
+            }
             lines.forEach { Body(it) }
         }
     }
@@ -339,9 +335,10 @@ private val LAB_STEPS = listOf(
 internal fun parsePerfLabSteps(spec: String): Set<String> =
     spec.split(',').map { it.trim() }.filterTo(mutableSetOf()) { it.isNotEmpty() && it != "all" }
 
-/** Lets [HopiMonitor] names on the lab's command lines read as the bridge's (`frames`, `hangs`, `cpu`, `memory`). */
-internal fun parseMonitors(spec: String?): Set<HopiMonitor> = when (spec?.trim()) {
+private val ALL_MONITORS = setOf("frames", "hangs", "cpu", "memory")
+
+internal fun parseMonitors(spec: String?): Set<String> = when (spec?.trim()) {
     null, "", "none" -> emptySet()
-    "all" -> HopiMonitor.entries.toSet()
-    else -> spec.split(',').mapNotNullTo(mutableSetOf()) { name -> HopiMonitor.entries.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) } }
+    "all" -> ALL_MONITORS
+    else -> spec.split(',').map { it.trim().lowercase() }.filterTo(mutableSetOf()) { it in ALL_MONITORS }
 }

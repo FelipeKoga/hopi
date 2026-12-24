@@ -3,9 +3,22 @@
 ## Rules
 
 The first enabled rule that matches a request wins (higher `--priority` first, then the newest).
-Only the layer that records the request applies it, so a rule never applies twice. Rules live in
-the app's memory only. An app restart removes them. `hopi clear` keeps them; `hopi rules clear`
-removes them.
+Only the recording layer applies a rule. Since 0.2.0, Hopi keeps rules and their bodies across restarts
+by default. Check `hopi rules persist` and `hopi rules ls` before changing anything.
+
+- Use **Keep After Restart** in the viewer or `hopi rules persist --off` / `--on` when the user
+  wants to change persistence for the app. The choice survives a restart. Turning it off leaves
+  active rules in memory and the saved file on disk, unread at startup. Turning it back on saves
+  the current set over that file or deletes it if the set is empty. A build with
+  `persistRules = false` leaves existing files untouched and disables the switch.
+- Saved values include headers and bodies as supplied. `--from` can copy original bytes even
+  when the CLI displays a masked field. Prefer synthetic fixtures for tests.
+- For a temporary intervention use a narrow match, a unique label and a hit limit. Check
+  `hopi rules ls --json` after a restart to identify the rule again. IDs can change, hit counts
+  reset and exhausted rules are omitted from storage. Remove only your temporary rule with
+  `hopi rules rm <id>`. Keep rules the user wants to reuse.
+- `hopi clear` removes traffic. `hopi rules clear` removes **all** active rules, including
+  the user's, and clears the saved set when saving is on. Use it only on explicit request.
 
 ### Commands
 
@@ -20,6 +33,7 @@ edit add  --match M [--method X] [--path P] [--set-query k=v]... [--remove-query
           [--remove-response-header K]... [--response-body B]
           [--host H --port N --allow-other-origin]   only with the user's agreement
 rules ls | rm <id>... | clear | enable <id>... | disable <id>... | reset <id>...
+rules persist [--on|--off]
 rules set <id>... [--times N|none] [--priority N]
 ```
 
@@ -60,7 +74,8 @@ Every `add` also takes `--query`, `--match-header 'K: glob'`, `--times N`, `--pr
   exercise the app's own HTTP cache.
 - A mocked 3xx, 401 or 407 is not followed by OkHttp, `HttpURLConnection` or URLSession. A Ktor
   client follows it.
-- An edit to another host drops `Authorization`, `Cookie` and the redacted headers.
+- An edit to another origin requires explicit permission. It drops credential headers and
+  redacted query parameters. Check the body separately for personal data.
 - A mock may not set a cookie.
 
 ## Performance monitors
