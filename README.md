@@ -1,16 +1,20 @@
 # Hopi
 
-**See the HTTP requests behind a tap.** Inspect a response on macOS, mock a `500` to test retries,
-or let your agent [fetch one error field](benchmark/cli/README.md) without reading the full log.
-
-Android · iOS (Kotlin Multiplatform) · JVM (Ktor) · **Debug builds only**
-
-![Hopi showing a request and its JSON response side by side](docs/images/viewer.png)
+Hopi is a network inspector for debug builds of Android, iOS (Kotlin Multiplatform), and JVM apps.
+Use the macOS viewer or CLI to inspect HTTP headers, bodies, and timings or to mock responses.
 
 ## Setup
 
-In `settings.gradle.kts`, add `mavenCentral()` to the [plugin and dependency repositories](docs/GUIDE.md#from-maven-central).
-Add Hopi to `build.gradle.kts` in the **Android app module** or the **shared KMP module for iOS**.
+Check the [requirements](docs/GUIDE.md#requirements) and [install Hopi 0.3.0 from source](docs/GUIDE.md#from-source) using Maven Local.
+
+### Android and iOS
+
+Edit `build.gradle.kts` in the module for each platform you target.
+
+| Platform | Module | HTTP clients |
+| --- | --- | --- |
+| Android | Application | OkHttp, `HttpURLConnection` |
+| iOS | Shared KMP module that builds the framework | `URLSession` |
 
 ```kotlin
 plugins {
@@ -22,9 +26,8 @@ dependencies {
 }
 ```
 
-- **Android** captures OkHttp and `HttpURLConnection` automatically.
-- **iOS** captures URLSession traffic. Start Hopi at launch, before the first request.
-- **JVM** uses the [Ktor client plugin](docs/GUIDE.md#jvm-compose-desktop-the-ktor-plugins-requests). Include `hopi-start` only in debug builds.
+On Android, Hopi starts automatically. On iOS, import your shared framework and start Hopi
+before creating any `URLSession` instances.
 
 ```swift
 #if DEBUG
@@ -32,21 +35,35 @@ Hopi.shared.start()
 #endif
 ```
 
-[Upgrading from 0.2.0?](docs/design/production-isolation.md) Keep every Hopi dependency and call in Debug, including the API and Ktor plugin.
+Keep the plugin applied. It [blocks release builds](docs/GUIDE.md#what-reaches-a-release-build) that resolve Hopi dependencies.
 
-## Inspect your first request
+### JVM
 
-Make a request. Open the [macOS viewer](https://github.com/FelipeKoga/hopi/releases/download/v0.3.0/Hopi-0.3.0.dmg) (macOS 26+, unsigned DMG, [build from source](hopi-mac/README.md#build)) or unpack the [CLI](https://github.com/FelipeKoga/hopi/releases/download/v0.3.0/hopi-cli.tar.gz) (JDK 17+). Use `adb` for Android and Xcode for iOS.
+Follow the [Ktor setup](docs/GUIDE.md#jvm-compose-desktop-the-ktor-plugins-requests). JVM builds have no automatic release check.
+
+## Usage
+
+Run the debug build and make an HTTP request.
+
+### CLI
+
+From the Hopi repository root, list the five most recent requests.
+The CLI requires JDK 17+, plus `adb` for Android or Xcode for iOS.
 
 ```sh
-export PATH="$PWD/hopi-cli/bin:$PATH"
-hopi list --brief --limit 5
-hopi get 42 --headers-only  # Use an ID from the list
-hopi get 42 --body response | jq -ec '.error'  # Only this JSON field reaches the agent
+./gradlew :hopi-cli:installDist
+hopi-cli/build/install/hopi-cli/bin/hopi list --brief --limit 5
 ```
 
-Install the [agent skill](skills/hopi/SKILL.md) with `npx skills add FelipeKoga/hopi`. Use test accounts. Hopi masks known credentials, but personal data may reach the model provider.
+Use `--app <id>` to select an app or `--bridge-file <path>` for JVM apps.
 
-[Rules and mock bodies persist by default](docs/GUIDE.md#rules-across-restarts). Toggle **Keep After Restart** or use `hopi rules persist --off`. `--on` replaces saved rules with the current set, even if empty. Disable storage per build with `persistRules = false`.
+### macOS viewer
 
-[Logs and analytics](docs/GUIDE.md#session-timeline) · [Performance](docs/GUIDE.md#performance-monitors-frames-hangs-cpu-memory) · [Full guide](docs/GUIDE.md) · [Apache 2.0](LICENSE)
+[Build the viewer](hopi-mac/README.md#build) on macOS 26+, select your app, and open **Requests**.
+
+![Request list with response headers and a JSON body](docs/images/viewer.png)
+
+Hopi saves [rules and mock bodies](docs/GUIDE.md#rules-across-restarts) in plain text by default.
+Uncheck **Rules → Keep After Restart** to stop saving changes. The existing file stays on disk.
+
+[Guide](docs/GUIDE.md) · [Upgrading from 0.2.0](docs/GUIDE.md#upgrading-from-020) · [CLI](docs/GUIDE.md#log-stream-and-cli-for-ai-agents) · [Agent skill](skills/hopi/SKILL.md) · [Performance](docs/GUIDE.md#performance-monitors-frames-hangs-cpu-memory) · [Apache 2.0](LICENSE)
