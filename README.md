@@ -114,10 +114,24 @@ The [0.4.0 CLI](benchmark/cli/agents/README.md#one-terminal-call) uses `list` an
 hopi-cli/build/install/hopi-cli/bin/hopi errors --fields method,url,status,error
 ```
 
-In [16 sessions with the source identified](benchmark/cli/agents/errors.md), Claude and Codex
-used 0.9% and 1.3% fewer tokens on average than with filtered Ktor logs, including cache reads.
-Results varied by task. See [five debugging scenarios](benchmark/cli/agents/incremental/README.md)
-and the [agent skill](skills/hopi/SKILL.md).
+### Coding agent benchmark
+
+We compared the CLI built from source with filtered Ktor logs and equivalent analytics
+events across five synthetic debugging tasks, with two cases per task. Both agents
+diagnosed every case correctly with each source (40/40).
+
+| Change with Hopi vs. logs | Claude Opus 5.6 | Codex GPT-6.3 Astra |
+| --- | ---: | ---: |
+| Mean incremental tokens | −54.3% | −50.2% |
+| Mean total tokens | −40.1% | −38.1% |
+| Median session time | −26.0% | −16.4% |
+| Mean estimated API cost | −11.3% | −15.2% |
+
+Incremental tokens exclude only the first model call's input. Savings were largest
+when agents made fewer model calls. Matching analytics events to HTTP requests
+used about the same number of tokens with either source.
+
+[Method and raw data](benchmark/cli/agents/incremental/README.md) · [Single HTTP failure](benchmark/cli/agents/errors.md) · [Agent skill](skills/hopi/SKILL.md)
 
 ### macOS viewer
 
