@@ -1,6 +1,8 @@
 package dev.koga.hopi.network.internal.ktor
 
 import dev.koga.hopi.core.capture.PlatformCapture
+import dev.koga.hopi.core.curl.toCurl
+import dev.koga.hopi.core.json.TransactionJson
 import dev.koga.hopi.core.model.HttpTransaction
 import dev.koga.hopi.core.model.TransactionState
 import dev.koga.hopi.core.rules.DelaySpec
@@ -58,6 +60,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -94,6 +97,11 @@ class RulesTest {
     ) = RuleSpec(MatchShorthand.parse(match, sources), times = times, delay = delay, mock = mock, fail = fail, edit = edit)
 
     private fun TestStore.only(): HttpTransaction = store.transactions.value.single()
+
+    private fun contentWithHeader(name: String, value: String) = object : OutgoingContent.ByteArrayContent() {
+        override val headers = headersOf(name, value)
+        override fun bytes(): ByteArray = "payload".encodeToByteArray()
+    }
 
     @Test
     fun aRequestNoRuleMatchesIsSentAndRecordedAsWithoutRules() = runBlocking<Unit> {
@@ -386,6 +394,67 @@ class RulesTest {
             client.get("https://api.example.com/users/1")
             assertEquals("api.example.com", seen.single().url.host)
             assertNull(t.awaitTerminal().single().ruleApplied)
+        }
+    }
+
+    @Test
+    fun credentialsOnTheContentRefuseTheWholeEditWithoutSpendingItsOneUse() = runBlocking<Unit> {
+        TestStore().use { t ->
+            val edit = RequestEdit(host = "staging.example.com", path = "/changed", addHeaders = listOf("X-Edited" to "yes"))
+            val id = add(rule("POST */upload", edit = EditSpec(request = edit), times = 1))
+            val client = mockClient(t.store, { redactHeaders("X-Partner-Key") }) { respond("ok") }
+            val url = "https://api.example.com/upload"
+            val names = listOf("Authorization", "x-api-key", "X-PARTNER-Key")
+            for (name in names) {
+                client.post(url) { setBody(contentWithHeader(name, "private-value")) }
+            }
+            assertEquals(0L, RuleEngine.get(id)!!.hits)
+            val requests = (client.engine as MockEngine).requestHistory
+            val records = t.awaitTerminal(names.size).sortedBy { it.id }
+            for ((index, name) in names.withIndex()) {
+                val sent = requests[index]
+                assertEquals(url, sent.url.toString())
+                assertNull(sent.headers["X-Edited"])
+                assertEquals("private-value", sent.body.headers[name])
+                val record = records[index]
+                assertNull(record.ruleId)
+                assertNull(record.ruleApplied)
+                for (output in listOf(TransactionJson.bridgeDetail(record, t.store.redactor), toCurl(record, t.store.redactor))) {
+                    assertTrue(name in output && "<redacted>" in output, output)
+                    assertFalse("private-value" in output, output)
+                }
+            }
+
+            client.post(url) { setBody(contentWithHeader("X-Keep", "public")) }
+            val sent = (client.engine as MockEngine).requestHistory.last()
+            assertEquals("https://staging.example.com/changed", sent.url.toString())
+            assertEquals("yes", sent.headers["X-Edited"])
+            assertEquals("public", sent.body.headers["X-Keep"])
+            assertEquals(id, t.awaitTerminal(names.size + 1).maxBy { it.id }.ruleId)
+            assertEquals(1L, RuleEngine.get(id)!!.hits)
+        }
+    }
+
+    @Test
+    fun contentCredentialsAllowSameOriginEditsButRefusePortChangesEvenWithDisplayMasksOff() = runBlocking<Unit> {
+        TestStore().use { t ->
+            val same = RequestEdit(host = "api.example.com", port = 443, path = "/changed")
+            val allowed = add(rule("POST */same", edit = EditSpec(request = same)))
+            val refused = add(rule("POST */other", edit = EditSpec(request = RequestEdit(port = 8443))))
+            val client = mockClient(t.store, {
+                redactHeaders("X-Partner-Key")
+                unsafeDisableRedaction()
+            }) { respond("ok") }
+            client.post("https://api.example.com/same") { setBody(contentWithHeader("Authorization", "private-value")) }
+            for (name in listOf("Cookie", "X-Partner-Key")) {
+                client.post("https://api.example.com/other") { setBody(contentWithHeader(name, "private-value")) }
+            }
+            val requests = (client.engine as MockEngine).requestHistory
+            assertEquals("/changed", requests.first().url.encodedPath)
+            assertEquals("private-value", requests.first().body.headers["Authorization"])
+            assertTrue(requests.all { it.url.port == 443 })
+            assertEquals(listOf(allowed, null, null), t.awaitTerminal(3).sortedBy { it.id }.map { it.ruleId })
+            assertEquals(0L, RuleEngine.get(refused)!!.hits)
         }
     }
 

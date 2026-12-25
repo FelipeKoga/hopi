@@ -1,6 +1,8 @@
 package dev.koga.hopi.android
 
 import dev.koga.hopi.android.internal.BoundedCapture
+import dev.koga.hopi.network.internal.CaptureBudget
+import dev.koga.hopi.network.internal.ktor.BoundedBuffer
 import java.lang.management.ManagementFactory
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -46,6 +48,58 @@ class BoundedCaptureTest {
             assertContentEquals(byteArrayOf(index.toByte(), 7, 8), capture.bytes())
             assertEquals(3L, capture.total)
             assertFalse(capture.truncated)
+        }
+    }
+
+    @Test
+    fun simultaneousAndroidAndKtorStreamsShareOneBudgetAndReturnItOnHandoff() {
+        val core = CaptureBudget.BASE
+        val cap = 2 * core
+        val body = ByteArray(cap) { (it % 251).toByte() }
+        val start = CountDownLatch(1)
+        val android = List(6) { BoundedCapture(cap, body.size.toLong()) }
+        val ktor = List(6) { BoundedBuffer(cap, body.size.toLong()) }
+        // Leave four full grants and an uneven final one for twelve concurrent captures.
+        val remaining = 4 * core + 37
+        val occupied = CaptureBudget.capacity - remaining
+        val busy = CaptureBudget(this)
+        try {
+            assertEquals(occupied, busy.allow(core, occupied))
+            val readers = android.map { capture ->
+                thread {
+                    start.await()
+                    capture.take(Buffer().write(body), 0, body.size.toLong())
+                }
+            } + ktor.map { buffer ->
+                thread {
+                    start.await()
+                    buffer.append(body, 0, body.size)
+                }
+            }
+            start.countDown()
+            readers.forEach { it.join() }
+
+            val lengths = android.map { capture ->
+                assertEquals(body.size.toLong(), capture.total)
+                assertEquals(capture.kept < body.size, capture.truncated)
+                assertEquals(capture.kept, capture.held)
+                capture.freeze()
+                assertContentEquals(body.copyOf(capture.kept), capture.bytes())
+                capture.kept
+            } + ktor.map { buffer ->
+                val result = buffer.body(null)
+                assertEquals(body.size.toLong(), result.totalBytes)
+                assertEquals(result.bytes.size < body.size, result.truncated)
+                assertContentEquals(body.copyOf(result.bytes.size), result.bytes)
+                result.bytes.size
+            }
+            assertEquals(List(7) { core } + (core + 37) + List(4) { cap }, lengths.sorted())
+            assertEquals(remaining, busy.allow(core, remaining))
+            assertEquals(0, busy.allow(core, 1))
+        } finally {
+            android.forEach { it.freeze() }
+            ktor.forEach { it.body(null) }
+            busy.release()
         }
     }
 

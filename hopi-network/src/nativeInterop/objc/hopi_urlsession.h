@@ -72,6 +72,7 @@ NSArray<NSString *> *hopi_us_request_headers(hopi_us_handle handle);
 int32_t hopi_us_request_body_kind(hopi_us_handle handle);
 /** Length of the whole request body (HOPI_US_BODY_DATA), of which Hopi holds at most the cap; else 0. */
 int64_t hopi_us_request_body_length(hopi_us_handle handle);
+int64_t hopi_us_request_kept_bytes(hopi_us_handle handle);
 /** Copies at most cap bytes of the held request body into dst; returns how many. */
 int64_t hopi_us_copy_request_body(hopi_us_handle handle, void *dst, int64_t cap);
 /** countOfBytesSent at the end. */
@@ -179,6 +180,7 @@ int64_t hopi_us_test_count_mismatches(void);
 int64_t hopi_us_test_replays_ignored(void);
 /** Largest number of response bytes retained by one task (at most the cap). */
 int64_t hopi_us_test_retained_high_water(void);
+int64_t hopi_us_test_in_flight(void);
 /** Whether a response with this MIME type keeps its bytes (mirrors core's responseSkipReason). */
 bool hopi_us_test_captures_mime(NSString *mime);
 

@@ -1,6 +1,7 @@
 package dev.koga.hopi.android.internal
 
 import dev.koga.hopi.api.HopiInternalApi
+import dev.koga.hopi.network.internal.CaptureBudget
 import java.io.OutputStream
 import okio.Buffer
 
@@ -20,7 +21,8 @@ import okio.Buffer
  * by the thread that froze or, after its post, by the store's thread.
  */
 @HopiInternalApi
-public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputStream() {
+public class BoundedCapture(private var cap: Int, sizeHint: Long = -1) : OutputStream() {
+    private val budget = if (cap > CaptureBudget.BASE) CaptureBudget(this) else null
     private val initialSize: Int = when {
         sizeHint > cap -> cap
         sizeHint > 0 -> sizeHint.toInt()
@@ -66,6 +68,8 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
     public fun freeze(): Boolean {
         if (frozen) return false
         frozen = true
+        // The store's queue accounts for held bytes after handoff.
+        budget?.release()
         return true
     }
 
@@ -83,7 +87,7 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
         // copyTo hands the kept part to write(), which counts it.
         if (copy > 0) {
             // copyTo writes one segment at a time, even when the entire capture is here.
-            if (kept == 0 && initialSize > MAX_INITIAL && copy >= initialSize) room(copy.toInt())
+            if (kept == 0 && initialSize > CaptureBudget.BASE && copy >= initialSize) room(copy.toInt())
             buffer.copyTo(this, offset, copy)
         }
         total += byteCount - copy
@@ -113,9 +117,10 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
     }
 
     override fun write(b: Int) {
-        room(1)
-        block[used++] = b.toByte()
-        kept++
+        if (room(1) > 0) {
+            block[used++] = b.toByte()
+            kept++
+        }
         total++
     }
 
@@ -125,6 +130,7 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
         var at = off
         while (left > 0) {
             val n = minOf(left, room(left))
+            if (n == 0) break
             System.arraycopy(b, at, block, used, n)
             used += n
             kept += n
@@ -136,6 +142,8 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
 
     /** The kept bytes, as one array of exactly [kept] bytes: the only block when it is full, else one join. */
     public fun bytes(): ByteArray {
+        // A completed OkHttp request can hand off its capture without a freeze.
+        budget?.release()
         val blocks = full ?: return if (used == block.size) block else block.copyOf(used)
         val out = ByteArray(kept)
         var at = 0
@@ -150,12 +158,15 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
     /** Free bytes in [block], opening the next block when it is full (the first at the first copy); called below the cap. */
     private fun room(available: Int): Int {
         if (used == block.size) {
-            if (kept > 0) (full ?: ArrayList<ByteArray>().also { full = it }).add(block)
-            val size = when {
+            val wanted = when {
                 kept > 0 -> minOf(cap - kept, kept.coerceIn(GROW_STEP, MAX_BLOCK))
-                initialSize > MAX_INITIAL && available < initialSize -> GROW_STEP
+                initialSize > CaptureBudget.BASE && available < initialSize -> GROW_STEP
                 else -> initialSize
             }
+            val size = budget?.allow(kept, wanted) ?: wanted
+            if (size < wanted) cap = kept + size
+            if (size == 0) return 0
+            if (kept > 0) (full ?: ArrayList<ByteArray>().also { full = it }).add(block)
             block = ByteArray(size)
             used = 0
             held += block.size
@@ -164,8 +175,6 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
     }
 
     private companion object {
-        /** A Content-Length alone may reserve at most the default capture cap. */
-        const val MAX_INITIAL = 256 * 1024
         const val GROW_STEP = 8 * 1024
 
         /** The largest block opened past the first: what a body that ends early leaves unused. */

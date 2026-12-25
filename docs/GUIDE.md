@@ -887,7 +887,8 @@ By default the viewer and CLI respect the app's capture limit (256 KiB per body 
 `get` marks a cut body `"truncated":true`. To inspect a larger body, turn on **Full Bodies**
 in the viewer's Requests tab or run `hopi tail --full-bodies` while making the request.
 This raises the cap for new captures to 8–64 MiB depending on available memory. The app
-also reserves a larger history budget. Concurrent captures can use additional memory.
+also reserves a larger history budget. Concurrent captures share a [memory budget](ARCHITECTURE.md)
+and can be truncated even before reaching the individual limit.
 Keep the mode off during load tests and on memory-constrained devices. The normal limits
 return when the last client turns it off or disconnects. Older apps without this feature
 return exit 4.
@@ -1076,8 +1077,8 @@ and challenge delegate. The scheme cannot change. An edit to another host or por
 URL userinfo, the fragment, and original credential headers and query parameters, even
 when display masking is disabled. Values explicitly set by the rule are kept.
 The edit is skipped on
-a client that would add a credential back: an OkHttp `Authenticator`, Ktor's `Auth`, a URLSession
-configuration's headers). The `host` must be ASCII (punycode for an internationalized name).
+a client that could add a credential back through an OkHttp `Authenticator`, Ktor's `Auth`,
+Ktor content headers or URLSession configuration headers. The `host` must be ASCII (punycode for an internationalized name).
 A mock may not set a
 cookie, and no mocked or edited response enters an HTTP cache: every mock and response edit on
 OkHttp and `HttpURLConnection`, and every mock on URLSession, reaches the app with

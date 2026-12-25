@@ -1,5 +1,6 @@
 package dev.koga.hopi.network.internal.ktor
 
+import dev.koga.hopi.network.internal.CaptureBudget
 import io.ktor.utils.io.ByteReadChannel
 import java.lang.management.ManagementFactory
 import kotlin.test.Test
@@ -18,7 +19,7 @@ class BoundedBufferTest {
     fun manyIncompleteStreamsWithLargeHintsGrowOnlyAsBytesArrive() {
         val first = byteArrayOf(1, 2, 3)
         val limit = 64 * 1024 * 1024
-        BoundedBuffer(limit = 1, sizeHint = 1).append(first, 0, 1) // warm up before measuring
+        BoundedBuffer(limit, sizeHint = 1).body(null) // warm up before measuring
         val before = threads.currentThreadAllocatedBytes
         val buffers = List(24) { index ->
             val hint = if (index % 2 == 0) Long.MAX_VALUE else 8L * 1024 * 1024
@@ -34,6 +35,53 @@ class BoundedBufferTest {
             assertContentEquals(first, captured.bytes)
             assertEquals(3L, captured.totalBytes)
             assertFalse(captured.truncated)
+        }
+    }
+
+    @Test
+    fun exhaustionKeepsOnlyAPrefixAndContinuesCountingAfterRoomReturns() = runBlocking {
+        val base = CaptureBudget.BASE
+        val body = ByteArray(2 * base) { (it % 251).toByte() }
+        val busy = CaptureBudget(this)
+        val streamed = BoundedBuffer(body.size, sizeHint = null)
+        try {
+            assertEquals(CaptureBudget.capacity, busy.allow(base, CaptureBudget.capacity))
+            streamed.capture(Buffer().apply { write(body) }, 0, (base + 1).toLong())
+            val saved = BoundedBuffer(body.size, sizeHint = body.size.toLong())
+            saved.drain(ByteReadChannel(body))
+            val partial = saved.body(null)
+            assertEquals(body.size.toLong(), partial.totalBytes)
+            assertTrue(partial.truncated)
+            assertContentEquals(body.copyOf(base), partial.bytes)
+        } finally {
+            busy.release()
+        }
+        // Resuming a shortened capture would create a hole in the middle of its data.
+        streamed.append(body, base + 1, base - 1)
+        val result = streamed.body(null)
+        assertEquals(body.size.toLong(), result.totalBytes)
+        assertTrue(result.truncated)
+        assertContentEquals(body.copyOf(base), result.bytes)
+    }
+
+    @Test
+    fun theNextLargeCaptureReclaimsAnAbandonedReservationOnce() {
+        val capacity = CaptureBudget.capacity
+        val abandoned = CaptureBudget(this)
+        try {
+            assertEquals(capacity, abandoned.allow(CaptureBudget.BASE, capacity))
+            // Simulate the GC notification deterministically.
+            assertTrue(abandoned.enqueue())
+            val next = CaptureBudget(this)
+            try {
+                assertEquals(capacity, next.allow(CaptureBudget.BASE, capacity))
+                abandoned.release()
+                assertEquals(0, next.allow(CaptureBudget.BASE + capacity, 1))
+            } finally {
+                next.release()
+            }
+        } finally {
+            abandoned.release()
         }
     }
 

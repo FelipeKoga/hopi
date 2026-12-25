@@ -2,6 +2,7 @@ package dev.koga.hopi.network.internal.ktor
 
 import dev.koga.hopi.core.body.ResponseSkip
 import dev.koga.hopi.core.model.CapturedBody
+import dev.koga.hopi.network.internal.CaptureBudget
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.availableForRead
 import io.ktor.utils.io.discard
@@ -17,7 +18,8 @@ import kotlinx.io.unsafe.withData
  * as it is and the next bytes go to a new one, so growing never copies what was kept, and a small
  * body never allocates the full cap. [body] joins the blocks once, at the end.
  */
-internal class BoundedBuffer(private val limit: Int, sizeHint: Long?) {
+internal class BoundedBuffer(private var limit: Int, sizeHint: Long?) {
+    private val budget = if (limit > CaptureBudget.BASE) CaptureBudget(this) else null
     private val initialSize = when {
         sizeHint == null || sizeHint < 0 -> minOf(limit, GROW_STEP)
         sizeHint > limit -> limit
@@ -25,7 +27,7 @@ internal class BoundedBuffer(private val limit: Int, sizeHint: Long?) {
     }
 
     /** The block being filled: [kept] bytes of it are used. */
-    private var bytes = if (initialSize > MAX_INITIAL) EMPTY else ByteArray(initialSize)
+    private var bytes = if (initialSize > CaptureBudget.BASE) EMPTY else ByteArray(initialSize)
     private var kept = 0
 
     /** Full blocks before [bytes], in order; null while there is only one. */
@@ -38,6 +40,7 @@ internal class BoundedBuffer(private val limit: Int, sizeHint: Long?) {
         var at = start
         while (left > 0) {
             val n = minOf(left, room(left))
+            if (n == 0) break
             source.copyInto(bytes, kept, at, at + n)
             kept += n
             count += n
@@ -68,6 +71,10 @@ internal class BoundedBuffer(private val limit: Int, sizeHint: Long?) {
                         var inSegment = minOf(left, end - at)
                         while (inSegment > 0) {
                             val n = minOf(inSegment, room(left))
+                            if (n == 0) {
+                                left = 0
+                                break
+                            }
                             data.copyInto(bytes, kept, at, at + n)
                             kept += n
                             count += n
@@ -97,6 +104,7 @@ internal class BoundedBuffer(private val limit: Int, sizeHint: Long?) {
                 if (!source.awaitContent()) break
             }
             val free = room(if (bytes.isEmpty()) source.availableForRead else 0)
+            if (free == 0) break
             val read = source.readAvailable(bytes, kept, free)
             if (read < 0) break
             kept += read
@@ -141,19 +149,23 @@ internal class BoundedBuffer(private val limit: Int, sizeHint: Long?) {
                 out
             }
         }
+        budget?.release()
         return CapturedBody(joined, total, truncated = total > joined.size, contentType, skippedReason = null)
     }
 
     /** Free bytes in the current block, opening the next one when it is full; called below the cap. */
     private fun room(available: Int): Int {
         if (kept == bytes.size) {
-            if (count > 0) (full ?: ArrayList<ByteArray>().also { full = it }).add(bytes)
             // A saved response may already hold the entire capture. A streaming one grows in blocks.
-            val size = if (count == 0 && initialSize > MAX_INITIAL && available >= initialSize) {
+            val wanted = if (count == 0 && initialSize > CaptureBudget.BASE && available >= initialSize) {
                 initialSize
             } else {
                 minOf(limit - count, count.coerceIn(GROW_STEP, MAX_BLOCK))
             }
+            val size = budget?.allow(count, wanted) ?: wanted
+            if (size < wanted) limit = count + size
+            if (size == 0) return 0
+            if (count > 0) (full ?: ArrayList<ByteArray>().also { full = it }).add(bytes)
             bytes = ByteArray(size)
             kept = 0
         }
@@ -161,8 +173,6 @@ internal class BoundedBuffer(private val limit: Int, sizeHint: Long?) {
     }
 
     private companion object {
-        /** A Content-Length alone may reserve at most the default capture cap. */
-        const val MAX_INITIAL = 256 * 1024
         const val GROW_STEP = 8 * 1024
 
         /** The largest block opened past the first: what a body that ends early leaves unused. */

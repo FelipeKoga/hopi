@@ -34,6 +34,7 @@ import dev.koga.hopi.network.internal.urlsession.hopi_us_protocol
 import dev.koga.hopi.network.internal.urlsession.hopi_us_release
 import dev.koga.hopi.network.internal.urlsession.hopi_us_request_body_kind
 import dev.koga.hopi.network.internal.urlsession.hopi_us_request_body_length
+import dev.koga.hopi.network.internal.urlsession.hopi_us_request_kept_bytes
 import dev.koga.hopi.network.internal.urlsession.hopi_us_request_headers
 import dev.koga.hopi.network.internal.urlsession.hopi_us_response_body_kind
 import dev.koga.hopi.network.internal.urlsession.hopi_us_response_headers
@@ -254,7 +255,7 @@ public object UrlSessionCapture {
         when (hopi_us_request_body_kind(handle)) {
             HOPI_US_BODY_DATA -> {
                 val length = hopi_us_request_body_length(handle)
-                val bytes = copy(minOf(length, maxBodyBytes.toLong()).toInt()) { dst, cap -> hopi_us_copy_request_body(handle, dst, cap) }
+                val bytes = copy(minOf(hopi_us_request_kept_bytes(handle), maxBodyBytes.toLong()).toInt()) { dst, cap -> hopi_us_copy_request_body(handle, dst, cap) }
                 CapturedBody(bytes, length, truncated = bytes.size < length, contentType, skippedReason = null)
             }
             HOPI_US_BODY_STREAM -> CapturedBody.skipped(SKIPPED_STREAM, contentType, bytesSent)

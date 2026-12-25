@@ -33,8 +33,11 @@ This document is the contract every module is built against. Change it before ch
    with room in the store for a request and a response at the higher cap. The macOS viewer
    starts with the app's limits and fetches details on demand. Full Bodies requires an explicit
    choice on each connection. The last client to release the mode restores the app's limits.
-   Concurrent requests also hold bytes before reaching the store. Its limit is not a cap on
-   the process heap.
+   In-flight captures have a separate budget. Android and Ktor share one eighth of the heap
+   (up to 64 MiB) for the portion above each body’s first 256 KiB. URLSession shares the
+   larger of 16 MiB and one body cap across native upload snapshots and response chunks.
+   A short grant cuts the prefix and counting continues. These limits exclude the app’s own
+   buffers, the temporary join of blocks, and the bytes already handed to the store.
 4. **No network exposure.** Nothing listens on a routable interface. The agent channel uses
    device-local transports only (details below) and authenticates every connection.
 5. **Secrets are redacted by default** in every outward channel (UI copy, cURL, logs, agent

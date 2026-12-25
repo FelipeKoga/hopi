@@ -8,7 +8,7 @@ import dev.koga.hopi.core.model.HttpTransaction
 import dev.koga.hopi.core.model.TransactionSource
 import dev.koga.hopi.core.start.StartConfig
 import dev.koga.hopi.core.store.HopiStore
-import dev.koga.hopi.core.rules.CompiledRule
+import dev.koga.hopi.core.redact.Redactor
 import dev.koga.hopi.core.rules.FailKind
 import dev.koga.hopi.core.rules.RequestEdits
 import dev.koga.hopi.core.rules.RuleEngine
@@ -101,7 +101,15 @@ internal object KtorRecorder {
         // by request (see Recorder.send).
         val engineClassName = client.engine::class.qualifiedName
         RuleEngine.recorderStarted(ruled)
-        val recorder = Recorder(client, installed.store, installed.maxBodyBytes, engineClassName, ruled)
+        // A disabled installation contributes no names to the store's display policy. Keep those
+        // names for edits: opting into unmasked output cannot authorize forwarding credentials.
+        val editCredentials = if (redactionDisabled || start?.redactionDisabled == true) {
+            Redactor.create(
+                extraHeaders = redactedHeaders + start?.redactedHeaders.orEmpty(),
+                queryParameters = redactedQueryParameters + start?.redactedQueryParameters.orEmpty(),
+            )
+        } else Redactor.Disabled
+        val recorder = Recorder(client, installed.store, installed.maxBodyBytes, engineClassName, ruled, editCredentials)
         plugin.on(MonitoringHook) { request, content -> recorder.send(this, request, content) }
         plugin.on(RawResponseHook) { response -> recorder.rawResponse(this, response) }
         plugin.on(SavedResponseHook) { response -> recorder.savedResponse(this, response) }
@@ -115,6 +123,7 @@ private class Recorder(
     private val baseMaxBodyBytes: Int,
     private val engineClassName: String?,
     private val rules: Boolean,
+    private val editCredentials: Redactor,
 ) {
     /** The cap for a capture that starts now: the installation's, or full bodies' while a viewer holds them. */
     private val maxBodyBytes: Int get() = FullBodies.bodyCap(baseMaxBodyBytes)
@@ -173,13 +182,16 @@ private class Recorder(
     @OptIn(InternalAPI::class)
     private suspend fun sendRuled(context: MonitoringHook.Context, request: HttpRequestBuilder, content: OutgoingContent, covered: Boolean, state: RuleState) {
         val started = TimeSource.Monotonic.markNow()
-        // Ktor's Auth plugin answers a 401 by sending the request again with a fresh token, to
-        // whatever host it went: an edit to another origin is refused on such a client.
-        val refused: ((CompiledRule) -> Boolean)? = if (!client.hasAuthPlugin()) null else { rule ->
-            rule.requestEdit?.let { RequestEdits.changesOrigin(request.url.buildString(), it) } == true
+        val credentials = store.redactor.union(editCredentials)
+        // Auth can retry a 401 with fresh credentials. Engines also merge OutgoingContent.headers
+        // after we edit the builder. Refuse either case before firstMatch claims the rule.
+        val rule = state.firstMatch(RuleSource.KTOR, KtorRuleRequest(request, content)) { candidate ->
+            val edit = candidate.requestEdit
+            edit != null && (edit.host != null || edit.port != null) &&
+                RequestEdits.changesOrigin(request.url.buildString(), edit) &&
+                (client.hasAuthPlugin() || content.headers.names().any(credentials::isRedactedHeader))
         }
-        val rule = state.firstMatch(RuleSource.KTOR, KtorRuleRequest(request, content), refused)
-        val sent = rule?.requestEdit?.let { applyRequestEdit(request, content, it, store.redactor) } ?: content
+        val sent = rule?.requestEdit?.let { applyRequestEdit(request, content, it, credentials) } ?: content
         val capture = captureRequest(sent, maxBodyBytes)
         val pending = HttpTransaction.pending(
             id = store.nextId(),

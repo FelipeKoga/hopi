@@ -135,6 +135,49 @@ static bool hopi_us_skips_mime(NSString *mime) {
 
 #pragma mark - Per-task state
 
+// Share one quota between active upload snapshots and response chunks. A full quota
+// truncates capture, never the request. Neither a stalled transfer nor a later change
+// of the capture limit can make a body resume after it skipped a byte.
+static _Atomic int64_t gInFlightBytes;
+static int64_t hopi_us_reserve(int64_t wanted, int64_t cap) {
+    if (wanted <= 0) return 0;
+    const int64_t budget = MAX(16LL * 1024 * 1024, cap);
+    int64_t used = atomic_load_explicit(&gInFlightBytes, memory_order_relaxed);
+    while (used < budget) {
+        int64_t take = MIN(wanted, budget - used);
+        if (atomic_compare_exchange_weak_explicit(&gInFlightBytes, &used, used + take,
+                                                  memory_order_relaxed, memory_order_relaxed)) return take;
+    }
+    return 0;
+}
+
+static void hopi_us_give_back(int64_t bytes) {
+    if (bytes > 0) atomic_fetch_sub_explicit(&gInFlightBytes, bytes, memory_order_relaxed);
+}
+
+static NSData *hopi_us_prefix(NSData *data, NSUInteger length);
+
+// An upload can be created but never resumed. Its reservation follows the snapshot
+// from the factory to the record and is also returned on abandonment.
+@interface HopiUSBody : NSObject {
+@public
+    NSData *_bytes;
+    int64_t _length;
+}
+@end
+
+@implementation HopiUSBody
+- (void)dealloc { hopi_us_give_back((int64_t)_bytes.length); }
+@end
+
+static HopiUSBody *hopi_us_upload_snapshot(NSData *bytes, int64_t cap) {
+    HopiUSBody *body = [HopiUSBody new];
+    body->_length = (int64_t)bytes.length;
+    int64_t kept = hopi_us_reserve(MIN(body->_length, cap), cap);
+    body->_bytes = kept == 0 ? [NSData data] : (kept == body->_length ? [bytes copy] : hopi_us_prefix(bytes, (NSUInteger)kept));
+    return body;
+}
+
 @interface HopiUSTask : NSObject {
 @public
     os_unfair_lock _lock;
@@ -144,8 +187,8 @@ static bool hopi_us_skips_mime(NSString *mime) {
     int64_t _startNs;
     int64_t _endNs;
     NSURLRequest *_request;
-    NSData *_uploadBody;
-    int64_t _uploadLength;
+    HopiUSBody *_uploadBody;
+    int64_t _bodyCap;
     int32_t _requestBodyKind;
     bool _captureBody;
     bool _decided;
@@ -171,17 +214,7 @@ static bool hopi_us_skips_mime(NSString *mime) {
 @end
 
 @implementation HopiUSTask
-@end
-
-/** Hook 4's record of a request body: at most the cap of its bytes, and its whole length. */
-@interface HopiUSBody : NSObject {
-@public
-    NSData *_bytes;
-    int64_t _length;
-}
-@end
-
-@implementation HopiUSBody
+- (void)dealloc { hopi_us_give_back(_keptBytes); }
 @end
 
 static HopiUSTask *hopi_us_state(NSURLSessionTask *task) { return objc_getAssociatedObject(task, &kStateKey); }
@@ -714,28 +747,33 @@ static void hopi_us_on_resume(NSURLSessionTask *task) {
     state->_startNs = hopi_us_now_ns();
     state->_request = task.originalRequest;
     bool download = [task isKindOfClass:NSURLSessionDownloadTask.class];
+    state->_bodyCap = __atomic_load_n(&gMaxBodyBytes, __ATOMIC_RELAXED);
     state->_captureBody = !metadata && !download;
     state->_responseKind = metadata ? HOPI_US_RESPONSE_NOT_OBSERVABLE : (download ? HOPI_US_RESPONSE_DOWNLOAD : HOPI_US_RESPONSE_CAPTURED);
     state->_chunks = [NSMutableArray array];
 
     id marker = objc_getAssociatedObject(task, &kUploadBodyKey);
     if ([marker isKindOfClass:HopiUSBody.class]) {
-        HopiUSBody *body = marker;
-        state->_uploadBody = body->_bytes;
-        state->_uploadLength = body->_length;
+        state->_uploadBody = marker;
         state->_requestBodyKind = HOPI_US_BODY_DATA;
     } else if ([marker isKindOfClass:NSNumber.class]) {
         state->_requestBodyKind = [marker intValue];
     } else if (state->_request.HTTPBodyStream != nil) {
         state->_requestBodyKind = HOPI_US_BODY_STREAM;
     } else if (state->_request.HTTPBody != nil) {
-        state->_uploadBody = state->_request.HTTPBody;
-        state->_uploadLength = (int64_t)state->_uploadBody.length;
+        state->_uploadBody = hopi_us_upload_snapshot(state->_request.HTTPBody, state->_bodyCap);
         state->_requestBodyKind = HOPI_US_BODY_DATA;
     } else if ([task isKindOfClass:NSURLSessionUploadTask.class]) {
         state->_requestBodyKind = HOPI_US_BODY_NOT_OBSERVED;
     } else {
         state->_requestBodyKind = HOPI_US_BODY_NONE;
+    }
+    // Retain only request metadata, even when the original request supplied a large body.
+    if (state->_request.HTTPBody != nil || state->_request.HTTPBodyStream != nil) {
+        NSMutableURLRequest *metadataRequest = [state->_request mutableCopy];
+        metadataRequest.HTTPBody = nil;
+        metadataRequest.HTTPBodyStream = nil;
+        state->_request = metadataRequest;
     }
     if (atomic_load_explicit(&gTaskMarks, memory_order_relaxed) > 0) {
         // A factory's edit or delay plan marks the record.
@@ -828,7 +866,12 @@ static void hopi_us_on_data(id connection, id data) {
     }
     int64_t length = (int64_t)chunk.length;
     state->_totalBytes += length;
-    int64_t room = state->_captureBody ? __atomic_load_n(&gMaxBodyBytes, __ATOMIC_RELAXED) - state->_keptBytes : 0;
+    int64_t room = state->_captureBody ? hopi_us_reserve(MIN(length, state->_bodyCap - state->_keptBytes), state->_bodyCap) : 0;
+    if (room < length) state->_captureBody = false;
+    if (length == 0) {
+        os_unfair_lock_unlock(&state->_lock);
+        return;
+    }
     if (room >= length) {
         [state->_chunks addObject:chunk];
         state->_keptBytes += length;
@@ -1317,13 +1360,7 @@ static void hopi_us_install_uploads(void) {
     id (^data)(id) = ^id(id argument) {
         if (![argument isKindOfClass:NSData.class]) return nil;
         NSData *bytes = argument;
-        HopiUSBody *body = [HopiUSBody new];
-        body->_length = (int64_t)bytes.length;
-        int64_t cap = __atomic_load_n(&gMaxBodyBytes, __ATOMIC_RELAXED);
-        body->_bytes = body->_length <= cap
-                           ? [bytes copy]
-                           : hopi_us_prefix(bytes, (NSUInteger)cap);
-        return body;
+        return hopi_us_upload_snapshot(bytes, __atomic_load_n(&gMaxBodyBytes, __ATOMIC_RELAXED));
     };
     id (^file)(id) = ^id(__unused id argument) {
         return @(HOPI_US_BODY_FILE);
@@ -1761,10 +1798,20 @@ NSArray<NSString *> *hopi_us_request_headers(hopi_us_handle handle) {
 
 int32_t hopi_us_request_body_kind(hopi_us_handle handle) { return STATE(handle)->_requestBodyKind; }
 
-int64_t hopi_us_request_body_length(hopi_us_handle handle) { return STATE(handle)->_uploadLength; }
+int64_t hopi_us_request_body_length(hopi_us_handle handle) {
+    HopiUSBody *body = STATE(handle)->_uploadBody;
+    return body ? body->_length : 0;
+}
+
+int64_t hopi_us_request_kept_bytes(hopi_us_handle handle) {
+    HopiUSBody *body = STATE(handle)->_uploadBody;
+    return body ? (int64_t)body->_bytes.length : 0;
+}
 
 int64_t hopi_us_copy_request_body(hopi_us_handle handle, void *dst, int64_t cap) {
-    NSData *body = STATE(handle)->_uploadBody;
+    HopiUSBody *snapshot = STATE(handle)->_uploadBody;
+    if (snapshot == nil) return 0;
+    NSData *body = snapshot->_bytes;
     __block int64_t copied = 0;
     [body enumerateByteRangesUsingBlock:^(const void *bytes, NSRange range, BOOL *stop) {
         int64_t take = MIN((int64_t)range.length, cap - copied);
@@ -1843,6 +1890,7 @@ void hopi_us_drop_bytes(hopi_us_handle handle) {
     HopiUSTask *state = STATE(handle);
     os_unfair_lock_lock(&state->_lock);
     state->_chunks = [NSMutableArray array];
+    hopi_us_give_back(state->_keptBytes);
     state->_keptBytes = 0;
     state->_uploadBody = nil;
     state->_request = nil;
@@ -2029,6 +2077,8 @@ int64_t hopi_us_test_install_count(void) { return atomic_load(&gInstallCount); }
 int64_t hopi_us_test_count_mismatches(void) { return atomic_load(&gCountMismatches); }
 
 int64_t hopi_us_test_replays_ignored(void) { return atomic_load(&gReplaysIgnored); }
+
+int64_t hopi_us_test_in_flight(void) { return atomic_load(&gInFlightBytes); }
 
 int64_t hopi_us_test_retained_high_water(void) { return atomic_load(&gRetainedHighWater); }
 
