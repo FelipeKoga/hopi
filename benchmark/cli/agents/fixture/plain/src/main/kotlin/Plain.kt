@@ -7,7 +7,11 @@ import java.nio.file.StandardOpenOption.CREATE_NEW
 fun main(args: Array<String>) {
     val traffic = Traffic(args)
     Files.newBufferedWriter(traffic.directory.resolve("app.log"), CREATE_NEW).use { log ->
-        traffic.run {
+        // This fixture uses only synthetic ASCII identifiers as event values.
+        traffic.run(event = { name, params ->
+            val fields = params.entries.joinToString(",") { (key, value) -> "\"$key\":\"$value\"" }
+            log.write("EVENT {\"name\":\"$name\",\"params\":{$fields}}\n")
+        }) {
             install(Logging) {
                 level = LogLevel.BODY
                 logger = object : Logger {

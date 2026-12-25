@@ -17,12 +17,13 @@ import kotlinx.coroutines.runBlocking
 private data class Failure(val position: Int, val path: String, val status: Int, val error: String)
 
 class Traffic(args: Array<String>) {
-    private val failure: Failure
+    private val failure: Failure?
     val directory: Path
 
     init {
         require(args.size == 2) { "Expected <seed> <private output directory>" }
         failure = when (args[0]) {
+            "batch1", "batch2" -> null
             "1" -> Failure(14, "reservations/817", 409, "bin_conflict")
             "2" -> Failure(6, "dispatches/642", 502, "relay_timeout")
             "3" -> Failure(11, "manifests/391", 422, "weight_mismatch")
@@ -33,7 +34,14 @@ class Traffic(args: Array<String>) {
         require(Files.isDirectory(directory)) { "Create a private directory for this run" }
     }
 
-    fun run(configure: HttpClientConfig<*>.() -> Unit) = runBlocking {
+    private val batch = args[0].takeLast(1).toInt()
+    val investigations get() = failure == null
+
+    fun run(
+        event: (String, Map<String, String>) -> Unit,
+        configure: HttpClientConfig<*>.() -> Unit,
+    ) = runBlocking {
+        val failure = failure ?: return@runBlocking investigations(batch, event, configure)
         val base = "https://warehouse.test/v2"
         val headers = headersOf(HttpHeaders.ContentType, "application/json")
         val details = (1..540).joinToString(",") { """{"parcel":$it,"ready":false}""" }

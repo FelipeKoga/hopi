@@ -116,7 +116,8 @@ hopi-cli/build/install/hopi-cli/bin/hopi errors --fields method,url,status,error
 
 In [16 sessions with the source identified](benchmark/cli/agents/errors.md), Claude and Codex
 used 0.9% and 1.3% fewer tokens on average than with filtered Ktor logs, including cache reads.
-Results varied with the prompt. See the [agent skill](skills/hopi/SKILL.md).
+Results varied by task. See [five debugging scenarios](benchmark/cli/agents/incremental/README.md)
+and the [agent skill](skills/hopi/SKILL.md).
 
 ### macOS viewer
 

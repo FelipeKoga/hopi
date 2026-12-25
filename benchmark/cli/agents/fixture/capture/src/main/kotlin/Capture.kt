@@ -1,3 +1,4 @@
+import dev.koga.hopi.analytics.HopiAnalytics
 import dev.koga.hopi.ktor.Hopi
 import dev.koga.hopi.ktor.HopiLogSink
 import dev.koga.hopi.start.Hopi as HopiStart
@@ -16,8 +17,13 @@ fun main(args: Array<String>) {
         agentBridge = true
         persistRules = false
         summaryLog = false
+        if (traffic.investigations) {
+            maxEntries = 1500
+            maxTotalBytes = 32L * 1024 * 1024
+            analytics = true
+        }
     }
-    traffic.run {
+    traffic.run(event = { name, params -> HopiAnalytics.track(name, params) }) {
         install(Hopi) { logSink = HopiLogSink.Off }
     }
     runBlocking {
