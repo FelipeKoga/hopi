@@ -18,8 +18,13 @@ import kotlinx.io.unsafe.withData
  * as it is and the next bytes go to a new one, so growing never copies what was kept, and a small
  * body never allocates the full cap. [body] joins the blocks once, at the end.
  */
-internal class BoundedBuffer(private var limit: Int, sizeHint: Long?) {
-    private val budget = if (limit > CaptureBudget.BASE) CaptureBudget(this) else null
+internal class BoundedBuffer(
+    private var limit: Int,
+    sizeHint: Long?,
+    // An upload outlives the writer. Its owner returns the reservation when the exchange ends.
+    private val uploadBudget: CaptureBudget? = null,
+) {
+    private val budget = uploadBudget ?: if (limit > CaptureBudget.BASE) CaptureBudget(this) else null
     private val initialSize = when {
         sizeHint == null || sizeHint < 0 -> minOf(limit, GROW_STEP)
         sizeHint > limit -> limit
@@ -149,7 +154,7 @@ internal class BoundedBuffer(private var limit: Int, sizeHint: Long?) {
                 out
             }
         }
-        budget?.release()
+        if (uploadBudget == null) budget?.release()
         return CapturedBody(joined, total, truncated = total > joined.size, contentType, skippedReason = null)
     }
 

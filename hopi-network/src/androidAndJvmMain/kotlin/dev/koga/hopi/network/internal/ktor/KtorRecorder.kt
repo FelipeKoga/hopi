@@ -161,7 +161,7 @@ private class Recorder(
         }
         // Uncovered here: the coverage is read again when the engine answers or fails, in case a
         // platform recorder started meanwhile (Exchange.withdrawnForPlatform).
-        val exchange = Exchange(store, pending, started, capture.streamed, uncoveredEngine = if (covered) null else engineClassName)
+        val exchange = Exchange(store, pending, started, capture.upload, uncoveredEngine = if (covered) null else engineClassName)
         request.attributes.put(ExchangeKey, exchange)
         store.submit(pending)
         try {
@@ -211,7 +211,7 @@ private class Recorder(
         val application = rule?.let { RuleApplication(it, mocked = it.mock != null, request.executionContext) }
         // A mock or a fail never reaches the engine, so no platform recorder can see it.
         val engine = if (covered || rule?.mock != null || rule?.fail != null) null else engineClassName
-        val exchange = Exchange(store, pending, started, capture.streamed, application, uncoveredEngine = engine)
+        val exchange = Exchange(store, pending, started, capture.upload, application, uncoveredEngine = engine)
         request.attributes.put(ExchangeKey, exchange)
         store.submit(pending)
         try {

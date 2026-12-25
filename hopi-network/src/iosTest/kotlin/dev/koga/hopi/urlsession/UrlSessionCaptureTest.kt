@@ -2,6 +2,7 @@ package dev.koga.hopi.urlsession
 
 import dev.koga.hopi.api.HopiRuntimes
 import dev.koga.hopi.core.body.ResponseSkip
+import dev.koga.hopi.core.capture.FullBodies
 import dev.koga.hopi.core.model.HttpTransaction
 import dev.koga.hopi.core.model.TransactionSource
 import dev.koga.hopi.core.model.TransactionState
@@ -533,6 +534,34 @@ class UrlSessionCaptureTest {
             platform.posix.usleep(10_000u)
         }
         assertEquals(0L, hopi_us_test_in_flight(), "cancelled tasks return their reservations")
+    }
+
+    @Test
+    fun increasingTheCapCannotResumeACutResponse() {
+        val original = expectedBytes(800_000)
+        val cap = 256 * 1024
+        val url = Capture.url("/slow?n=${original.size}&pieces=8&ms=125")
+        val watch = Watch(url)
+        val done = HopiFxCompletion()
+        val task = NSURLSession.sharedSession.dataTaskWithURL(nsUrl(url), done.dataHandler()!!)
+        task.resume()
+        // Wait for a discarded chunk before changing the global cap, while more chunks are pending.
+        for (attempt in 1..500) {
+            if (task.countOfBytesReceived >= 400_000L) break
+            platform.posix.usleep(10_000u)
+        }
+        assertTrue(task.countOfBytesReceived in 400_000L until original.size.toLong())
+        val release = FullBodies.acquire(Capture.store)
+        try {
+            done.awaitDone()
+            assertContentEquals(original, done.data!!.toBytes())
+            val body = assertNotNull(assertComplete(watch.single(), "GET", 200).responseBody)
+            assertContentEquals(original.copyOf(cap), body.bytes)
+            assertEquals(original.size.toLong(), body.totalBytes)
+            assertTrue(body.truncated)
+        } finally {
+            release()
+        }
     }
 
     @Test

@@ -1021,7 +1021,9 @@ How the plugin implements this (Ktor 3.5.2):
   headers are what that phase sees, plus the content's `Content-Type`/`Content-Length` when the
   headers lack them. Headers that the engine adds itself are not seen.
 - Request bodies: `ByteArrayContent` (which includes `TextContent`) keeps a copy of at most
-  `maxBodyBytes`. A `ContentWrapper` is unwrapped and rebuilt with `copy()`. `ReadChannelContent` and
+  `maxBodyBytes`. Copies over 256 KiB and streamed uploads appear on the terminal record only.
+  The in-flight budget covers their extra bytes until the response, failure or cancellation.
+  A `ContentWrapper` is unwrapped and rebuilt with `copy()`. `ReadChannelContent` and
   `WriteChannelContent` are replaced by a pass-through `WriteChannelContent` that copies every chunk to
   the wire and the first `maxBodyBytes` into the capture, flushing the wire whenever the original has
   nothing more available (engines' channels do not auto-flush, so a live body would otherwise reach
