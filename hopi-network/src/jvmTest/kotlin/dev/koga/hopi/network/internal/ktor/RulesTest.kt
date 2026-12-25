@@ -358,13 +358,13 @@ class RulesTest {
                 seen += request
                 respond("ok")
             }
-            client.get("https://api.example.com/users/1") {
+            client.get("https://user:pw@api.example.com/users/1?accessToken=hidden&page=2#token=hidden") {
                 header(HttpHeaders.Authorization, "Bearer secret")
                 header(HttpHeaders.Cookie, "a=b")
                 header("X-Keep", "1")
             }
             val sent = seen.single()
-            assertEquals("staging.example.com", sent.url.host)
+            assertEquals("https://staging.example.com/users/1?page=2", sent.url.toString())
             assertNull(sent.headers[HttpHeaders.Authorization])
             assertNull(sent.headers[HttpHeaders.Cookie])
             assertEquals("1", sent.headers["X-Keep"])

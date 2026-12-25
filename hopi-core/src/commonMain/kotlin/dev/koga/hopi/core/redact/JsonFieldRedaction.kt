@@ -2,19 +2,20 @@ package dev.koga.hopi.core.redact
 
 /** [name] as body field names compare: lowercase, without `_` and `-` (`accessToken` is `access_token`). */
 internal fun bodyFieldKey(name: CharSequence): String = buildString(name.length) {
-    for (c in name) if (c != '_' && c != '-') append(c.lowercaseChar())
+    for (c in name) appendFieldChar(c)
 }
 
-/** Longer keys are never a secret field's name: they are not compared, nor copied. */
-private const val MAX_FIELD_KEY_CHARS = 40
+private fun StringBuilder.appendFieldChar(c: Char) {
+    if (c != '_' && c != '-') append(c.lowercaseChar())
+}
 
 /**
  * [text] (JSON, possibly truncated) with the value of every member whose key is in [names] (as
- * [bodyFieldKey]s) replaced by `"<redacted>"` when it is a string, a number or a literal; an object
- * or array value is kept and its own members are checked. One pass; string contents are skipped
+ * [bodyFieldKey]s) replaced by `"<redacted>"`, including whole objects and arrays. Strings are skipped
  * whole, so a key quoted inside a string is not a key. Returns [text] itself when nothing matched.
  */
 internal fun redactJsonFields(text: String, names: Set<String>): String {
+    val maxKeyLength = names.maxOfOrNull { it.length } ?: return text
     var out: StringBuilder? = null
     var cursor = 0
     var i = 0
@@ -34,10 +35,9 @@ internal fun redactJsonFields(text: String, names: Set<String>): String {
         }
         j++
         while (j < n && text[j].isWhitespace()) j++
-        val keyChars = keyEnd - 1 - (i + 1)
-        if (j < n && keyChars <= MAX_FIELD_KEY_CHARS && bodyFieldKey(text.subSequence(i + 1, keyEnd - 1)) in names) {
+        if (j < n && jsonFieldKey(text, i + 1, keyEnd - 1, maxKeyLength) in names) {
             val valueEnd = when (text[j]) {
-                '{', '[' -> -1
+                '{', '[' -> containerEnd(text, j)
                 // A string cut by truncation runs to the end.
                 '"' -> jsonStringEnd(text, j).let { if (it < 0) n else it }
                 else -> {
@@ -47,7 +47,7 @@ internal fun redactJsonFields(text: String, names: Set<String>): String {
                 }
             }
             if (valueEnd > j) {
-                val builder = out ?: StringBuilder(text.length).also { out = it }
+                val builder = out ?: StringBuilder(n - (valueEnd - j) + Redactor.REDACTED.length + 2).also { out = it }
                 builder.append(text, cursor, j).append('"').append(Redactor.REDACTED).append('"')
                 cursor = valueEnd
                 i = valueEnd
@@ -59,6 +59,58 @@ internal fun redactJsonFields(text: String, names: Set<String>): String {
     val result = out ?: return text
     result.append(text, cursor, n)
     return result.toString()
+}
+
+/** Decode escapes before comparing. Only the longest configured, normalized key needs to fit. */
+private fun jsonFieldKey(text: String, start: Int, end: Int, maxLength: Int): String? {
+    val key = StringBuilder(minOf(end - start, maxLength))
+    var i = start
+    while (i < end) {
+        var c = text[i++]
+        if (c == '\\') {
+            if (i == end) return null
+            c = when (val escape = text[i++]) {
+                '"', '\\', '/' -> escape
+                'b' -> '\b'
+                'f' -> '\u000c'
+                'n' -> '\n'
+                'r' -> '\r'
+                't' -> '\t'
+                'u' -> {
+                    if (end - i < 4) return null
+                    var code = 0
+                    repeat(4) {
+                        val digit = text[i++].digitToIntOrNull(16) ?: return null
+                        code = (code shl 4) or digit
+                    }
+                    code.toChar()
+                }
+                else -> return null
+            }
+        }
+        key.appendFieldChar(c)
+        if (key.length > maxLength) return null
+    }
+    return key.toString()
+}
+
+/** Skip a sensitive subtree in constant space. A truncated container or string consumes the tail. */
+private fun containerEnd(text: String, start: Int): Int {
+    var depth = 1
+    var i = start + 1
+    while (i < text.length) {
+        when (text[i]) {
+            '{', '[' -> depth++
+            '}', ']' -> if (--depth == 0) return i + 1
+            '"' -> {
+                i = jsonStringEnd(text, i)
+                if (i < 0) return text.length
+                continue
+            }
+        }
+        i++
+    }
+    return text.length
 }
 
 /** The index after the string that opens at [start] (a `"`), or -1 when it is not closed. */

@@ -98,6 +98,11 @@ internal fun applyRequestEdit(request: HttpRequestBuilder, content: OutgoingCont
     if (edited != null && edited.url != url) {
         // takeFrom adds the new URL's parameters to the builder's: the edited query replaces them.
         request.url.encodedParameters.clear()
+        if (edited.originChanged) {
+            request.url.user = null
+            request.url.password = null
+            request.url.encodedFragment = ""
+        }
         request.url.takeFrom(edited.url)
     }
     var newType: ContentType? = null

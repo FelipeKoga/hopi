@@ -366,6 +366,7 @@ static NSString *hopi_us_percent_decode(NSString *text) {
     int32_t _editPort;
     NSString *_editPath;
     NSSet<NSString *> *_dropQuery;
+    NSSet<NSString *> *_stripQuery;
     NSArray<NSString *> *_addQuery;
     NSSet<NSString *> *_removeHeaders;
     NSSet<NSString *> *_keepHeaders;
@@ -885,13 +886,30 @@ static void hopi_us_attach_plan(id task, HopiUSRule *rule) {
 }
 
 /** The raw query after the edit: parameters whose decoded name is dropped go, the edit's parts are appended. */
-static NSString *hopi_us_edit_query(NSString *query, HopiUSRule *rule) {
+static NSString *hopi_us_edit_query(NSString *query, HopiUSRule *rule, bool originChanged) {
     NSMutableArray<NSString *> *parts = [NSMutableArray array];
     for (NSString *part in [query componentsSeparatedByString:@"&"]) {
         if (part.length == 0) continue;
         NSRange equals = [part rangeOfString:@"="];
         NSString *name = hopi_us_percent_decode(equals.location == NSNotFound ? part : [part substringToIndex:equals.location]);
-        if (![rule->_dropQuery containsObject:name]) [parts addObject:part];
+        if ([rule->_dropQuery containsObject:name]) continue;
+        // Match Redactor.queryKey and RequestEdits, including servers that parse semicolons.
+        if (originChanged) {
+            bool strip = false;
+            for (NSString *field in [part componentsSeparatedByString:@";"]) {
+                NSRange delimiter = [field rangeOfString:@"="];
+                NSString *key = hopi_us_percent_decode(delimiter.location == NSNotFound ? field : [field substringToIndex:delimiter.location]);
+                if ([key hasSuffix:@"[]"]) key = [key substringToIndex:key.length - 2];
+                key = [[key.lowercaseString stringByReplacingOccurrencesOfString:@"_" withString:@""]
+                       stringByReplacingOccurrencesOfString:@"-" withString:@""];
+                if ([rule->_stripQuery containsObject:key]) {
+                    strip = true;
+                    break;
+                }
+            }
+            if (strip) continue;
+        }
+        [parts addObject:part];
     }
     [parts addObjectsFromArray:rule->_addQuery];
     return parts.count > 0 ? [parts componentsJoinedByString:@"&"] : nil;
@@ -950,8 +968,13 @@ static NSURLRequest *hopi_us_edited(NSURLRequest *request, HopiUSRule *rule, boo
             }
             if (rule->_editPort >= 0) components.port = rule->_editPort == defaultPort && url.port == nil ? nil : @(rule->_editPort);
             if (rule->_editPath != nil) components.percentEncodedPath = rule->_editPath;
-            if (rule->_dropQuery.count > 0 || rule->_addQuery.count > 0) {
-                components.percentEncodedQuery = hopi_us_edit_query(components.percentEncodedQuery, rule);
+            if (originChanged) {
+                components.user = nil;
+                components.password = nil;
+                components.fragment = nil;
+            }
+            if (originChanged || rule->_dropQuery.count > 0 || rule->_addQuery.count > 0) {
+                components.percentEncodedQuery = hopi_us_edit_query(components.percentEncodedQuery, rule, originChanged);
             }
             NSURL *editedURL = components.URL;
             if (editedURL != nil) edited.URL = editedURL;
@@ -1289,17 +1312,15 @@ static void hopi_us_hook_streamed(void) {
 }
 
 static void hopi_us_install_uploads(void) {
-    // An immutable NSData's copy is the same object. A mutable one is copied, so a later change by
-    // the app does not change the record, but never more than the cap on the caller's thread: past
-    // it only its first maxBodyBytes and its length are kept. (An immutable __NSCFData reports
-    // itself mutable and so takes the bounded copy; no mutable class reports immutable.)
+    // Retaining an immutable NSData would keep the entire upload alive. Keep only its prefix
+    // above the cap. A mutable value below the cap must still be copied before the app changes it.
     id (^data)(id) = ^id(id argument) {
         if (![argument isKindOfClass:NSData.class]) return nil;
         NSData *bytes = argument;
         HopiUSBody *body = [HopiUSBody new];
         body->_length = (int64_t)bytes.length;
         int64_t cap = __atomic_load_n(&gMaxBodyBytes, __ATOMIC_RELAXED);
-        body->_bytes = ![bytes isKindOfClass:NSMutableData.class] || body->_length <= cap
+        body->_bytes = body->_length <= cap
                            ? [bytes copy]
                            : hopi_us_prefix(bytes, (NSUInteger)cap);
         return body;
@@ -1917,7 +1938,8 @@ void hopi_us_rules_mock(hopi_us_rules_builder builder, int32_t status, NSArray<N
 void hopi_us_rules_fail(hopi_us_rules_builder builder, int32_t kind) { CURRENT(builder)->_failKind = kind; }
 
 void hopi_us_rules_edit(hopi_us_rules_builder builder, NSString *method, NSString *host, int32_t port, NSString *path,
-                        NSArray<NSString *> *drop_query, NSArray<NSString *> *add_query, NSArray<NSString *> *remove_headers,
+                        NSArray<NSString *> *drop_query, NSArray<NSString *> *add_query, NSArray<NSString *> *strip_query,
+                        NSArray<NSString *> *remove_headers,
                         NSArray<NSString *> *keep_headers, NSArray<NSString *> *strip_headers, NSArray<NSString *> *add_headers,
                         NSData *body) {
     HopiUSRule *rule = CURRENT(builder);
@@ -1926,6 +1948,7 @@ void hopi_us_rules_edit(hopi_us_rules_builder builder, NSString *method, NSStrin
     rule->_editPort = port;
     rule->_editPath = [path copy];
     rule->_dropQuery = [NSSet setWithArray:drop_query ?: @[]];
+    rule->_stripQuery = [NSSet setWithArray:strip_query ?: @[]];
     rule->_addQuery = [add_query copy] ?: @[];
     rule->_removeHeaders = [NSSet setWithArray:remove_headers ?: @[]];
     rule->_keepHeaders = [NSSet setWithArray:keep_headers ?: @[]];

@@ -88,17 +88,8 @@ public class AnalyticsPipeline(
 
     private fun process(event: AnalyticsEvent, logged: Boolean) {
         try {
-            val redacted = AnalyticsEvent(
-                seq = event.seq,
-                timeMs = event.timeMs,
-                provider = event.provider,
-                name = event.name,
-                params = redaction.redact(event.params),
-                extras = redaction.redact(event.extras),
-                partial = event.partial,
-                approxBytes = event.approxBytes,
-            )
-            val stored = store.add(redacted)
+            // Only app events (shared calls and destinations) opt out of the summary log.
+            val stored = store.add(redaction.redact(event, appEvent = !logged))
             if (summaryLog && logged) emitAnalyticsLogLine(AnalyticsJson.logLine(stored, analyticsLineBudget))
         } catch (e: Throwable) {
             // The worker must outlive a bad event: one notice line, never a crash in the app.

@@ -4,9 +4,11 @@ import dev.koga.hopi.core.json.TransactionJson
 import dev.koga.hopi.core.model.CapturedBody
 import dev.koga.hopi.core.model.HttpTransaction
 import dev.koga.hopi.core.redact.Redactor
+import java.io.ByteArrayOutputStream
 import java.io.StringWriter
 import java.time.OffsetDateTime
 import java.util.Base64
+import java.util.zip.GZIPOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -38,10 +40,11 @@ class SessionExportTest {
         format: ExportFormat,
         transactions: List<HttpTransaction> = session,
         budget: ExportBudget = ExportBudget(),
+        redactor: Redactor = Redactor.Default,
         fetch: (Long) -> HttpTransaction? = { null },
     ): Pair<String, ExportResult> {
         val out = StringWriter()
-        val result = SessionExport.write(format, transactions, Redactor.Default, out, fetch, budget, creatorVersion = "test")
+        val result = SessionExport.write(format, transactions, redactor, out, fetch, budget, creatorVersion = "test")
         return out.toString() to result
     }
 
@@ -88,6 +91,59 @@ class SessionExportTest {
         val cut = entries[5]["response"]!!.jsonObject["content"]!!.jsonObject
         assertEquals(5000, cut["size"]!!.jsonPrimitive.long.toInt())
         assertTrue("truncated" in cut.string("comment"))
+    }
+
+    @Test
+    fun bothFormatsApplyTheExportRedactorToFetchedFormsAndNestedJson() {
+        val tx = exportTx(
+            1, method = "POST",
+            requestBody = textBody("page=1&pin=unsafe", contentType = null),
+            responseBody = textBody("""{"token":[{"name":"unsafe"}],"ok":true}"""),
+        ).copy(requestHeaders = listOf("content-type" to "application/x-www-form-urlencoded"))
+        val redactor = Redactor.create(queryParameters = listOf("pin"))
+        for (format in ExportFormat.entries) {
+            val (text, _) = export(format, listOf(summaryOnly(tx)), redactor = redactor) { tx }
+            assertFalse("unsafe" in text, text)
+            assertTrue("page=1&pin=<redacted>" in text, text)
+            assertTrue("""{\"token\":\"<redacted>\",\"ok\":true}""" in text, text)
+            assertTrue("unsafe" in export(format, listOf(tx), redactor = Redactor.Disabled).first)
+        }
+    }
+
+    @Test
+    fun multipartAndCompressedJsonAreOmittedWithoutLosingSizeOrBinarySupport() {
+        val compressed = ByteArrayOutputStream().apply {
+            GZIPOutputStream(this).use { it.write("""{"token":"unsafe"}""".encodeToByteArray()) }
+        }.toByteArray()
+        val base64 = Base64.getEncoder().encodeToString(compressed)
+        val tx = exportTx(
+            1, method = "POST",
+            requestBody = textBody("--b\r\nunsafe\r\n--b--", "multipart/form-data; boundary=b"),
+            responseBody = CapturedBody(compressed, compressed.size.toLong(), false, null, null),
+        ).copy(responseHeaders = listOf("Content-Type" to "application/json", "Content-Encoding" to "gzip"))
+        val ndjson = export(ExportFormat.Ndjson, listOf(tx)).first
+        val decoded = BridgeDecoder.detail(Json.parseToJsonElement(ndjson).jsonObject)!!
+        assertTrue(decoded.requestBody!!.bytes.isEmpty() && decoded.responseBody!!.bytes.isEmpty())
+        assertEquals("multipart form could not be redacted", decoded.requestBody!!.skippedReason)
+        assertEquals("text could not be redacted", decoded.responseBody!!.skippedReason)
+        assertEquals(compressed.size.toLong(), decoded.responseBody!!.totalBytes)
+        // HAR can receive raw bodies from an older bridge or the already skipped bodies above.
+        for (source in listOf(tx, decoded)) {
+            val root = har(export(ExportFormat.Har, listOf(source)).first)
+            assertEquals(emptyList(), validateHar(root))
+            val entry = root["log"]!!.jsonObject["entries"]!!.jsonArray.single().jsonObject
+            val form = entry["request"]!!.jsonObject["postData"]!!.jsonObject
+            val content = entry["response"]!!.jsonObject["content"]!!.jsonObject
+            for (body in listOf(form, content)) {
+                assertNull(body["text"])
+                assertTrue("could not be redacted" in body.string("comment"))
+            }
+            assertEquals(compressed.size.toLong(), content["size"]!!.jsonPrimitive.long)
+        }
+        for (format in ExportFormat.entries) {
+            val unmasked = export(format, listOf(tx), redactor = Redactor.Disabled).first
+            assertTrue(base64 in unmasked && "unsafe" in unmasked, unmasked)
+        }
     }
 
     @Test

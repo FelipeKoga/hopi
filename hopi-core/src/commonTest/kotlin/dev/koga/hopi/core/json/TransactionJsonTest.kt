@@ -178,6 +178,38 @@ class TransactionJsonTest {
     }
 
     @Test
+    fun unreadableTextIsSkippedOnBothSidesOfTheBridgeAndStillAvailableLocally() {
+        val bytes = """{"password":"unsafe"}""".encodeToByteArray() + byteArrayOf(-1)
+        val request = CapturedBody(bytes, 100, true, "application/json; charset=iso-8859-1", null)
+        val response = CapturedBody(bytes, null, false, null, null)
+        val tx = pending(7, body = request).completed(200, listOf("content-type" to "application/problem+json"), response, 1, null)
+        val json = TransactionJson.bridgeDetail(tx, Redactor.Default)
+        assertTrue("base64" !in json && "unsafe" !in json && "\"data\"" !in json, json)
+        assertTrue("\"encoding\":\"utf8\",\"text\":\"\",\"truncated\":true,\"capturedBytes\":0,\"totalBytes\":100" in json, json)
+        assertTrue("\"encoding\":\"utf8\",\"text\":\"\",\"truncated\":false,\"capturedBytes\":0,\"totalBytes\":null" in json, json)
+        assertTrue("\"skippedReason\":\"text could not be redacted\"" in json.substringBefore("\"response\""), json)
+        assertTrue("\"skippedReason\":\"text could not be redacted\"" in json.substringAfter("\"response\""), json)
+        val unmasked = TransactionJson.bridgeDetail(tx, Redactor.Disabled)
+        assertTrue("\"encoding\":\"base64\",\"data\":" in unmasked, unmasked)
+        assertTrue("text could not be redacted" !in unmasked, unmasked)
+    }
+
+    @Test
+    fun multipartFormsAreWithheldEvenWhenTheWholeBodyDecodes() {
+        val form = "--b\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\nunsafe\r\n--b--\r\n"
+        val headers = listOf("Content-Type" to "Multipart/Form-Data; boundary=b")
+        for (tail in listOf(byteArrayOf(), byteArrayOf(0, -1))) {
+            val body = CapturedBody(form.encodeToByteArray() + tail, null, false, null, null)
+            val tx = pending(8, headers = headers, body = body)
+            val json = TransactionJson.bridgeDetail(tx, Redactor.Default)
+            assertTrue("unsafe" !in json && "base64" !in json, json)
+            assertTrue("\"skippedReason\":\"multipart form could not be redacted\"" in json, json)
+            val unmasked = TransactionJson.bridgeDetail(tx, Redactor.Disabled)
+            assertTrue(if (tail.isEmpty()) "unsafe" in unmasked else "base64" in unmasked, unmasked)
+        }
+    }
+
+    @Test
     fun detailWithoutBodies() {
         val json = TransactionJson.bridgeDetail(complete(1), Redactor.Disabled)
         assertTrue(json.endsWith("\"request\":{\"headers\":[],\"body\":null},\"response\":{\"headers\":[[\"Content-Type\",\"application/json\"]],\"body\":null}}"), json)

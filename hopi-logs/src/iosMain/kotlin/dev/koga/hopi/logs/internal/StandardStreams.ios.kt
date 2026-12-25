@@ -2,7 +2,6 @@
 
 package dev.koga.hopi.logs.internal
 
-import dev.koga.hopi.core.logs.LogEntry
 import dev.koga.hopi.core.logs.LogPipeline
 import dev.koga.hopi.core.logs.LogSource
 import dev.koga.hopi.core.perf.perfWallClockMs
@@ -43,9 +42,9 @@ internal actual fun startPlatformSources(pipeline: LogPipeline) {
     // A C stream on a pipe buffers whole blocks: Swift's print would arrive minutes late.
     setvbuf(stdout, null, _IOLBF, 0.convert())
     pipeline.startSource("hopi-logs-stdout") {
-        captured.read { line ->
+        captured.read { line, cut ->
             if (line.isNotBlank() && !line.startsWith(HOPI_LINE_PREFIX)) {
-                pipeline.ingest(LogEntry.bounded(perfWallClockMs(), HopiLogLevel.INFO, LogSource.STDOUT.wire, line, LogSource.STDOUT))
+                pipeline.ingest(streamEntry(perfWallClockMs(), HopiLogLevel.INFO, LogSource.STDOUT, line, cut))
             }
         }
     }
@@ -54,8 +53,8 @@ internal actual fun startPlatformSources(pipeline: LogPipeline) {
 /** A descriptor [redirect] took over: its pipe's read end, and where the bytes went before. */
 internal class Redirected(private val target: Int, private val input: Int, private val original: Int) {
     /** Passes the bytes on and hands each line to [onLine], until every writer closed the pipe. */
-    fun read(onLine: (String) -> Unit) {
-        val lines = LineAssembler { onLine(it.decodeToString()) }
+    fun read(onLine: (String, Boolean) -> Unit) {
+        val lines = LineAssembler { bytes, cut -> onLine(bytes.decodeToString(), cut) }
         val buffer = ByteArray(BUFFER_BYTES)
         try {
             buffer.usePinned { pinned ->

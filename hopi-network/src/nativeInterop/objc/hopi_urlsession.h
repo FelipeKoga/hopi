@@ -143,14 +143,16 @@ void hopi_us_rules_mock(hopi_us_rules_builder builder, int32_t status, NSArray<N
 void hopi_us_rules_fail(hopi_us_rules_builder builder, int32_t kind);
 /**
  * A request edit, precomputed by the Kotlin side so the hooks only apply it: drop_query holds the
- * decoded names whose parameters go, add_query the encoded "name=value" parts appended;
+ * decoded names whose parameters go, add_query the encoded "name=value" parts appended,
+ * strip_query the normalized keys removed only when the origin changes;
  * remove_headers and keep_headers (the names the edit sets or adds) are lowercased; strip_headers
  * are the lowercased names whose original values an origin change removes (an origin-changing edit
  * is not applied on a session whose configuration adds one of them that keep_headers lacks); add_headers is
  * [name, value, …] appended after the removals. port -1 and nil fields leave the request alone.
  */
 void hopi_us_rules_edit(hopi_us_rules_builder builder, NSString *method, NSString *host, int32_t port, NSString *path,
-                        NSArray<NSString *> *drop_query, NSArray<NSString *> *add_query, NSArray<NSString *> *remove_headers,
+                        NSArray<NSString *> *drop_query, NSArray<NSString *> *add_query, NSArray<NSString *> *strip_query,
+                        NSArray<NSString *> *remove_headers,
                         NSArray<NSString *> *keep_headers, NSArray<NSString *> *strip_headers, NSArray<NSString *> *add_headers,
                         NSData *body);
 /**

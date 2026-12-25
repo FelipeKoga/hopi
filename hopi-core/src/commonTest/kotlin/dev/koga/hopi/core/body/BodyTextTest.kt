@@ -1,6 +1,8 @@
 package dev.koga.hopi.core.body
 
 import dev.koga.hopi.core.model.CapturedBody
+import dev.koga.hopi.core.redact.Redactor
+import dev.koga.hopi.core.textBody
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -72,6 +74,39 @@ class BodyTextTest {
             assertNull(CapturedBody(bytes, cut.toLong(), false, "text/plain", null).textOrNull(), "untruncated cut=$cut")
         }
         assertNull(CapturedBody(byteArrayOf(0xFF.toByte(), 'a'.code.toByte()), 10, true, null, null).textOrNull())
+    }
+
+    @Test
+    fun declaredTextCannotFallBackToBinaryWhenRedactionIsOn() {
+        val types = listOf(
+            "text/plain", "APPLICATION/PROBLEM+JSON", "application/x-ndjson", "application/x-www-form-urlencoded",
+            "application/xml", "image/svg+xml", "application/javascript",
+        )
+        for (type in types) {
+            val body = CapturedBody(byteArrayOf(0, -1), null, false, type, null)
+            val output = BodyForOutput(body, emptyList(), Redactor.Default)
+            assertTrue(output.withheld, type)
+            assertEquals("", output.text, type)
+            assertNull(BodyForOutput(body, emptyList(), Redactor.Disabled).text, type)
+        }
+        for (type in listOf("image/png", "application/octet-stream", "application/pdf", "application/gzip", null)) {
+            val body = CapturedBody(byteArrayOf(0, -1), null, false, type, null)
+            val output = BodyForOutput(body, emptyList(), Redactor.Default)
+            assertNull(output.text, type)
+            assertNull(output.skippedReason, type)
+        }
+    }
+
+    @Test
+    fun respectsCharsetEvenWhenTheBytesLookLikeUtf8() {
+        val json = """{"password":"unsafe","ok":1}"""
+        val body = textBody(json, contentType = null)
+        fun output(type: String) = BodyForOutput(body, listOf("content-type" to type), Redactor.Default)
+        assertTrue(output("application/json; version=2; Charset = \"ISO-8859-1\"").withheld)
+        assertTrue(output("application/json; charset=utf-8; charset=utf-16").withheld)
+        assertEquals("""{"password":"<redacted>","ok":1}""", output("application/json; Charset = \"UtF-8\"").text)
+        val skipped = CapturedBody.skipped("streaming", "text/event-stream; charset=utf-16", null)
+        assertEquals("streaming", BodyForOutput(skipped, emptyList(), Redactor.Default).skippedReason)
     }
 
     @Test

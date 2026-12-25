@@ -111,6 +111,21 @@ class RedactorTest {
     }
 
     @Test
+    fun credentialAliasesMatchAcrossUrlsFormsAndRulePredicates() {
+        val r = Redactor.create(queryParameters = listOf("staff_id"))
+        for (name in listOf("accessToken", "REFRESH-TOKEN", "idToken", "clientSecret", "api-key", "auth_token",
+            "sessionToken", "private_key", "otp", "pin", "newPassword", "csrfToken", "jwt", "cvv", "token[]", "staffId")) {
+            assertTrue(r.isRedactedQueryParameter(name), name)
+            assertEquals("<redacted>", r.queryValue(name, "hidden"), name)
+            assertEquals("https://h/?$name=<redacted>&page=2", r.url("https://h/?$name=hidden&page=2"))
+            assertEquals("$name=<redacted>", r.body("$name=hidden", "application/x-www-form-urlencoded"))
+            assertEquals("hidden", Redactor.Disabled.queryValue(name, "hidden"))
+        }
+        assertEquals("https://h/#access%54oken%5B%5D=<redacted>", r.url("https://h/#access%54oken%5B%5D=hidden"))
+        assertEquals("visible", r.queryValue("pageToken", "visible"))
+    }
+
+    @Test
     fun headersThatCarryUrlsAreRedactedAsUrls() {
         val r = Redactor.Default
         assertEquals("https://h/cb?code=<redacted>", r.headerValue("Location", "https://h/cb?code=c"))
@@ -148,8 +163,8 @@ class RedactorTest {
             r.body("""{"accessToken":"eyJ.a.b","expires_in":3600,"user":{"name":"a","password":"p\"w"},"note":"\"token\": x"}""", "application/json"),
         )
         assertEquals("""[{"otp" : "<redacted>"}, {"API-KEY":"<redacted>"}]""", r.body("""[{"otp" : 123456}, {"API-KEY":null}]""", null))
-        // A nested object under a secret name keeps its shape; a truncated value is cut to the end.
-        assertEquals("""{"secret":{"token":"<redacted>"},"refresh_token":"<redacted>"""", r.body("""{"secret":{"token":"t"},"refresh_token":"abc""", "application/json"))
+        // An entire secret object is hidden, even when the next field ends mid-value.
+        assertEquals("""{"secret":"<redacted>","refresh_token":"<redacted>"""", r.body("""{"secret":{"token":"t"},"refresh_token":"abc""", "application/json"))
         val plain = """{"code":"BR","key":"name","page":2}"""
         assertSame(plain, r.body(plain, "application/json"))
         assertEquals("""{"token":"t"}""", Redactor.Disabled.body("""{"token":"t"}""", "application/json"))

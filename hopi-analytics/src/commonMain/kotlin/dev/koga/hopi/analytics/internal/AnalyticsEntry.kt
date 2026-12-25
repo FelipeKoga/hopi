@@ -25,11 +25,12 @@ public class AnalyticsEntry : HopiTool {
 
     override fun start(context: HopiToolContext): String? {
         val config = context.config
-        val redaction = AnalyticsRedaction(config.redactedQueryParameters, enabled = !config.redactionDisabled)
+        val keys = config.redactedQueryParameters + config.redactedHeaders
+        val redaction = AnalyticsRedaction(keys, enabled = !config.redactionDisabled)
         val pipeline = AnalyticsPipeline(AnalyticsStore(), config.summaryLog, redaction)
         if (!AnalyticsHook.register(pipeline)) return null
         pipeline.start()
-        val runtime = AnalyticsRuntime(pipeline, config.redactedQueryParameters + config.redactedHeaders)
+        val runtime = AnalyticsRuntime(pipeline, keys)
         if (!HopiRuntimes.registerAnalytics(runtime)) return null
         val lost = HopiRuntimes.droppedAnalyticsCalls
         if (lost > 0) {

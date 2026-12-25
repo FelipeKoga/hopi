@@ -1,6 +1,5 @@
 package dev.koga.hopi.logs.internal
 
-import dev.koga.hopi.core.logs.LogEntry
 import dev.koga.hopi.core.logs.LogPipeline
 import dev.koga.hopi.core.logs.LogSource
 import dev.koga.hopi.logs.HopiLogLevel
@@ -14,21 +13,25 @@ import java.nio.charset.Charset
  * that kept the original stream before Hopi started is not seen.
  */
 internal actual fun startPlatformSources(pipeline: LogPipeline) {
-    System.setOut(tee(System.out, charsetOf("stdout.encoding")) { pipeline.offerLine(it, LogSource.STDOUT, HopiLogLevel.INFO) })
-    System.setErr(tee(System.err, charsetOf("stderr.encoding")) { pipeline.offerLine(it, LogSource.STDERR, HopiLogLevel.WARN) })
+    System.setOut(tee(System.out, charsetOf("stdout.encoding")) { line, cut ->
+        pipeline.offerLine(line, cut, LogSource.STDOUT, HopiLogLevel.INFO)
+    })
+    System.setErr(tee(System.err, charsetOf("stderr.encoding")) { line, cut ->
+        pipeline.offerLine(line, cut, LogSource.STDERR, HopiLogLevel.WARN)
+    })
 }
 
 private fun charsetOf(property: String): Charset =
     System.getProperty(property)?.let { runCatching { Charset.forName(it) }.getOrNull() } ?: Charset.defaultCharset()
 
-private fun LogPipeline.offerLine(line: String, source: LogSource, level: HopiLogLevel) {
+private fun LogPipeline.offerLine(line: String, truncated: Boolean, source: LogSource, level: HopiLogLevel) {
     if (line.isBlank() || line.startsWith(HOPI_LINE_PREFIX)) return
-    offer(LogEntry.bounded(System.currentTimeMillis(), level, source.wire, line, source))
+    offer(streamEntry(System.currentTimeMillis(), level, source, line, truncated))
 }
 
 /** [original] with each line written to it also given to [onLine]. */
-internal fun tee(original: PrintStream, charset: Charset, onLine: (String) -> Unit): PrintStream {
-    val lines = LineAssembler { bytes -> onLine(String(bytes, charset)) }
+internal fun tee(original: PrintStream, charset: Charset, onLine: (String, Boolean) -> Unit): PrintStream {
+    val lines = LineAssembler { bytes, cut -> onLine(String(bytes, charset), cut) }
     val stream = object : OutputStream() {
         override fun write(byte: Int) {
             original.write(byte)

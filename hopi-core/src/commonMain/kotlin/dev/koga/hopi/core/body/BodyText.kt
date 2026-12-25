@@ -2,6 +2,7 @@ package dev.koga.hopi.core.body
 
 import dev.koga.hopi.api.HopiInternalApi
 import dev.koga.hopi.core.model.CapturedBody
+import dev.koga.hopi.core.redact.Redactor
 import kotlin.math.roundToLong
 
 /**
@@ -38,6 +39,54 @@ public fun decodeUtf8Strict(bytes: ByteArray, end: Int = bytes.size): String? {
 public fun CapturedBody.textOrNull(): String? {
     val end = if (truncated) bytes.size - incompleteUtf8TailLength(bytes) else bytes.size
     return decodeUtf8Strict(bytes, end)
+}
+
+/**
+ * Shared by the bridge, NDJSON and HAR. Only a null [text] permits sending the original bytes as
+ * base64. Unreadable declared text and multipart forms use the wire's existing skipped body shape.
+ */
+@HopiInternalApi
+public class BodyForOutput(body: CapturedBody, headers: List<Pair<String, String>>, redactor: Redactor) {
+    public val contentType: String? = body.contentType?.takeUnless { it.isBlank() }
+        ?: headers.firstOrNull { it.first.equals("Content-Type", ignoreCase = true) && it.second.isNotBlank() }?.second
+    public val text: String?
+    public val skippedReason: String?
+    public val withheld: Boolean get() = skippedReason == UNREADABLE_TEXT || skippedReason == MULTIPART_FORM
+
+    init {
+        val mime = if (redactor.enabled && body.bytes.isNotEmpty()) contentType?.substringBefore(';')?.trim()?.lowercase() else null
+        val multipart = mime == "multipart/form-data"
+        val protectText = mime != null && isTextContentType(mime)
+        val decoded = if (multipart || protectText && hasUnsupportedCharset(contentType)) null else body.textOrNull()
+        if (multipart || protectText && decoded == null) {
+            text = ""
+            skippedReason = if (multipart) MULTIPART_FORM else UNREADABLE_TEXT
+        } else {
+            text = decoded?.let { redactor.body(it, contentType) }
+            skippedReason = body.skippedReason
+        }
+    }
+
+    private companion object {
+        const val UNREADABLE_TEXT = "text could not be redacted"
+        const val MULTIPART_FORM = "multipart form could not be redacted"
+    }
+}
+
+private fun isTextContentType(mime: String): Boolean =
+    mime.startsWith("text/") || "json" in mime || mime.endsWith("+xml") ||
+        mime == "application/xml" || mime == "application/x-www-form-urlencoded" ||
+        mime == "application/javascript" || mime == "application/x-javascript" ||
+        mime == "application/graphql" || mime == "application/yaml" || mime == "application/x-yaml"
+
+/** The decoder only understands UTF-8. Even a different encoding's bytes can pass a UTF-8 check. */
+private fun hasUnsupportedCharset(contentType: String?): Boolean {
+    if (contentType == null || ';' !in contentType) return false
+    return contentType.splitToSequence(';').drop(1).any { parameter ->
+        if (!parameter.substringBefore('=').trim().equals("charset", ignoreCase = true)) return@any false
+        val charset = parameter.substringAfter('=', "").trim().removeSurrounding("\"")
+        !charset.equals("utf-8", ignoreCase = true) && !charset.equals("utf8", ignoreCase = true)
+    }
 }
 
 /**

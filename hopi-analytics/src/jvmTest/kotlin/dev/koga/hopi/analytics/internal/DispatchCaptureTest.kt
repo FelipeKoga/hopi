@@ -96,6 +96,50 @@ class DispatchCaptureTest {
     }
 
     @Test
+    fun configuredHeadersAndEmbeddedCredentialsReachNeitherStoreNorSummaryLog() {
+        val stderr = ByteArrayOutputStream()
+        val previous = System.err
+        System.setErr(PrintStream(stderr, true, "UTF-8"))
+        try {
+            val config = StartConfig(redactedHeaders = listOf("Client-Ref"), redactedQueryParameters = listOf("Partner-ID"), summaryLog = true)
+            AnalyticsEntry().start(HopiToolContext(config, null))
+            val store = assertNotNull(AnalyticsHook.pipeline).store
+            val url = "https://user:hiddenPass@example.test?partner_id=hiddenId&page=2"
+            val params = mapOf("value" to url, "clientRef" to "hiddenRef", "x_auth_token" to "hiddenAuth")
+            destination("selected", params)
+            HopiAnalytics.track("shared", params)
+            HopiAnalytics.track("amplitude", "page_view", params, mapOf("details" to """{"token":"hiddenJson","ok":true}"""))
+            await { "page_view" in stderr.toString("UTF-8") }
+            for (seq in 1L..3L) {
+                val event = assertNotNull(store.get(seq))
+                assertEquals("https://<redacted>@example.test?partner_id=<redacted>&page=2", event.params["value"])
+                if (seq > 1L) {
+                    assertEquals("<redacted>", event.params["clientRef"])
+                    assertEquals("<redacted>", event.params["x_auth_token"])
+                }
+            }
+            assertEquals("""{"token":"<redacted>","ok":true}""", store.get(3)?.extras?.get("details"))
+            assertFalse("hidden" in stderr.toString("UTF-8"))
+        } finally {
+            System.setErr(previous)
+        }
+    }
+
+    @Test
+    fun unsafeOptOutAppliesOnlyToExplicitProviders() {
+        AnalyticsEntry().start(HopiToolContext(StartConfig(redactionDisabled = true, summaryLog = false), null))
+        val store = assertNotNull(AnalyticsHook.pipeline).store
+        val params = mapOf("value" to "Bearer private")
+        destination("selected", params)
+        HopiAnalytics.track("shared", params)
+        HopiAnalytics.track("app", "explicit", params)
+        await { store.size == 3 }
+        assertEquals("Bearer <redacted>", store.get(1)?.params?.get("value"))
+        assertEquals("Bearer <redacted>", store.get(2)?.params?.get("value"))
+        assertEquals("Bearer private", store.get(3)?.params?.get("value"))
+    }
+
+    @Test
     fun twoEqualCallsAreTwoEvents() {
         val pipeline = register(start = true)
         repeat(2) { destination("purchase", mapOf("value" to 1)) }
