@@ -310,7 +310,7 @@ class HopiPluginUnitTest {
     fun onlyTheMatchingTrackPublicationAndItsPlatformModulesPass() {
         fun module(name: String, version: String = HOPI_VERSION) = Component(ModuleId(GROUP, name, version))
         fun app(dependency: Component) = Component(ProjectId(":app")).dependsOn(dependency)
-        for (suffix in listOf("-android", "-jvm", "-iosarm64", "-iossimulatorarm64")) {
+        for (suffix in listOf("-jvm", "-iosarm64", "-iossimulatorarm64")) {
             val target = module("hopi-track$suffix").dependsOn(Component(ModuleId("org.jetbrains.kotlin", "kotlin-stdlib")))
             val graph = app(module("hopi-track").dependsOn(target))
             assertTrue(HopiRuntimeGraph.isTrackCandidate(target.id))
@@ -319,7 +319,7 @@ class HopiPluginUnitTest {
         }
         assertFalse(HopiRuntimeGraph.isTrackCandidate(ModuleId("com.other", "hopi-track", HOPI_VERSION)))
         for (wrong in listOf(
-            module("hopi-track", "old"), module("hopi-track-android", "old"), module("hopi-track-iosx64"),
+            module("hopi-track", "old"), module("hopi-track-jvm", "old"), module("hopi-track-android"), module("hopi-track-iosx64"),
             module("hopi-track-noop"), module("hopi-ktor-noop"), module("hopi-api"), module("hopi-analytics"),
         )) {
             assertFalse(HopiRuntimeGraph.isTrackCandidate(wrong.id))

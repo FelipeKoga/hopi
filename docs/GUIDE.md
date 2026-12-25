@@ -66,7 +66,8 @@ for planned tools.
 ## Install
 
 Use **0.4.0** for the Gradle plugin, every Hopi library and the [CLI](#log-stream-and-cli-for-ai-agents).
-If Gradle cannot resolve that version from Maven Central, [build the tag locally](#from-source).
+If Gradle cannot resolve that version from Maven Central, use the
+[Maven repository ZIP](#from-github-releases) or [build the tag locally](#from-source).
 
 ### From Maven Central
 
@@ -101,6 +102,26 @@ plugins {
 
 Declare the [tools you need](#what-an-app-adds) as `debugImplementation` dependencies.
 For [shared analytics](#track-an-event-from-commonmain), add `hopi-track` to `commonMain`.
+
+### From GitHub Releases
+
+Download [hopi-maven-0.4.0.zip](https://github.com/FelipeKoga/hopi/releases/download/v0.4.0/hopi-maven-0.4.0.zip)
+and extract it next to your app's `settings.gradle.kts`. The ZIP contains a Maven repository
+with the Gradle plugin and libraries for all supported platforms. It includes checksums and
+has no PGP signatures. Use Maven Central if your build requires signed dependencies.
+
+Add this entry first in **both** `pluginManagement.repositories` and
+`dependencyResolutionManagement.repositories`. Keep your existing repositories for other dependencies.
+
+```kotlin
+maven {
+    url = uri("hopi-maven-0.4.0")
+    content { includeGroup("io.github.felipekoga.hopi") }
+}
+```
+
+Use the same plugin and dependency declarations as above. Keep the extracted directory out of
+version control. Remove both entries when switching to Maven Central.
 
 ### From source
 
@@ -211,7 +232,8 @@ any Hopi module other than the optional `hopi-track` noop. This covers `hopi-api
 `hopi-core` and every runtime. The plugin fails an Android release variant whose compile or runtime
 classpath holds one, and the iOS release guard a Release link whose classpath or exports do. Each KMP
 artifact has its Android, JVM, `iosArm64` and `iosSimulatorArm64` publications with sources and Gradle
-module metadata (`hopi-start` has the JVM and the two iOS ones, `hopi-a11y` no JVM one).
+module metadata, with a few exceptions. `hopi-start` targets JVM and iOS. `hopi-a11y` targets
+Android and iOS. For `hopi-track`, Android uses the JVM JAR so there is no Android resource class.
 
 Install the [CLI](#log-stream-and-cli-for-ai-agents) separately from GitHub Releases or source.
 

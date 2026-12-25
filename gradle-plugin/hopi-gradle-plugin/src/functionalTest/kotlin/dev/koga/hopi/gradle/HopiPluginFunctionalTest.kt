@@ -258,7 +258,7 @@ class HopiPluginFunctionalTest {
                 // dependency from a POM must resolve to the debug API already in :shared.
                 dependencies = "debugImplementation(project(\":shared\")); " +
                     "debugImplementation(\"io.github.felipekoga.hopi:hopi-track:$version\"); " +
-                    "debugImplementation(\"io.github.felipekoga.hopi:hopi-track-android:$version\"); " +
+                    "debugImplementation(\"io.github.felipekoga.hopi:hopi-track-jvm:$version\"); " +
                     "debugImplementation(\"io.github.felipekoga.hopi:hopi-network:$version\"); " +
                     "debugImplementation(\"io.github.felipekoga.hopi:hopi-perf:$version\")",
             ),

@@ -8,7 +8,7 @@ in both Debug and Release.
 
 [Install Hopi 0.4.0](../../docs/GUIDE.md#install) and apply `io.github.felipekoga.hopi` to
 the Android application and the KMP module that builds the iOS framework. If Maven Central
-cannot resolve 0.4.0, [install the tagged sources in Maven Local](../../docs/GUIDE.md#from-source).
+cannot resolve 0.4.0, [use the Maven repository ZIP](../../docs/GUIDE.md#from-github-releases).
 
 ```kotlin
 // shared/build.gradle.kts

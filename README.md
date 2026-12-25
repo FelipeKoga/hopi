@@ -22,7 +22,8 @@ iOS (Kotlin Multiplatform) and JVM apps. Connect the macOS viewer or the CLI to 
 
 Use **0.4.0** for the plugin and libraries. In `settings.gradle.kts`, include `mavenCentral()`
 in both [plugin and dependency repositories](docs/GUIDE.md#from-maven-central).
-If Gradle cannot resolve 0.4.0, [install the tag locally](docs/GUIDE.md#from-source).
+You can also [use the Maven repository ZIP](docs/GUIDE.md#from-github-releases) or
+[build from source](docs/GUIDE.md#from-source).
 
 ### Android and iOS
 

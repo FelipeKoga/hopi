@@ -66,7 +66,7 @@ internal object HopiModules {
     const val CORE = "hopi-core"
     const val API = "hopi-api"
     const val TRACK = "hopi-track"
-    val trackModules = setOf(TRACK, "$TRACK-android", "$TRACK-jvm", "$TRACK-iosarm64", "$TRACK-iossimulatorarm64")
+    val trackModules = setOf(TRACK, "$TRACK-jvm", "$TRACK-iosarm64", "$TRACK-iossimulatorarm64")
     const val KTOR = "hopi-ktor"
     const val NETWORK = "hopi-network"
     const val PERF = "hopi-perf"

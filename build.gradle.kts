@@ -131,6 +131,9 @@ abstract class PublicationCheck : DefaultTask() {
             depVersion == version && find("$GROUP_PATH/$module/$version/$module-$version.pom") != null
         val problems = mutableListOf<String>()
         expectedFiles.get().filter { find(it) == null }.forEach { problems += "missing $it" }
+        if (published("hopi-track-android", version)) {
+            problems += "Android must use the hopi-track JVM JAR. An AAR adds a generated R class in Release."
+        }
         // This version's files only (io/github/felipekoga/hopi/<artifact>/<version>/): a repository can
         // still hold an earlier version's, whose Hopi dependencies are at that version.
         val published = roots.flatMap { root ->
@@ -362,7 +365,7 @@ val appleHost = System.getProperty("os.name").startsWith("Mac")
 fun buildableTargets(targets: List<String>) = if (appleHost) targets else targets.filter { it == "android" || it == "jvm" }
 val publishedModules = mapOf(
     "hopi-api" to allTargets,
-    "hopi-track" to allTargets,
+    "hopi-track" to listOf("jvm", "iosArm64", "iosSimulatorArm64"),
     "hopi-core" to allTargets,
     "hopi-ktor" to allTargets,
     "hopi-perf" to allTargets,

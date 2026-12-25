@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 This release includes the [0.3.0 changes](#030---2026-12-24). That version was merged into `main` without a release tag. If you use 0.2.0 or earlier, review the [mobile migration guide](docs/GUIDE.md#upgrading-from-020).
 
 ### Added
+- The [Maven repository ZIP](docs/GUIDE.md#from-github-releases) contains the plugin and libraries for local Gradle builds.
 - [Shared Kotlin analytics](compat/dispatcher/README.md). `HopiAnalytics.track(name, params)` and `track(name)` work in `commonMain`. The new `hopi-track` module contains two empty methods for Release. Debug builds use the matching methods in `hopi-api`.
 - [`HopiAnalytics.destination(...)`](docs/GUIDE.md#analytics-events) registers with a Kotlin analytics service in Debug. The app chooses which fields to share. Android and iOS can use the same Kotlin registration, with [iOS startup in Kotlin](docs/GUIDE.md#start-ios-from-kotlin).
 - Opt in to [Firebase Analytics capture](docs/GUIDE.md#analytics-events) in Android and iOS debug builds with `hopi { analytics { firebase.set(true) } }` and `hopi-analytics`. Existing `logEvent` calls appear in the CLI and macOS viewer.

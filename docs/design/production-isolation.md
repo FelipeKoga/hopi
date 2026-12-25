@@ -6,7 +6,8 @@ The [KMP analytics example](../../compat/dispatcher/README.md) uses the standalo
 dependency in `commonMain`. This is the one exception to the original 0.3.0 release rules below.
 The only methods are `HopiAnalytics.track(name)` and `HopiAnalytics.track(name, params)`. Release
 has no registry, counters, logging, bridge or analytics runtime. Arguments are evaluated by
-the caller. Omit this dependency and keep all Hopi calls in Debug if you need zero Hopi classes.
+the caller. Android uses the JVM JAR to avoid the extra `R` class generated for an AAR.
+Omit this dependency and keep all Hopi calls in Debug if you need zero Hopi classes.
 
 Run `compat/dispatcher/check.sh` to inspect the unminified APK and AAB, iOS frameworks and linked
 app. The Gradle guard verifies the module identity and contents separately. It checks JVM bytecode

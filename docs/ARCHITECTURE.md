@@ -517,7 +517,8 @@ runtime-split plan) and let `hopi-api` and `hopi-ktor` pass. Both now run the sa
 
 The `hopi-track` exception requires the matching coordinates, plugin version and a dependency
 graph limited to the platform publication and Kotlin stdlib. The guard checks this module's
-artifacts separately. On Android, both `track` methods must contain just a return instruction.
+artifacts separately. Android consumes the JVM JAR, so the Android build does not generate a
+resource class for `hopi-track`. Both `track` methods must contain just a return instruction.
 On iOS the check covers the KLIB manifest and package structure. It does not verify arbitrary
 Kotlin/Native IR. A local archive with the same class name receives no exception.
 
