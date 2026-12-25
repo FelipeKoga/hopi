@@ -80,7 +80,7 @@ public abstract class HopiExtension {
         action.execute(perf)
     }
 
-    /** Opt in to manual analytics events or Firebase observation with `analytics { firebase.set(true) }`. */
+    /** Enable manual events or select one automatic source, a dispatcher or Firebase. */
     @get:Nested
     public abstract val analytics: HopiAnalyticsExtension
 

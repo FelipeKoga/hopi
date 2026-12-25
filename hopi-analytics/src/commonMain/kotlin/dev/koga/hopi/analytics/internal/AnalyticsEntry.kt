@@ -17,8 +17,8 @@ import dev.koga.hopi.core.start.HopiToolContext
  * (`analytics { enabled = true }`); `hopi-start`'s Hopi.start lists it on iOS and the JVM unless its
  * `analytics` is false. It creates the store and the pipeline with the start's `summaryLog`,
  * registers the pipeline (once per process), starts its thread, and registers the runtime
- * `HopiAnalytics` delegates to. Nothing else: no note in the start line, no bridge of its own (the
- * start sequence's `agentBridge` serves `events.*`).
+ * `HopiAnalytics` and `HopiDispatch` delegate to. Nothing else: no note in the start line, no bridge
+ * of its own (the start sequence's `agentBridge` serves `events.*`).
  */
 @HopiInternalApi
 public class AnalyticsEntry : HopiTool {
@@ -30,11 +30,15 @@ public class AnalyticsEntry : HopiTool {
         val pipeline = AnalyticsPipeline(AnalyticsStore(), config.summaryLog, redaction)
         if (!AnalyticsHook.register(pipeline)) return null
         pipeline.start()
-        val runtime: HopiAnalyticsRuntime = AnalyticsRuntime(pipeline)
+        val runtime: HopiAnalyticsRuntime = AnalyticsRuntime(pipeline, config.redactedQueryParameters)
         if (!HopiRuntimes.registerAnalytics(runtime)) return null
         val lost = HopiRuntimes.droppedAnalyticsCalls
         if (lost > 0) {
             emitAnalyticsLogLine("{\"hopi\":1,\"notice\":\"analytics: $lost track call(s) before Hopi started are lost\"}")
+        }
+        val lostDispatches = HopiRuntimes.droppedDispatchCalls
+        if (lostDispatches > 0) {
+            emitAnalyticsLogLine("{\"hopi\":1,\"notice\":\"analytics: $lostDispatches dispatcher call(s) before Hopi started are lost\"}")
         }
         return null
     }

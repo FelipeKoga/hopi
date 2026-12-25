@@ -51,3 +51,7 @@ include(":sample:androidApp")
 if (providers.gradleProperty("hopi.firebaseProbe").orNull == "true") {
     include(":compat:firebase:androidApp", ":compat:firebase:shared")
 }
+
+if (providers.gradleProperty("hopi.dispatchProbe").orNull == "true") {
+    include(":compat:dispatcher:androidApp", ":compat:dispatcher:shared")
+}

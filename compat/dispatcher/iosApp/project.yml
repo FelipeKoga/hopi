@@ -1,0 +1,47 @@
+name: DispatchProbes
+options:
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    GENERATE_INFOPLIST_FILE: YES
+    TARGETED_DEVICE_FAMILY: "1"
+    INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    SWIFT_VERSION: "5.0"
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+    "PROBE_TARGET[sdk=iphonesimulator*]": iosSimulatorArm64
+    "PROBE_TARGET[sdk=iphoneos*]": iosArm64
+    FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../shared/build/bin/$(PROBE_TARGET)/$(CONFIGURATION_LOWER)Framework"
+    OTHER_LDFLAGS: "$(inherited) -framework CheckoutKit -weak_framework CoreGraphics -weak-lresolv"
+    LD_GENERATE_MAP_FILE: YES
+  configs:
+    Debug:
+      CONFIGURATION_LOWER: debug
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG"
+    Release:
+      CONFIGURATION_LOWER: release
+targets:
+  KotlinProbe:
+    type: application
+    platform: iOS
+    sources: [App.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.example.dispatch.kotlin
+  SwiftProbe:
+    type: application
+    platform: iOS
+    sources:
+      - App.swift
+      - NativeCheckout.swift
+      - path: ../shared/build/generated/hopi/swift/ObservedDispatcher.swift
+        optional: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.example.dispatch.swift
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) NATIVE"
+      configs:
+        Debug:
+          EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) NativeCheckout.swift"
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) ObservedDispatcher.swift"

@@ -92,11 +92,15 @@ internal object HopiKmp {
         // With just one iOS target Kotlin can omit the intermediate iosMain source set.
         // Wait for the module to declare its targets and source-set hierarchy.
         project.afterEvaluate {
+            val ios = kotlin.targets.withType(KotlinNativeTarget::class.java).filter { it.konanTarget.family == Family.IOS }
             if (extension.iosDebug && extension.enabled.get()) {
                 extension.analytics.warnIfMissing(project, analyticsDeclared.get(), "iOS Debug")
+                if (ios.isNotEmpty() && extension.iosRuntime.get() && analytics.get()) {
+                    extension.analytics.dispatcherOrNull()?.let { HopiIosObserver.configure(project, ios, it) }
+                }
             }
             if (kotlin.sourceSets.findByName("iosMain") == null) {
-                kotlin.targets.withType(KotlinNativeTarget::class.java).filter { it.konanTarget.family == Family.IOS }.forEach {
+                ios.forEach {
                     addTools(it.compilations.getByName("main").defaultSourceSet)
                 }
             }

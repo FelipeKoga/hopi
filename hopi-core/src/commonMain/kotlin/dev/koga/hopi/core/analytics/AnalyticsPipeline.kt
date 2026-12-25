@@ -15,7 +15,8 @@ import kotlin.concurrent.atomics.incrementAndFetch
  * "Cost"). [offer] runs on the caller's thread: one lock, one bounds check, no wait. When the queue
  * holds [AnalyticsLimits.QUEUE_ITEMS] events, or [AnalyticsLimits.QUEUE_BYTES] of them, the new one is
  * dropped and counted, never blocked on. The worker thread redacts each event, stores it in [store]
- * and writes its log line when [summaryLog] is on; it parks with no timer while the queue is empty.
+ * and writes its log line when [summaryLog] is on, unless it was offered as not logged; it parks with
+ * no timer while the queue is empty.
  */
 @OptIn(ExperimentalAtomicApi::class)
 @HopiInternalApi
@@ -25,7 +26,7 @@ public class AnalyticsPipeline(
     private val redaction: AnalyticsRedaction = AnalyticsRedaction(),
 ) {
     private val lock = PerfLock()
-    private val queue = ArrayDeque<AnalyticsEvent>()
+    private val queue = ArrayDeque<Queued>()
     private var queuedBytes = 0L
     private val droppedCount = AtomicLong(0)
     private val wake = WakeSignal()
@@ -46,12 +47,15 @@ public class AnalyticsPipeline(
     }
 
     /** Queues [event] for Hopi's thread, or counts it dropped when the queue is full. Never waits, never throws. */
-    public fun offer(event: AnalyticsEvent): Boolean {
+    public fun offer(event: AnalyticsEvent): Boolean = offer(event, logged = true)
+
+    /** [offer]; with [logged] false the event never gets a log line, whatever [summaryLog] says. */
+    public fun offer(event: AnalyticsEvent, logged: Boolean): Boolean {
         val queued = lock.locked {
             if (queue.size >= AnalyticsLimits.QUEUE_ITEMS || queuedBytes + event.approxBytes > AnalyticsLimits.QUEUE_BYTES) {
                 false
             } else {
-                queue.addLast(event)
+                queue.addLast(Queued(event, logged))
                 queuedBytes += event.approxBytes
                 true
             }
@@ -73,16 +77,16 @@ public class AnalyticsPipeline(
 
     private fun drain() {
         while (true) {
-            val event = lock.locked {
+            val queued = lock.locked {
                 val next = queue.removeFirstOrNull()
-                if (next != null) queuedBytes -= next.approxBytes
+                if (next != null) queuedBytes -= next.event.approxBytes
                 next
             } ?: return
-            process(event)
+            process(queued.event, queued.logged)
         }
     }
 
-    private fun process(event: AnalyticsEvent) {
+    private fun process(event: AnalyticsEvent, logged: Boolean) {
         try {
             val redacted = AnalyticsEvent(
                 seq = event.seq,
@@ -95,12 +99,14 @@ public class AnalyticsPipeline(
                 approxBytes = event.approxBytes,
             )
             val stored = store.add(redacted)
-            if (summaryLog) emitAnalyticsLogLine(AnalyticsJson.logLine(stored, analyticsLineBudget))
+            if (summaryLog && logged) emitAnalyticsLogLine(AnalyticsJson.logLine(stored, analyticsLineBudget))
         } catch (e: Throwable) {
             // The worker must outlive a bad event: one notice line, never a crash in the app.
             emitAnalyticsLogLine(NOTICE_PREFIX + (e::class.simpleName ?: "error") + " while storing an event")
         }
     }
+
+    private class Queued(val event: AnalyticsEvent, val logged: Boolean)
 
     private companion object {
         const val THREAD_NAME = "hopi-analytics"

@@ -42,6 +42,17 @@ public object HookDescriptors {
     public const val FIREBASE_BRIDGE: String = "hopi\$firebase\$logEvent"
     public const val FIREBASE_BRIDGE_DESCRIPTOR: String = "(L$FIREBASE_ANALYTICS;Ljava/lang/String;Landroid/os/Bundle;)V"
 
+    /** What an observed dispatcher method is given and returns: a name, its parameters, void. */
+    public const val DISPATCH_DESCRIPTOR: String = "(Ljava/lang/String;Ljava/util/Map;)V"
+
+    /** The private static method an observed class gains: it calls [CAPTURE] on [DISPATCH_HOOK]'s `INSTANCE` and never throws. */
+    public const val DISPATCH_BRIDGE: String = "hopi\$analytics\$dispatch"
+
+    /** The dispatcher's hook, a Kotlin object of `hopi-api`; it takes the two arguments, then the fields to copy. */
+    public const val DISPATCH_HOOK: String = "dev/koga/hopi/analytics/HopiDispatch"
+    public const val CAPTURE: String = "capture"
+    public const val CAPTURE_DESCRIPTOR: String = "(Ljava/lang/String;Ljava/util/Map;Ljava/lang/String;)V"
+
     /** The provider's own code, whose calls are not the app's: its public package and Play services. */
     private val FIREBASE_PACKAGES: List<String> = listOf("com/google/firebase/analytics/", "com/google/android/gms/")
 

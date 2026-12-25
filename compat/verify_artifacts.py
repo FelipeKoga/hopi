@@ -100,6 +100,67 @@ def firebase_ios(derived):
             require(marker not in data, f"Found {marker!r} in {path}")
 
 
+def dispatcher_android():
+    outputs = ROOT / "dispatcher/androidApp/build/outputs"
+    for name, debug in (("apk/debug/androidApp-debug.apk", True),
+                        ("apk/release/androidApp-release-unsigned.apk", False),
+                        ("bundle/release/androidApp-release.aab", False)):
+        path = outputs / name
+        if not debug:
+            android_archive(path, False)
+        with ZipFile(path) as archive:
+            dex = b"".join(archive.read(n) for n in archive.namelist() if n.endswith(".dex"))
+            require(b"Ldev/example/flow/Checkout;" in dex, f"Dispatcher is missing in {path}")
+            for marker in (b"Ldev/koga/hopi/analytics/HopiDispatch;", b"value,currency,token,internalId"):
+                require((marker in dex) == debug, f"Unexpected {marker!r} presence in {path}")
+
+
+def dispatcher_ios(derived):
+    products = derived / "Build/Products"
+    markers = IOS_MARKS + (b"CheckoutKitHopi", b"HopiDispatch", b"__hopiObserveDispatch",
+                           b"ObservedDispatcher.swift", b"value,currency,token,internalId")
+
+    def clean(path):
+        data = path.read_bytes()
+        require(len(data) > 1024, f"Incomplete Release artifact: {path}")
+        for marker in markers:
+            require(marker not in data, f"Found {marker!r} in {path}")
+
+    for target in ("iosArm64", "iosSimulatorArm64"):
+        folder = ROOT / f"dispatcher/shared/build/bin/{target}/releaseFramework/CheckoutKit.framework"
+        clean(folder / "CheckoutKit")
+        clean(folder / "Headers/CheckoutKit.h")
+    for app in ("KotlinProbe", "SwiftProbe"):
+        debug = products / f"Debug-iphonesimulator/{app}.app"
+        binary = (debug / app).read_bytes()
+        dylib = debug / f"{app}.debug.dylib"
+        if dylib.is_file():
+            binary += dylib.read_bytes()
+        require(b"CheckoutKitHopi" in binary, f"Missing runtime in {app}")
+        require((b"captureDispatchName:params:" in binary) == (app == "SwiftProbe"), f"Wrong framework in {app}")
+        require((b"__hopiObserveDispatch" in binary) == (app == "SwiftProbe"), f"Wrong Swift observer in {app}")
+        release = products / f"Release-iphoneos/{app}.app"
+        require((release / app).is_file(), f"Missing Release executable for {app}")
+        for file in release.rglob("*"):
+            if file.is_file():
+                data = file.read_bytes()
+                require(not any(m in data for m in markers), f"Hopi in Release file {file}")
+        folder = derived / f"Build/Intermediates.noindex/DispatchProbes.build/Release-iphoneos/{app}.build"
+        link_map = folder / f"{app}-LinkMap-normal-arm64.txt"
+        clean(link_map)
+        require(b"Checkout" in link_map.read_bytes(), f"Missing checkout code for {app}")
+
+
+def dispatcher_events():
+    events = [json.loads(line) for line in sys.stdin]
+    require(len(events) == 2, "Expected both purchases, no overload or refused event")
+    for event in events:
+        require(event["provider"] == "app" and event["name"] == "purchase", "Wrong analytics source")
+        require(not event["extras"] and not event.get("partial"), "Unexpected extras or dropped fields")
+        require(event["params"] == {"currency": "BRL", "value": 42, "token": "<redacted>", "internalId": "<redacted>"},
+                "Unapproved, missing or unredacted parameters")
+
+
 def firebase_events():
     events = [json.loads(line) for line in sys.stdin]
     require([e["name"] for e in events] == ["checkout_started", "checkout_finished"],
@@ -122,6 +183,13 @@ if __name__ == "__main__":
         firebase_ios(Path(sys.argv[2]))
     elif sys.argv[1:] == ["firebase-events"]:
         firebase_events()
+    elif sys.argv[1:] == ["dispatcher-android"]:
+        dispatcher_android()
+    elif len(sys.argv) == 3 and sys.argv[1] == "dispatcher-ios":
+        dispatcher_ios(Path(sys.argv[2]))
+    elif sys.argv[1:] == ["dispatcher-events"]:
+        dispatcher_events()
     else:
         raise SystemExit("usage: verify_artifacts.py android | ios Debug|Release | "
-                         "firebase-android | firebase-ios DERIVED_DATA | firebase-events")
+                         "firebase-android | firebase-ios DERIVED_DATA | firebase-events | "
+                         "dispatcher-android | dispatcher-ios DERIVED_DATA | dispatcher-events")

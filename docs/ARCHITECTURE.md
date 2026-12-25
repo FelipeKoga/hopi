@@ -73,7 +73,7 @@ each of its stages changed.)
 | `hopi-network`   | core; ktor-client-core and hopi-ktor `compileOnly` (Android and the JVM) | The network runtime: automatic OkHttp and `HttpURLConnection` capture on Android and URLSession capture on iOS, with their rules and the network tool of each platform, plus the Ktor plugin's recorder on Android and the JVM (`androidAndJvmMain`), which the network tool registers when the app has `hopi-ktor`. The app names it as `debugImplementation`, in an Android app module (it brings core as `api` there) or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
 | `hopi-perf`      | core                                 | The performance monitors (frames, hangs, CPU, memory; docs/design/perf-monitors.md), each off by default, and the runtime behind `hopi-api`'s `HopiPerf` (`ApiPerf`), which perf's tool registers; Android and iOS monitors, CPU and memory on the JVM. The app names it as `debugImplementation`, optionally, in an Android app module (it brings core as `api` there) or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps |
 | `hopi-a11y`      | core                                 | The accessibility audit (docs/design/accessibility-audit.md): walks the platform accessibility tree of the focused Activity (Android, API 34+) or of the app's windows (iOS, UIAccessibility) when the bridge asks. The app names it as `debugImplementation`, optionally, in an Android app module or a KMP module for iOS, where `hopi-start` starts it (`HopiStartConfig.a11y`). `android`, `iosArm64`, `iosSimulatorArm64` |
-| `hopi-analytics` | core                                 | The analytics debugger (docs/design/analytics-debugger.md): the runtime behind `HopiAnalytics.track` and optional Firebase capture, off by default. The Android plugin instruments `logEvent` call sites. The iOS runtime observes the public class method. Both paths bound the copy and queue it for core's pipeline. The app names it as `debugImplementation`, in an Android app module or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
+| `hopi-analytics` | core                                 | [Analytics debugger](design/analytics-debugger.md) behind `HopiAnalytics.track`, optional Firebase capture and app dispatcher observation. Off by default. Dispatcher events enter the same bounded pipeline without a summary log. The app declares `debugImplementation` in the Android app or KMP shared module. `hopi-start` brings it to Debug frameworks and JVM apps. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
 | `hopi-logs`      | core                                 | The log viewer (docs/design/logs-viewer.md): the platforms' log sources (logcat, the standard streams) and the runtime behind `hopi-api`'s `HopiLogs`, off by default. Named and brought as `hopi-analytics` is. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
 | `hopi-connect`   | core (JVM), kotlinx-serialization    | Host side of the bridge: targets (adb, simulators, iPhones over USB), `bridge.json`, bridge client, `BridgeDecoder`, `SessionExport` (HAR and NDJSON) (all `@HopiInternalApi`) |
 | `hopi-cli`       | connect, core (JVM)                  | Host CLI for developers and AI agents                      |
@@ -2042,6 +2042,13 @@ pipelined with it); `UNSUPPORTED` when `hello` said `"rules":false`:
 {"cmd":"blob.put","blob":1,"offset":0,"data":"<base64, ≤3072 chars>"}  // → {"type":"ok","blob":1,"size":N}
 {"cmd":"tail","since":0,"rules":true}     // as `tail`, plus {"type":"rules","rev":N} whenever the rule set changes
 ```
+
+An opt-in app dispatcher observer records one call at a configured, already authorized
+method boundary before fan-out. Its source is `app`. It checks neither SDK delivery nor
+consent inside the method. Only an explicitly selected Debug build may insert the hook.
+The hook projects selected scalar fields before queueing, never sends these events to
+the summary log and uses the existing analytics store and protocol. Configure a single
+observation path per flow to avoid duplicate Firebase events.
 
 Analytics commands (docs/design/analytics-debugger.md), accepted only after `hello`; `UNSUPPORTED`
 when no analytics runtime started. `hello` carries `"analytics":true|false` (absent on an older app,

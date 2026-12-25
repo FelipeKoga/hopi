@@ -33,6 +33,7 @@ public object HopiRuntimes {
     private val analyticsRuntime = AtomicReference<HopiAnalyticsRuntime?>(null)
 
     private val droppedAnalytics = AtomicInt(0)
+    private val droppedDispatch = AtomicInt(0)
     private val logsRuntime = AtomicReference<HopiLogsRuntime?>(null)
 
     // The network status: 0 until a network tool registers, then NETWORK_STARTED, with
@@ -117,6 +118,18 @@ public object HopiRuntimes {
         droppedAnalytics.incrementAndFetch()
     }
 
+    /**
+     * The `HopiDispatch.capture` calls lost because no analytics runtime that records them was
+     * registered: read once, by the registration that succeeds, for its notice line.
+     */
+    public val droppedDispatchCalls: Int
+        get() = droppedDispatch.load()
+
+    /** Counts one `HopiDispatch.capture` lost. */
+    internal fun countDroppedDispatchCall() {
+        droppedDispatch.incrementAndFetch()
+    }
+
     /** Registers [runtime] as the analytics runtime; false, changing nothing, when one is registered. */
     public fun registerAnalytics(runtime: HopiAnalyticsRuntime): Boolean = analyticsRuntime.compareAndSet(null, runtime)
 
@@ -159,6 +172,7 @@ public object HopiRuntimes {
         pendingPerfScreen.store(null)
         analyticsRuntime.store(null)
         droppedAnalytics.store(0)
+        droppedDispatch.store(0)
         logsRuntime.store(null)
         network.store(0)
     }

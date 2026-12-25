@@ -1,10 +1,12 @@
 package dev.koga.hopi.gradle
 
 import com.android.build.api.AndroidPluginVersion
+import com.android.build.api.artifact.ScopedArtifact
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.instrumentation.InstrumentationScope
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.api.variant.ApplicationVariant
+import com.android.build.api.variant.ScopedArtifacts
 import dev.koga.hopi.gradle.HopiModules.A11Y
 import dev.koga.hopi.gradle.HopiModules.ANALYTICS
 import dev.koga.hopi.gradle.HopiModules.LOGS
@@ -41,6 +43,9 @@ import org.gradle.language.base.plugins.LifecycleBasePlugin
  * - with `hopi-analytics` declared and `analytics { firebase = true }`, each debuggable variant has
  *   every `FirebaseAnalytics.logEvent` call site of the app and its dependencies rewritten the same
  *   way, whether or not the network tool is there;
+ * - with `hopi-analytics` declared and `analytics { observe("demo.Tracker.dispatch") }`, each
+ *   debuggable variant has that method of the app or a dependency start with Hopi's hook, and
+ *   `verify<Variant>HopiDispatch` ([VerifyHopiDispatch]) fails the build unless exactly one does;
  * - each non-debuggable variant gets the release guard, `hopiReleaseGuard<Variant>`
  *   ([HopiReleaseGuard]). It rejects Hopi on either classpath, including API, Ktor and
  *   code bundled in local files. The release build type must be non-debuggable.
@@ -118,7 +123,9 @@ internal object HopiAndroid {
                 return@onVariants
             }
             val firebase = analyticsDeclared && capturesFirebase(extension.analytics)
-            if (network || firebase) instrument(extension.network, variant, network, firebase)
+            val dispatcher = if (analyticsDeclared) extension.analytics.dispatcherOrNull() else null
+            if (network || firebase || dispatcher != null) instrument(extension.network, variant, network, firebase, dispatcher)
+            if (dispatcher != null) verifyDispatcher(project, variant, dispatcher)
             // Off by default: declaring the runtime is not enough.
             val analytics = project.provider { analyticsDeclared }.zip(extension.analytics.enabled) { declared, on -> declared && on }
             val logs = project.provider { logsDeclared }.zip(extension.logs.enabled) { declared, on -> declared && on }
@@ -134,16 +141,43 @@ internal object HopiAndroid {
 
     /**
      * The bytecode transform and its excludes: debuggable variants that declare `hopi-network`
-     * ([networkPresent]) or capture Firebase events ([firebase]), each with its own rewrites only: a
-     * hook's class is in the app only when its runtime is. The excludes hold for both.
+     * ([networkPresent]), capture Firebase events ([firebase]) or observe a [dispatcher], each with its
+     * own rewrites only: a hook's class is in the app only when its runtime is. The excludes hold for all.
      */
-    private fun instrument(network: HopiNetworkExtension, variant: ApplicationVariant, networkPresent: Boolean, firebase: Boolean) {
+    private fun instrument(network: HopiNetworkExtension, variant: ApplicationVariant, networkPresent: Boolean, firebase: Boolean, dispatcher: HopiDispatcher?) {
         variant.instrumentation.transformClassesWith(HopiClassVisitorFactory::class.java, InstrumentationScope.ALL) { parameters ->
             parameters.okhttp.set(network.okhttp.map { it && networkPresent })
             parameters.urlConnection.set(network.urlConnection.map { it && networkPresent })
             parameters.firebaseAnalytics.set(firebase)
+            if (dispatcher != null) {
+                parameters.dispatchOwner.set(dispatcher.owner)
+                parameters.dispatchMethod.set(dispatcher.method)
+                parameters.dispatchFields.set(dispatcher.fields)
+                parameters.dispatchExcludes.set(network.excludedClasses)
+            }
         }
         variant.instrumentation.excludes.addAll(network.excludedClasses)
+    }
+
+    /**
+     * Checks the variant's final classes, the app's and every dependency's after all instrumentation.
+     * The task's empty output is one of the variant's asset directories: assets are merged into every
+     * APK and bundle and no class is compiled from them, so nothing is packaged before it passes.
+     */
+    private fun verifyDispatcher(project: Project, variant: ApplicationVariant, dispatcher: HopiDispatcher) {
+        val name = variant.name.replaceFirstChar(Char::uppercaseChar)
+        val verify = project.tasks.register("verify${name}HopiDispatch", VerifyHopiDispatch::class.java) { task ->
+            task.group = LifecycleBasePlugin.VERIFICATION_GROUP
+            task.description = "Fails the build unless ${variant.name} observes the analytics dispatcher ${dispatcher.owner}.${dispatcher.method}."
+            task.variantName.set(variant.name)
+            task.owner.set(dispatcher.owner)
+            task.method.set(dispatcher.method)
+            task.fields.set(dispatcher.fields)
+        }
+        variant.artifacts.forScope(ScopedArtifacts.Scope.ALL).use(verify)
+            .toGet(ScopedArtifact.CLASSES, VerifyHopiDispatch::jars, VerifyHopiDispatch::directories)
+        val assets = variant.sources.assets ?: throw GradleException("variant ${variant.name} has no assets to hold back until Hopi's dispatcher is verified")
+        assets.addGeneratedSourceDirectory(verify, VerifyHopiDispatch::outputDirectory)
     }
 
     /**

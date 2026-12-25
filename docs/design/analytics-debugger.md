@@ -18,8 +18,25 @@ no validation: no provider limits, no rules, no violations.
 
 ## Capture
 
-Both paths below record the arguments at the time of the call. Neither path reads network
-traffic or establishes that a provider accepted or delivered an event.
+The debugger records arguments at the time of a call. It cannot establish delivery to a provider.
+
+### App dispatcher
+
+The [dispatcher option](../GUIDE.md#observe-an-app-dispatcher) records a call to an existing
+method after the app has authorized it. The app chooses this boundary. The observer cannot infer
+permission from a method signature or see a consent decision made later inside an SDK.
+
+On Android the plugin instruments the implementation once and checks the resulting class across
+the app and its dependencies. On iOS a compiler plugin in the build tool's jar instruments only
+the selected Kotlin/Native compilation. For a Swift dispatcher, the build instead parses the app's
+file and emits an instrumented copy for Debug. No runtime method replacement is needed for Swift.
+
+Each path calls `HopiDispatch.capture`. Swift projects the selected fields before bridging to Kotlin.
+The runtime scans keys without reordering access-ordered maps, reads selected scalar fields, masks
+credentials before enqueueing and reuses the analytics pipeline without its summary log. Refusing a
+reentrant observation, a failed copy or a full queue increments the loss counter. It leaves the
+app's own call in place. Two identical calls remain two events. The [consumer fixtures](../../compat/dispatcher/README.md)
+cover the three paths and the Release artifacts.
 
 ### Firebase Analytics on mobile
 
@@ -175,7 +192,7 @@ personal data, and device logs can be read by anyone with access to the device's
 | `HopiAnalytics`, runtime interface, `HopiRuntimes.analytics` slot | `hopi-api`, package `dev.koga.hopi.analytics` |
 | Queue, ring buffer, redaction, JSON and log lines | `hopi-core`, package `core.analytics` |
 | The runtime: bounded copy and the tool entry | `hopi-analytics` (Android, iosArm64, iosSimulatorArm64, JVM), package `dev.koga.hopi.analytics.internal` |
-| Switches | `analytics { enabled.set(true) }` for manual calls, `analytics { firebase.set(true) }` to also observe Firebase |
+| Switches | `analytics { enabled.set(true) }` for manual calls. Select one optional observer with `observe(...)`, `observeSwift(...)` or `firebase.set(true)`. |
 | Android | `debugImplementation` of `hopi-analytics` |
 | iOS and JVM Debug builds: brought in by `hopi-start`, off until configured | `hopi-start`, `HopiStartConfig.analytics` |
 | `hopi events` | `hopi-cli`, client in `hopi-connect` |
