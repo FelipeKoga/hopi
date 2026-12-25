@@ -15,9 +15,10 @@ import org.gradle.util.GradleVersion
  *   docs/design/android-capture.md): its debuggable build types get Hopi's runtimes, the
  *   generated start configuration and the instrumentation, its other variants nothing but the
  *   release guard;
- * - a Kotlin Multiplatform module (`org.jetbrains.kotlin.multiplatform`; [HopiKmp]) whose iOS
- *   framework an app links. Only enabled Debug builds get `hopi-api`, `hopi-start` and a
- *   generated `Hopi` for Swift. Every Release link and Xcode install runs the iOS release guard.
+ * - a Kotlin Multiplatform module (`org.jetbrains.kotlin.multiplatform`; [HopiKmp]). Only enabled
+ *   iOS Debug builds get `hopi-api`, `hopi-start` and a generated `Hopi` for Swift. Every Release
+ *   link and Xcode install runs the iOS release guard. JVM targets get no extra dependencies.
+ *   When both `hopi-api` and `hopi-track` supply `HopiAnalytics`, the API wins.
  *
  * Each path's code is a class of its own, loaded only once its Gradle plugin is applied, so this
  * plugin loads where AGP is absent (an iOS-only KMP module) or the Kotlin plugin is.
@@ -83,6 +84,20 @@ internal object HopiModules {
 
     /** Whether the module [name] is this repository's project rather than the coordinates at [HOPI_VERSION]. */
     fun isProject(project: Project, name: String): Boolean = project.rootProject.findProject(":$name") != null
+
+    /**
+     * JVM apps choose their own dependencies. Module replacement acts only when both modules
+     * occur in the same graph. For example, hopi-start can bring the API at runtime while the
+     * compile classpath still needs the noop. Cover KMP coordinates and direct JVM publications.
+     * The rule is project-wide. A mobile Release graph with the API still fails its guard.
+     */
+    fun preferApiToTrack(project: Project) {
+        for (suffix in listOf("", "-jvm")) {
+            project.dependencies.modules.module("$GROUP:$TRACK$suffix") {
+                it.replacedBy("$GROUP:$API$suffix", "hopi-api already supplies HopiAnalytics.track")
+            }
+        }
+    }
 
     /**
      * The shared code compiles against hopi-track. In Debug, the API brought by the runtime

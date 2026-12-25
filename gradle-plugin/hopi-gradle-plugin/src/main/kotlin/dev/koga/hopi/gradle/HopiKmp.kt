@@ -24,6 +24,7 @@ import org.jetbrains.kotlin.gradle.plugin.mpp.Framework
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBinary
 import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
+import org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget
 import org.jetbrains.kotlin.konan.target.Family
 
 /**
@@ -37,6 +38,9 @@ internal object HopiKmp {
 
     fun configure(project: Project, extension: HopiExtension) {
         val kotlin = project.extensions.getByType(KotlinMultiplatformExtension::class.java)
+        kotlin.targets.withType(KotlinJvmTarget::class.java).configureEach {
+            HopiModules.preferApiToTrack(project)
+        }
         extension.iosDebug = IosBuild.debug(project.providers)
         // The runtimes the module declares, as an Android app does: debugImplementation, which a
         // module without an Android target gets from the plugin, as a list to read, never resolved.
