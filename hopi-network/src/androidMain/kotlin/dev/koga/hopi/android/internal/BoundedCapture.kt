@@ -8,9 +8,9 @@ import okio.Buffer
  * The first [cap] bytes of a body, copied as the app's reader moves them, and the exact count of
  * all of them. Past the cap nothing is copied. The copies go into blocks, so growing never copies a
  * kept byte. The first is allocated by the first copy, so a body closed unread costs none, at the
- * body's size when that is known (at most the cap), else at 8 KB; each next one is as large as what
+ * hinted size up to 256 KB or when already available, else at 8 KB. Each next one is as large as what
  * is kept, from 8 KB up to 64 KB, as in the Ktor plugin's capture. [bytes] joins the blocks once, on
- * the store's thread; a body of its known size is one block, which needs no join.
+ * the store's thread. A single full block needs no join.
  *
  * Written by the app's reader or writer, ended by [freeze], which may run on another thread (a
  * `disconnect()` or `close()` from a second thread while the first is blocked in a read): every
@@ -22,7 +22,6 @@ import okio.Buffer
 @HopiInternalApi
 public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputStream() {
     private val initialSize: Int = when {
-        // A body known to reach the cap fills it: one block, no growth on the reader, no join.
         sizeHint > cap -> cap
         sizeHint > 0 -> sizeHint.toInt()
         // Unknown, or 0 and bytes come anyway: the first block must hold at least one.
@@ -82,7 +81,11 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
         if (byteCount <= 0 || frozen || replayed) return
         val copy = minOf((cap - kept).coerceAtLeast(0).toLong(), byteCount)
         // copyTo hands the kept part to write(), which counts it.
-        if (copy > 0) buffer.copyTo(this, offset, copy)
+        if (copy > 0) {
+            // copyTo writes one segment at a time, even when the entire capture is here.
+            if (kept == 0 && initialSize > MAX_INITIAL && copy >= initialSize) room(copy.toInt())
+            buffer.copyTo(this, offset, copy)
+        }
         total += byteCount - copy
     }
 
@@ -110,7 +113,7 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
     }
 
     override fun write(b: Int) {
-        room()
+        room(1)
         block[used++] = b.toByte()
         kept++
         total++
@@ -121,7 +124,7 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
         var left = minOf(len, cap - kept)
         var at = off
         while (left > 0) {
-            val n = minOf(left, room())
+            val n = minOf(left, room(left))
             System.arraycopy(b, at, block, used, n)
             used += n
             kept += n
@@ -145,10 +148,15 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
     }
 
     /** Free bytes in [block], opening the next block when it is full (the first at the first copy); called below the cap. */
-    private fun room(): Int {
+    private fun room(available: Int): Int {
         if (used == block.size) {
             if (kept > 0) (full ?: ArrayList<ByteArray>().also { full = it }).add(block)
-            block = ByteArray(if (kept == 0) initialSize else minOf(cap - kept, kept.coerceIn(GROW_STEP, MAX_BLOCK)))
+            val size = when {
+                kept > 0 -> minOf(cap - kept, kept.coerceIn(GROW_STEP, MAX_BLOCK))
+                initialSize > MAX_INITIAL && available < initialSize -> GROW_STEP
+                else -> initialSize
+            }
+            block = ByteArray(size)
             used = 0
             held += block.size
         }
@@ -156,6 +164,8 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
     }
 
     private companion object {
+        /** A Content-Length alone may reserve at most the default capture cap. */
+        const val MAX_INITIAL = 256 * 1024
         const val GROW_STEP = 8 * 1024
 
         /** The largest block opened past the first: what a body that ends early leaves unused. */

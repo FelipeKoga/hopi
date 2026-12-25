@@ -62,6 +62,130 @@ final class ReconnectTests: XCTestCase {
         XCTAssertNil(viewer.events)
     }
 
+    @MainActor
+    private final class Bridge: SessionConnection {
+        var sent: [[String: Any]] = []
+        var closed = false
+        var commands: [String] { sent.compactMap { $0["cmd"] as? String } }
+        private var event: (LineConnection.Event) -> Void = { _ in }
+
+        func start(_ onEvent: @escaping (LineConnection.Event) -> Void) { event = onEvent }
+        func send(_ command: [String: Any]) { sent.append(command) }
+        func close() { closed = true }
+        func reply(_ json: String) { event(.line(Data(json.utf8))) }
+        func disconnect() { event(.closed(nil)) }
+        func hello(supported: Bool = true, proof: String = "ok") {
+            reply(#"{"type":"hello","app":"app","platform":"android","fullBodies":\#(supported),"proof":"\#(proof)"}"#)
+        }
+    }
+
+    @MainActor
+    private func attached(_ stream: Bridge, _ commands: Bridge, supported: Bool = true) -> Session {
+        let target = Target(kind: .android, app: "app", device: "d", id: "1",
+                            endpoint: BridgeEndpoint(port: 1, token: "t", proof: "ok"))
+        var connections = [stream, commands]
+        let session = Session(target: target) { _ in connections.removeFirst() }
+        session.start()
+        stream.hello(supported: supported)
+        return session
+    }
+
+    @MainActor
+    func testFullBodiesRequiresOptInAndConfirmationOnTheVerifiedCommandConnection() {
+        let stream = Bridge(), commands = Bridge()
+        let session = attached(stream, commands)
+        XCTAssertEqual(stream.commands, ["hello", "tail"])
+        XCTAssertTrue(commands.sent.isEmpty)
+        XCTAssertFalse(session.fullBodies)
+
+        session.setFullBodies(true)
+        XCTAssertEqual(commands.commands, ["hello"])
+        commands.hello()
+        XCTAssertEqual(commands.commands, ["hello", "capture.set"])
+        XCTAssertEqual(commands.sent.last?["fullBodies"] as? Bool, true)
+        XCTAssertFalse(session.fullBodies)
+        XCTAssertTrue(session.changingFullBodies)
+        commands.reply(#"{"type":"capture","fullBodies":true,"maxBodyBytes":8388608}"#)
+        XCTAssertTrue(session.fullBodies)
+        XCTAssertFalse(session.changingFullBodies)
+
+        session.setFullBodies(false)
+        XCTAssertEqual(commands.sent.last?["fullBodies"] as? Bool, false)
+        commands.reply(#"{"type":"capture","fullBodies":false,"maxBodyBytes":0}"#)
+        XCTAssertFalse(session.fullBodies)
+        XCTAssertNil(session.fullBodiesError)
+        XCTAssertEqual(stream.commands, ["hello", "tail"])
+        XCTAssertFalse(commands.closed)
+    }
+
+    @MainActor
+    func testFullBodiesRejectsUnsupportedAppsBadProofAndUnconfirmedChanges() {
+        let legacy = Bridge()
+        let older = attached(Bridge(), legacy, supported: false)
+        older.setFullBodies(true)
+        XCTAssertTrue(legacy.sent.isEmpty)
+
+        for (supported, proof) in [(true, "wrong"), (false, "ok")] {
+            let commands = Bridge()
+            let session = attached(Bridge(), commands)
+            session.setFullBodies(true)
+            commands.hello(supported: supported, proof: proof)
+            XCTAssertEqual(commands.commands, ["hello"])
+            XCTAssertTrue(commands.closed)
+            commands.disconnect()
+            XCTAssertFalse(session.changingFullBodies)
+            XCTAssertFalse(session.fullBodies)
+        }
+
+        let commands = Bridge()
+        let session = attached(Bridge(), commands)
+        session.setFullBodies(true)
+        commands.hello()
+        commands.reply(#"{"type":"error","code":"UNSUPPORTED"}"#)
+        XCTAssertTrue(commands.closed)
+        XCTAssertNotNil(session.fullBodiesError)
+        XCTAssertFalse(session.fullBodies)
+    }
+
+    @MainActor
+    func testStoppingDuringOptInIgnoresALateConfirmation() {
+        let stream = Bridge(), commands = Bridge()
+        let session = attached(stream, commands)
+        session.setFullBodies(true)
+        commands.hello()
+        session.stop()
+        XCTAssertTrue(stream.closed)
+        XCTAssertTrue(commands.closed)
+        commands.reply(#"{"type":"capture","fullBodies":true}"#)
+        XCTAssertFalse(session.changingFullBodies)
+        XCTAssertFalse(session.fullBodies)
+        XCTAssertNil(session.fullBodiesError)
+    }
+
+    @MainActor
+    func testFullBodiesEndsWithEitherConnectionAndReconnectStartsOff() {
+        for loseStream in [true, false] {
+            let stream = Bridge(), commands = Bridge()
+            let session = attached(stream, commands)
+            session.setFullBodies(true)
+            commands.hello()
+            commands.reply(#"{"type":"capture","fullBodies":true}"#)
+            XCTAssertTrue(session.fullBodies)
+            if loseStream {
+                stream.disconnect()
+                XCTAssertTrue(commands.closed)
+            } else {
+                commands.disconnect()
+                XCTAssertEqual(session.status, .live)
+            }
+            XCTAssertFalse(session.fullBodies)
+            let replacement = Bridge()
+            let next = attached(replacement, Bridge())
+            XCTAssertFalse(next.fullBodies)
+            XCTAssertEqual(replacement.commands, ["hello", "tail"])
+        }
+    }
+
     /// The scans a viewer asks for: each waits until the test answers it.
     private actor Scans {
         private(set) var started = 0

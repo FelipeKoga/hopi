@@ -9,9 +9,8 @@ import kotlin.concurrent.atomics.AtomicReference
 /**
  * Full bodies while a host viewer asks for them (bridge `capture.set`): every capture that starts
  * then keeps up to [cap] bytes of a body instead of its installation's cap, and the store keeps
- * room for them. The viewer fetches each body as soon as its request ends, so the bytes end up on
- * the host, as with a proxy; the app's memory stays bounded, by a larger figure, and only while a
- * viewer holds the mode: the last [release] puts the caps back.
+ * room for them. The macOS viewer fetches details on demand. The larger store budget remains
+ * in effect until the last client releases its hold.
  */
 @HopiInternalApi
 public object FullBodies {

@@ -15,6 +15,50 @@ class BoundedBufferTest {
     private val threads = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
 
     @Test
+    fun manyIncompleteStreamsWithLargeHintsGrowOnlyAsBytesArrive() {
+        val first = byteArrayOf(1, 2, 3)
+        val limit = 64 * 1024 * 1024
+        BoundedBuffer(limit = 1, sizeHint = 1).append(first, 0, 1) // warm up before measuring
+        val before = threads.currentThreadAllocatedBytes
+        val buffers = List(24) { index ->
+            val hint = if (index % 2 == 0) Long.MAX_VALUE else 8L * 1024 * 1024
+            val buffer = BoundedBuffer(limit, sizeHint = hint)
+            buffer.append(first, 0, 1)
+            val allocated = threads.currentThreadAllocatedBytes - before
+            assertTrue(allocated < 1024 * 1024, "${index + 1} partial bodies allocated $allocated bytes")
+            buffer
+        }
+        for (buffer in buffers) buffer.append(first, 1, 2)
+        for (buffer in buffers) {
+            val captured = buffer.body(null)
+            assertContentEquals(first, captured.bytes)
+            assertEquals(3L, captured.totalBytes)
+            assertFalse(captured.truncated)
+        }
+    }
+
+    @Test
+    fun aLargeCaptureGrowsWithArrivalsButAnAlreadyBufferedOneNeedsNoJoin() {
+        val limit = 512 * 1024
+        val body = ByteArray(limit + 13) { (it % 251).toByte() }
+        val source = Buffer().apply { write(body) }
+        for (first in listOf(10_000, body.size)) {
+            val buffer = BoundedBuffer(limit, sizeHint = body.size.toLong())
+            buffer.capture(source, 0, first.toLong())
+            buffer.capture(source, first.toLong(), (body.size - first).toLong())
+            assertEquals(if (first == body.size) 0 else limit, buffer.joinSize)
+            val captured = buffer.body(null)
+            assertContentEquals(body.copyOf(limit), captured.bytes)
+            assertEquals(body.size.toLong(), captured.totalBytes)
+            assertTrue(captured.truncated)
+        }
+        val small = BoundedBuffer(limit = 256 * 1024, sizeHint = Long.MAX_VALUE)
+        small.append(body, 0, 1)
+        small.append(body, 1, body.size - 1)
+        assertEquals(0, small.joinSize)
+    }
+
+    @Test
     fun aBodyOfExactlyItsContentLengthIsCopiedOnce() = runBlocking {
         val body = ByteArray(4 * 1024 * 1024) { (it % 251).toByte() }
         val source = ByteReadChannel(body)

@@ -28,8 +28,21 @@ private struct RequestTable: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            MethodFilters(filter: $viewer.requestFilter, showMore: $showMore, counts: result.counts,
-                          matchingCount: result.matchingCount, more: result.more)
+            HStack(spacing: 0) {
+                MethodFilters(filter: $viewer.requestFilter, showMore: $showMore, counts: result.counts,
+                              matchingCount: result.matchingCount, more: result.more)
+                if session.hello?.fullBodies == true {
+                    Toggle("Full Bodies", isOn: Binding(get: { session.fullBodies }, set: session.setFullBodies))
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .fixedSize()
+                        .padding(.trailing, 12)
+                        .disabled(session.changingFullBodies)
+                        .accessibilityIdentifier("full-bodies")
+                        .accessibilityLabel("Capture full request and response bodies")
+                        .help("Use more app memory to capture larger bodies on new requests in this session. Large bodies can still be truncated.")
+                }
+            }
             Divider()
             table
         }
@@ -54,6 +67,14 @@ private struct RequestTable: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(exportMessage ?? "")
+        }
+        .alert("Full Bodies", isPresented: Binding(
+            get: { session.fullBodiesError != nil },
+            set: { if !$0 { session.fullBodiesError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(session.fullBodiesError ?? "")
         }
         .toolbar {
             ToolbarItem {

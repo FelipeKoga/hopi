@@ -30,6 +30,48 @@ class BoundedCaptureTest {
     }
 
     @Test
+    fun manyIncompleteStreamsWithLargeHintsOnlyHoldTheirFirstBlock() {
+        val captures = List(24) { index ->
+            val hint = if (index % 2 == 0) Long.MAX_VALUE else 8L * 1024 * 1024
+            val capture = BoundedCapture(64 * 1024 * 1024, hint)
+            capture.takeByte(index)
+            assertEquals(8 * 1024, capture.held)
+            capture
+        }
+        val tail = byteArrayOf(7, 8)
+        for (capture in captures) capture.take(tail, 0, tail.size)
+        assertEquals(captures.size * 8 * 1024, captures.sumOf { it.held })
+        captures.forEachIndexed { index, capture ->
+            capture.freeze()
+            assertContentEquals(byteArrayOf(index.toByte(), 7, 8), capture.bytes())
+            assertEquals(3L, capture.total)
+            assertFalse(capture.truncated)
+        }
+    }
+
+    @Test
+    fun aLargeCaptureGrowsWithArrivalsButAnAlreadyBufferedOneNeedsNoJoin() {
+        val cap = 512 * 1024
+        val body = ByteArray(cap + 13) { (it % 251).toByte() }
+        val capture = BoundedCapture(cap, sizeHint = body.size.toLong())
+        capture.take(body, 0, 10_000)
+        assertEquals(16 * 1024, capture.held)
+        capture.take(body, 10_000, body.size - 10_000)
+        assertEquals(cap, capture.held)
+        assertTrue(blocks(capture).all { it <= 64 * 1024 })
+        assertContentEquals(body.copyOf(cap), capture.bytes())
+        assertEquals(body.size.toLong(), capture.total)
+        assertTrue(capture.truncated)
+
+        val ready = BoundedCapture(cap, sizeHint = body.size.toLong())
+        ready.take(Buffer().write(body), 0, body.size.toLong())
+        assertSame(ready.bytes(), ready.bytes())
+        assertContentEquals(body.copyOf(cap), ready.bytes())
+        assertEquals(body.size.toLong(), ready.total)
+        assertTrue(ready.truncated)
+    }
+
+    @Test
     fun heldIsWhatTheBlocksTakeAsTheyGrow() {
         // What a record queued to the store counts: the blocks, not only the bytes kept in them.
         val capture = BoundedCapture(64 * 1024)
