@@ -1,5 +1,8 @@
 # Diagnosing an HTTP error with Claude and Codex
 
+The [follow-up with `hopi errors`](errors.md) covers the single-command CLI,
+timings and 52 new sessions. This page records the 0.4.0 baseline.
+
 On 2026-12-25 we ran 32 fresh agent sessions in T3 Code with Hopi 0.4.0 or Ktor
 Logging. All 32 returned the correct method, URL, numeric status and JSON `error`.
 **Neither model used fewer tokens on average with Hopi in this task.**

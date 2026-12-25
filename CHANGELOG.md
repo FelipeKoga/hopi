@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- [`hopi errors`](docs/GUIDE.md#http-failures) lists HTTP and transport failures as NDJSON. Select `--fields method,url,status,error` to extract a short JSON error code in the same command. Works with the 0.4.0 app runtime.
+
 ## [0.4.0] - 2026-12-25
 
 This release includes the [0.3.0 changes](#030---2026-12-24). That version was merged into `main` without a release tag. If you use 0.2.0 or earlier, review the [mobile migration guide](docs/GUIDE.md#upgrading-from-020).

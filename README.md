@@ -105,12 +105,18 @@ hopi list --brief --limit 5
 ```
 
 Use `--app <id>` to select an app or `--bridge-file <path>` for JVM apps.
-For coding agents, [look up the transaction and filter its response](benchmark/cli/agents/README.md#one-terminal-call)
-in one terminal call. In our [32-session HTTP benchmark](benchmark/cli/agents/README.md), Claude and Codex
-averaged about 60% more tokens per task with two terminal calls for Hopi than with one for Ktor logs,
-including cache reads.
-With one terminal call per task, both models averaged under 1% more with Hopi.
-See the [agent skill](skills/hopi/SKILL.md).
+
+**From source only** · Get HTTP failures and their JSON error codes in one command.
+The [0.4.0 CLI](benchmark/cli/agents/README.md#one-terminal-call) uses `list` and `get`.
+
+```sh
+./gradlew :hopi-cli:installDist
+hopi-cli/build/install/hopi-cli/bin/hopi errors --fields method,url,status,error
+```
+
+In [16 sessions with the source identified](benchmark/cli/agents/errors.md), Claude and Codex
+used 0.9% and 1.3% fewer tokens on average than with filtered Ktor logs, including cache reads.
+Results varied with the prompt. See the [agent skill](skills/hopi/SKILL.md).
 
 ### macOS viewer
 

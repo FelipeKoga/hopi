@@ -833,11 +833,49 @@ original URL without query or fragment, and rule mark. Paths can still contain p
 `ERR/503` means a failed exchange with a partial HTTP response. Use the regular list for
 timing, size, redirects and error messages. Use `--json` separately for machine parsing.
 
-The defaults keep an agent's context small: `list` shows 20 rows, `get` cuts each body to 8 KB
+### HTTP failures
+
+Build the CLI from source with `./gradlew :hopi-cli:installDist` and add
+`hopi-cli/build/install/hopi-cli/bin` to the front of your PATH. The published 0.4.0
+CLI uses `list` and `get`. Apps running Hopi 0.4.0 already support the new command.
+
+```sh
+hopi errors --url /checkout --limit 5
+hopi errors --fields method,url,status,error
+```
+
+```json
+{"method":"POST","url":"https://warehouse.test/v2/reservations/817","status":409,"error":"bin_conflict"}
+```
+
+`errors` prints one JSON object per HTTP 4xx/5xx or transport failure. Pending
+requests are excluded. It returns the newest 20 matches, oldest first, and exits
+successfully with no output if none match. Narrow results with `--url`, `--method`,
+`--status`, `--since` and `--limit`. Check stderr for dropped records.
+
+The default fields are `id,method,url,status,state`. Add `rule` or `error` with
+`--fields`. Selected URLs mask userinfo and omit the query and fragment. The CLI
+keeps rule IDs, known actions, failed transport state and URL truncation markers
+when relevant, even with a short field list.
+
+Only `error` (alias `response.error`) requests details. The CLI filters summaries
+first, then retrieves eligible transactions over the same connection. It extracts
+the top-level JSON string `.error` from a complete UTF-8 response. It skips
+transactions with more than 256 KiB of retained request and response bodies combined.
+Missing, incomplete, evicted or unsuitable data produces `"error":null` with
+`errorUnavailable`. Treat this as an unknown code.
+
+Codes must match `[A-Za-z][A-Za-z0-9_-]{0,63}`. The CLI rejects some common
+credential prefixes. Paths and code-shaped strings may still contain sensitive
+data. Check your API's schema before sharing these fields with an agent.
+
+### Output limits and targeting
+
+The defaults keep an agent's context small. `list` shows 20 rows, `get` cuts each body to 8 KB
 (a cut text body has `"cut":true` and `"shownBytes"`; a cut binary one loses its base64 `data`),
 `tail` and `perf tail` start from now, `hangs` shows the newest 5 with 20 frames per stack, and
 `perf snapshot` the newest 20 events (a `{"type":"cut","what":...,"shown":...,"total":...}` line
-says what was left out). `--json` lines leave out null fields.
+says what was left out). Most `--json` lines omit null fields. `errors` keeps an explicit null for an unavailable error code.
 
 `wait` sees only what ends after it connects, which takes about a second: a request already in
 flight then still counts, one that ended before does not. `wait --since $(hopi mark)` has no such
