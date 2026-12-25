@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Opt in to [Firebase Analytics capture](docs/GUIDE.md#analytics-events) in Android and iOS debug builds with `hopi { analytics { firebase.set(true) } }` and `hopi-analytics`. Existing `logEvent` calls appear in the CLI and macOS viewer.
+
 ## [0.3.0] - 2026-12-24
 
 The macOS viewer DMG is unsigned and has no Apple notarization. See the [source build](hopi-mac/README.md#build) or use the CLI.

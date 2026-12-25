@@ -17,10 +17,15 @@ public abstract class HopiClassVisitorFactory : AsmClassVisitorFactory<HopiClass
 
         @get:Input
         public val urlConnection: Property<Boolean>
+
+        @get:Input
+        public val firebaseAnalytics: Property<Boolean>
     }
 
     private val options: HopiRewriter.Options
-        get() = HopiRewriter.Options(okhttp = parameters.get().okhttp.get(), urlConnection = parameters.get().urlConnection.get())
+        get() = with(parameters.get()) {
+            HopiRewriter.Options(okhttp = okhttp.get(), urlConnection = urlConnection.get(), firebaseAnalytics = firebaseAnalytics.get())
+        }
 
     override fun createClassVisitor(classContext: ClassContext, nextClassVisitor: ClassVisitor): ClassVisitor =
         HopiRewriter.visitor(instrumentationContext.apiVersion.get(), nextClassVisitor, classContext.currentClassData.className, options)

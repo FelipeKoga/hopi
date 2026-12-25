@@ -80,7 +80,7 @@ public abstract class HopiExtension {
         action.execute(perf)
     }
 
-    /** The analytics debugger (docs/design/analytics-debugger.md); off unless `analytics { enabled = true }`. */
+    /** Opt in to manual analytics events or Firebase observation with `analytics { firebase.set(true) }`. */
     @get:Nested
     public abstract val analytics: HopiAnalyticsExtension
 

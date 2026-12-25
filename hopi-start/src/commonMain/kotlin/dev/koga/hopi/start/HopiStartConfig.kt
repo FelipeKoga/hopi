@@ -92,6 +92,12 @@ public class HopiStartConfig internal constructor() {
     public var analytics: Boolean = false
 
     /**
+     * Observe Firebase Analytics logEvent calls on iOS when [analytics] is enabled.
+     * The Gradle plugin sets this in Debug builds that opt in with `analytics { firebase.set(true) }`.
+     */
+    public var firebaseAnalytics: Boolean = false
+
+    /**
      * Starts the log viewer, so Hopi reads the app's log lines and `HopiLogs.log` records
      * (docs/design/logs-viewer.md): off by default. The Gradle plugin's `Hopi` sets it from
      * `logs { enabled = true }` and the module's `debugImplementation` of `hopi-logs`.

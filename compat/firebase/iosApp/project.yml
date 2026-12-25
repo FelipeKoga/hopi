@@ -1,0 +1,33 @@
+name: AnalyticsProbe
+options:
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk.git
+    exactVersion: 11.9.0
+targets:
+  AnalyticsProbe:
+    type: application
+    platform: iOS
+    sources: [App.swift]
+    dependencies:
+      - package: Firebase
+        product: FirebaseAnalytics
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.example.analytics
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Info.plist
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+        "PROBE_TARGET[sdk=iphonesimulator*]": iosSimulatorArm64
+        "PROBE_TARGET[sdk=iphoneos*]": iosArm64
+        FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../shared/build/bin/$(PROBE_TARGET)/$(CONFIGURATION_LOWER)Framework"
+        OTHER_LDFLAGS: "$(inherited) -ObjC -framework ProbeShared -weak_framework CoreGraphics -weak-lresolv"
+      configs:
+        Debug:
+          CONFIGURATION_LOWER: debug
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG"
+        Release:
+          CONFIGURATION_LOWER: release

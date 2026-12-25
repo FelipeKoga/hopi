@@ -6,9 +6,9 @@ import dev.koga.hopi.api.HopiRuntimes
 /**
  * Hopi's analytics debugger (docs/design/analytics-debugger.md): shows the events your app sends to
  * its analytics providers, with their parameter values, in the realtime log, the bridge (`hopi
- * events …`) and the macOS viewer's Events section. Hopi reads no traffic. Capture happens only
- * where the app calls [track], usually from its own analytics wrapper, so a call that you do not
- * wrap is not shown.
+ * events …`) and the macOS viewer's Events section. Hopi reads no traffic. Use [track] for custom events.
+ * With `analytics { firebase.set(true) }`, Android and iOS debug builds also observe Firebase
+ * `logEvent` calls. Tracking those manually too would show each event twice.
  *
  * Off by default and debug-only. On Android the app adds `debugImplementation` of `hopi-analytics`
  * and sets `hopi { analytics { enabled = true } }`; on iOS and the JVM `hopi-start` brings the

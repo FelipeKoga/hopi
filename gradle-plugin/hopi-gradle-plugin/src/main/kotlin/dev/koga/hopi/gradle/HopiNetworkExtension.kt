@@ -20,7 +20,7 @@ public abstract class HopiNetworkExtension {
      */
     public abstract val rules: Property<Boolean>
 
-    /** Class name patterns AGP's instrumentation leaves alone (`com.vendor.pinned.**`). */
+    /** Patterns AGP skips for all instrumentation, including Firebase Analytics (`com.vendor.pinned.**`). */
     public abstract val excludedClasses: ListProperty<String>
 
     /** Leaves classes matching these patterns uninstrumented. */

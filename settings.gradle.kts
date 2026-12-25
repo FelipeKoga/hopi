@@ -46,3 +46,8 @@ include(":hopi-cli")
 include(":sample:shared")
 include(":sample:fakesdk")
 include(":sample:androidApp")
+
+// Only the opt-in integration test resolves the vendor SDK. No library depends on Firebase.
+if (providers.gradleProperty("hopi.firebaseProbe").orNull == "true") {
+    include(":compat:firebase:androidApp", ":compat:firebase:shared")
+}

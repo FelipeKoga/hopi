@@ -1,0 +1,6 @@
+language = Objective-C
+package = dev.koga.hopi.analytics.internal.firebase
+headers = hopi_firebase.h
+headerFilter = hopi_firebase.h
+staticLibraries = libhopi_firebase.a
+linkerOpts = -framework Foundation

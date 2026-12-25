@@ -38,6 +38,9 @@ import org.gradle.language.base.plugins.LifecycleBasePlugin
  * - with the network tool, each debuggable variant has OkHttp's `RealCall` and every
  *   `java.net.URL` connection call site of the app and all of its dependencies rewritten (AGP
  *   instrumentation, scope ALL); other variants are not instrumented at all;
+ * - with `hopi-analytics` declared and `analytics { firebase = true }`, each debuggable variant has
+ *   every `FirebaseAnalytics.logEvent` call site of the app and its dependencies rewritten the same
+ *   way, whether or not the network tool is there;
  * - each non-debuggable variant gets the release guard, `hopiReleaseGuard<Variant>`
  *   ([HopiReleaseGuard]). It rejects Hopi on either classpath, including API, Ktor and
  *   code bundled in local files. The release build type must be non-debuggable.
@@ -105,6 +108,7 @@ internal object HopiAndroid {
             val perf = declares(project, variant, PERF)
             val a11y = declares(project, variant, A11Y)
             val analyticsDeclared = declares(project, variant, ANALYTICS)
+            extension.analytics.warnIfMissing(project, analyticsDeclared, variant.name)
             val logsDeclared = declares(project, variant, LOGS)
             if (!network && !perf && !a11y && !analyticsDeclared && !logsDeclared) {
                 project.logger.warn(
@@ -113,7 +117,8 @@ internal object HopiAndroid {
                 )
                 return@onVariants
             }
-            if (network) instrument(extension.network, variant)
+            val firebase = analyticsDeclared && capturesFirebase(extension.analytics)
+            if (network || firebase) instrument(extension.network, variant, network, firebase)
             // Off by default: declaring the runtime is not enough.
             val analytics = project.provider { analyticsDeclared }.zip(extension.analytics.enabled) { declared, on -> declared && on }
             val logs = project.provider { logsDeclared }.zip(extension.logs.enabled) { declared, on -> declared && on }
@@ -124,11 +129,19 @@ internal object HopiAndroid {
     /** AGP 8.3's `Component.debuggable`: called from AGP 8.3 on only, so older AGPs never link it. */
     private fun debuggable(variant: ApplicationVariant): Boolean = variant.debuggable
 
-    /** The bytecode transform and its excludes: debuggable variants that declare `hopi-network` only. */
-    private fun instrument(network: HopiNetworkExtension, variant: ApplicationVariant) {
+    /** Whether the block asks for Firebase capture: `analytics { enabled = false }` turns it off too. */
+    internal fun capturesFirebase(analytics: HopiAnalyticsExtension): Boolean = analytics.enabled.get() && analytics.firebase.get()
+
+    /**
+     * The bytecode transform and its excludes: debuggable variants that declare `hopi-network`
+     * ([networkPresent]) or capture Firebase events ([firebase]), each with its own rewrites only: a
+     * hook's class is in the app only when its runtime is. The excludes hold for both.
+     */
+    private fun instrument(network: HopiNetworkExtension, variant: ApplicationVariant, networkPresent: Boolean, firebase: Boolean) {
         variant.instrumentation.transformClassesWith(HopiClassVisitorFactory::class.java, InstrumentationScope.ALL) { parameters ->
-            parameters.okhttp.set(network.okhttp)
-            parameters.urlConnection.set(network.urlConnection)
+            parameters.okhttp.set(network.okhttp.map { it && networkPresent })
+            parameters.urlConnection.set(network.urlConnection.map { it && networkPresent })
+            parameters.firebaseAnalytics.set(firebase)
         }
         variant.instrumentation.excludes.addAll(network.excludedClasses)
     }

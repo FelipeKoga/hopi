@@ -2,8 +2,9 @@ package dev.koga.hopi.instrument
 
 /**
  * The one table of what the rewrite replaces and with what (docs/design/android-capture.md,
- * "Interception points"). The rewriter reads it, and hopi-network's tests check every hook here
- * against the hook classes it compiles, so the two cannot drift apart.
+ * "Interception points"). The rewriter reads it, and hopi-network's tests check every network hook
+ * here against the hook classes it compiles, so the two cannot drift apart. The Firebase hook is
+ * `hopi-analytics`' own, whose tests check its name and descriptor.
  */
 public object HookDescriptors {
     /** Internal names of OkHttp's call class: 4.x and 5.x, then 3.x. */
@@ -25,6 +26,35 @@ public object HookDescriptors {
 
     /** Hopi's own runtime: never rewritten, because its hooks call the original methods. */
     public const val RUNTIME_PACKAGE: String = "dev/koga/hopi/android/"
+
+    /** Firebase Analytics' entry point, a final class: every call of [LOG_EVENT] names it as the owner. */
+    public const val FIREBASE_ANALYTICS: String = "com/google/firebase/analytics/FirebaseAnalytics"
+    public const val LOG_EVENT: String = "logEvent"
+    public const val LOG_EVENT_DESCRIPTOR: String = "(Ljava/lang/String;Landroid/os/Bundle;)V"
+
+    /** The class of the Firebase hook, in `hopi-analytics`; the hook has [LOG_EVENT]'s name and descriptor, and no receiver. */
+    public const val FIREBASE_HOOKS: String = "dev/koga/hopi/analytics/internal/HopiFirebaseHooks"
+
+    /**
+     * The private static method a class that logs to Firebase gains: it calls the hook, then the real
+     * [LOG_EVENT]. Its descriptor is [LOG_EVENT]'s with the receiver first.
+     */
+    public const val FIREBASE_BRIDGE: String = "hopi\$firebase\$logEvent"
+    public const val FIREBASE_BRIDGE_DESCRIPTOR: String = "(L$FIREBASE_ANALYTICS;Ljava/lang/String;Landroid/os/Bundle;)V"
+
+    /** The provider's own code, whose calls are not the app's: its public package and Play services. */
+    private val FIREBASE_PACKAGES: List<String> = listOf("com/google/firebase/analytics/", "com/google/android/gms/")
+
+    /**
+     * The provider's Kotlin extensions, `logEvent(name) { }`: inline, so a Kotlin caller holds the
+     * call itself, but a Java caller goes through the body compiled here.
+     */
+    private val FIREBASE_EXTENSIONS: Set<String> =
+        setOf("com/google/firebase/analytics/AnalyticsKt", "com/google/firebase/analytics/ktx/AnalyticsKt")
+
+    /** Whether the class [internalName] is the provider's own, never rewritten for Firebase capture. */
+    public fun isFirebaseInternal(internalName: String): Boolean =
+        internalName !in FIREBASE_EXTENSIONS && FIREBASE_PACKAGES.any { internalName.startsWith(it) }
 
     /** One `java.net.URL` instance method and the static hook that takes its receiver first. */
     public class UrlHook(public val name: String, public val descriptor: String) {

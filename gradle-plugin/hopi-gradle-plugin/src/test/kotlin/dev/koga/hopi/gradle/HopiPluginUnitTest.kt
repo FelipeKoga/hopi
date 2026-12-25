@@ -194,6 +194,18 @@ class HopiPluginUnitTest {
         assertEquals("-Phopi.enabled must be true or false, not 'yes'", failure?.message)
     }
 
+    @Test
+    fun firebaseIsAnIndependentOptInThatEnablesThePipelineByDefault() {
+        val project = ProjectBuilder.builder().build()
+        val config = project.extensions.create("hopi", HopiExtension::class.java).apply { applyDefaults() }.analytics
+        assertFalse(config.firebase.get())
+        assertFalse(config.enabled.get())
+        config.firebase.set(true)
+        assertTrue(config.enabled.get())
+        config.enabled.set(false)
+        assertFalse(config.enabled.get())
+    }
+
     private fun setupTask(runtime: Boolean): GenerateHopiSetup {
         val project = ProjectBuilder.builder().build()
         return project.tasks.register("generateHopiSetup", GenerateHopiSetup::class.java) { task ->
@@ -213,6 +225,7 @@ class HopiPluginUnitTest {
             task.perfRemoteControl.set(false)
             task.a11y.set(true)
             task.analytics.set(true)
+            task.firebase.set(false)
             task.logs.set(true)
         }.get()
     }
@@ -233,8 +246,19 @@ class HopiPluginUnitTest {
     }
 
     @Test
+    fun firebaseNeedsBothTheProviderOptInAndAnEnabledRuntime() {
+        val task = setupTask(runtime = true)
+        assertFalse("firebaseAnalytics" in task.render())
+        task.firebase.set(true)
+        assertTrue("firebaseAnalytics = true" in task.render())
+        task.analytics.set(false)
+        assertFalse("firebaseAnalytics" in task.render())
+    }
+
+    @Test
     fun theReleaseSetupRemovesThePreviousDebugEntryPoint() {
         val task = setupTask(runtime = true)
+        task.firebase.set(true)
         task.outputDirectory.set(task.project.layout.buildDirectory.dir("generated/hopi"))
         val setup = task.outputDirectory.get().file("dev/koga/hopi/setup/Hopi.kt").asFile
         task.generate()

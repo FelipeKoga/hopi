@@ -16,13 +16,36 @@ no validation: no provider limits, no rules, no violations.
 - Debug builds only, off by default, observe only: Hopi sends nothing and changes nothing.
 - Surfaces: realtime log line, bridge and `hopi events`, the macOS viewer. No in-app screen.
 
-## Capture: one route
+## Capture
 
-The app's own analytics wrapper calls `HopiAnalytics.track`. That is the only source.
+Both paths below record the arguments at the time of the call. Neither path reads network
+traffic or establishes that a provider accepted or delivered an event.
 
-**Decided (the owner): Hopi reads no traffic for this.** It does not decode the requests a provider's
-SDK sends. The cost: events an SDK logs by itself, and calls that skip the wrapper, are not listed,
-and the list does not prove that an event left the app.
+### Firebase Analytics on mobile
+
+The [Gradle option](../GUIDE.md#analytics-events) requires `hopi-analytics` in
+`debugImplementation`. It enables the pipeline unless `analytics.enabled` is explicitly false.
+Hopi never adds the Firebase SDK to the dependency graph. The app owns its SDK, consent and
+collection settings. Hopi can record a call even when SDK collection is disabled.
+
+- **Android.** The existing ASM transform redirects calls to
+  `FirebaseAnalytics.logEvent(String, Bundle)` through a synthetic method in the caller.
+  It passes the evaluated arguments to Hopi and then to the original method. The transform
+  runs on debuggable variants, independently of network capture.
+- **iOS.** After registering the analytics runtime, Hopi replaces the implementation of the
+  public `+[FIRAnalytics logEventWithName:parameters:]` for this process. The replacement
+  snapshots the parameters and forwards the original arguments to the prior implementation.
+  Installation is idempotent. A missing class or incompatible signature leaves the SDK alone
+  and produces a startup notice. Another library replacing the same method must forward it
+  for both observers to work.
+- Both send the copy to `track` under provider `firebase`. Events generated internally by
+  the SDK and default parameters it attaches later are outside this contract. There is no
+  deduplication with manual calls. The [integration probes](../../compat/firebase/README.md)
+  use the actual Android and iOS SDKs.
+
+### Manual capture in Debug code
+
+Call `HopiAnalytics.track` directly to supply extra context or use another provider.
 
 ```kotlin
 public object HopiAnalytics {                       // hopi-api, package dev.koga.hopi.analytics
@@ -68,9 +91,10 @@ Hopi has no session id of its own for analytics: a `session_id` shown is the one
 
 `seq` (per session, from 1), `time` (when `track` was called), `provider`, `name`, `params`,
 `extras`, and `partial` when a bound cut something. Values are strings, booleans, 64-bit integers,
-doubles, null, maps and lists. A `Float` goes through its text, so `0.1f` stays `0.1`. Any other type
-shows as its type name (`<Uri>`); Hopi never calls `toString()` on a value. Events are listed in the
-order Hopi received them.
+doubles, null, maps and lists. A `Float` goes through its text, so `0.1f` stays `0.1`.
+On Android the Firebase integration also reads nested bundles and converts `Char` and
+`CharSequence` to text. Manual calls keep bundles opaque. Other objects show as their
+type name (`<Uri>`). Events are listed in the order Hopi received them.
 
 ## Output
 
@@ -151,7 +175,7 @@ personal data, and device logs can be read by anyone with access to the device's
 | `HopiAnalytics`, runtime interface, `HopiRuntimes.analytics` slot | `hopi-api`, package `dev.koga.hopi.analytics` |
 | Queue, ring buffer, redaction, JSON and log lines | `hopi-core`, package `core.analytics` |
 | The runtime: bounded copy and the tool entry | `hopi-analytics` (Android, iosArm64, iosSimulatorArm64, JVM), package `dev.koga.hopi.analytics.internal` |
-| Switch | `gradle-plugin`, `hopi { analytics { enabled = true } }` |
+| Switches | `analytics { enabled.set(true) }` for manual calls, `analytics { firebase.set(true) }` to also observe Firebase |
 | Android | `debugImplementation` of `hopi-analytics` |
 | iOS and JVM Debug builds: brought in by `hopi-start`, off until configured | `hopi-start`, `HopiStartConfig.analytics` |
 | `hopi events` | `hopi-cli`, client in `hopi-connect` |
@@ -179,14 +203,15 @@ Since 0.3.0 [mobile production builds](production-isolation.md) exclude both `ho
 - **The sample's checks.** `verifyReleaseHasNoRuntime` forbids `dev/koga/hopi/analytics/internal/`
   in the release APK, `verifyDebugCapture` requires it in the debug one, and
   `verifyIosReleaseExcludesCapture` looks for `dev.koga.hopi.analytics.internal` Kotlin symbols in a
-  family of its own. Run `verifyIosDebugIncludesCapture -Phopi.enabled=true` separately as the positive control.
+  family of its own and checks the native `_hopi_fa_` symbols. Run `verifyIosDebugIncludesCapture -Phopi.enabled=true` separately as the positive control.
 
 ## Cost
 
 ### Off
 
-- No runtime registered (every release build, and Debug without the module or with the switch off):
-  `track` reads the slot, counts a lost call and returns. Nothing is copied, no thread starts.
+- Android and iOS Release builds contain no Hopi code. In Debug without Firebase capture
+  the SDK's call sites and method implementation are unchanged. If the analytics pipeline
+  is off, a manual `track` counts a lost call and returns before copying anything.
 - The caller still builds its maps. A wrapper that builds one only for Hopi can skip that with
   `isActive`.
 
@@ -217,14 +242,15 @@ track() -> bounded copy -> queue -> Hopi's thread: redact, ring buffer, log line
 
 - Reading traffic: no decoding of any provider's upload.
 - Any validation of events.
-- User ID and user properties, profile and group updates, SDK adapters, session-level extras.
+- User ID and user properties, profile and group updates, session-level extras.
 - Persistence across restarts, export, replay, an in-app screen.
 
 ## Limits
 
-- The list shows what the wrapper passes, not what an SDK stores or sends.
+- The list shows the arguments at the observed call. It cannot confirm storage or delivery.
 - Values from Swift (`Bool`, `Int`, `Double` in a `[String: Any]`) are converted from `NSNumber`.
-  This is tested from Kotlin with Foundation values, not from a Swift caller.
+  Kotlin tests exercise Foundation values. The Swift integration app checks numeric values
+  and nested items passed to Firebase.
 
 ## As built
 

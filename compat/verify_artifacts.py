@@ -1,6 +1,7 @@
 """Check the actual outputs of the neutral consumer fixtures, independently of the plugin."""
 
 from pathlib import Path
+import json
 import re
 import sys
 from zipfile import ZipFile
@@ -8,7 +9,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent
 PACKAGE = (b"dev/koga/hopi/", b"dev.koga.hopi.")
-IOS_MARKS = PACKAGE + (b"SharedHopi", b"_hopi_us_", b"_hopi_perf_", b"_hopi_hits_")
+IOS_MARKS = PACKAGE + (b"SharedHopi", b"_hopi_us_", b"_hopi_perf_", b"_hopi_hits_", b"_hopi_fa_")
 
 
 def require(ok, message):
@@ -61,10 +62,66 @@ def ios(build):
             require(marker not in header and marker not in binary, f"Hopi in Release framework: {marker!r}")
 
 
+def firebase_android():
+    outputs = ROOT / "firebase/androidApp/build/outputs"
+    for name, debug in (("apk/debug/androidApp-debug.apk", True),
+                        ("apk/release/androidApp-release-unsigned.apk", False),
+                        ("bundle/release/androidApp-release.aab", False)):
+        path = outputs / name
+        if not debug:
+            android_archive(path, False)
+        with ZipFile(path) as archive:
+            dex = b"".join(archive.read(n) for n in archive.namelist() if n.endswith(".dex"))
+        for marker in (b"Lcom/google/firebase/analytics/FirebaseAnalytics;", b"checkout_started"):
+            require(marker in dex, f"Missing Firebase probe in {path}")
+        for marker in (b"hopi$firebase$logEvent", b"HopiFirebaseHooks"):
+            require((marker in dex) == debug, f"Unexpected {marker!r} presence in {path}")
+
+
+def firebase_ios(derived):
+    products = derived / "Build/Products"
+    debug = products / "Debug-iphonesimulator/AnalyticsProbe.app"
+    debug_bytes = (debug / "AnalyticsProbe").read_bytes()
+    dylib = debug / "AnalyticsProbe.debug.dylib"
+    if dylib.exists():
+        debug_bytes += dylib.read_bytes()
+    for marker in (b"SharedHopi", b"_hopi_fa_install", b"FIRAnalytics"):
+        require(marker in debug_bytes, f"Missing {marker!r} in iOS Debug app")
+
+    framework = ROOT / "firebase/shared/build/bin/iosArm64/releaseFramework/ProbeShared.framework"
+    release = products / "Release-iphoneos/AnalyticsProbe.app/AnalyticsProbe"
+    maps = derived / "Build/Intermediates.noindex/AnalyticsProbe.build/Release-iphoneos/AnalyticsProbe.build"
+    link_map = maps / "AnalyticsProbe-LinkMap-normal-arm64.txt"
+    require(b"FIRAnalytics logEventWithName:parameters:" in link_map.read_bytes(), "Missing Firebase in Release")
+    for path in (framework / "Headers/ProbeShared.h", framework / "ProbeShared", release, link_map):
+        data = path.read_bytes()
+        require(len(data) > 1024, f"Empty Release artifact: {path}")
+        for marker in IOS_MARKS:
+            require(marker not in data, f"Found {marker!r} in {path}")
+
+
+def firebase_events():
+    events = [json.loads(line) for line in sys.stdin]
+    require([e["name"] for e in events] == ["checkout_started", "checkout_finished"],
+            "Expected each checkout event exactly once, in order")
+    require(all(e["provider"] == "firebase" for e in events), "Wrong provider")
+    require(events[0]["params"] == {"currency": "BRL", "value": 42, "token": "<redacted>",
+                                    "items": [{"item_id": "item_1"}]}, "Unexpected or unredacted parameters")
+    require(events[1]["params"] == {}, "Expected empty parameters on the second event")
+    require("synthetic_secret" not in json.dumps(events), "Credential leaked")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["android"]:
         android()
     elif len(sys.argv) == 3 and sys.argv[1] == "ios":
         ios(sys.argv[2])
+    elif sys.argv[1:] == ["firebase-android"]:
+        firebase_android()
+    elif len(sys.argv) == 3 and sys.argv[1] == "firebase-ios":
+        firebase_ios(Path(sys.argv[2]))
+    elif sys.argv[1:] == ["firebase-events"]:
+        firebase_events()
     else:
-        raise SystemExit("usage: verify_artifacts.py android | ios Debug|Release")
+        raise SystemExit("usage: verify_artifacts.py android | ios Debug|Release | "
+                         "firebase-android | firebase-ios DERIVED_DATA | firebase-events")

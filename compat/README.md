@@ -1,5 +1,8 @@
 # compat: Hopi's consumer fixtures
 
+For automatic analytics capture, the separate [Firebase probes](firebase/README.md) use the
+actual SDKs on Android and iOS. They are opt-in and independent of the compatibility matrix.
+
 Three small apps that consume Hopi the way an app does: the published artifacts and the
 `io.github.felipekoga.hopi` plugin, from the repositories `./gradlew checkPublication` fills
 (`build/publication-check`, and `gradle-plugin/build/functional-repo` for the plugin), never Maven

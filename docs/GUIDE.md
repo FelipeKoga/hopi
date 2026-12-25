@@ -51,7 +51,7 @@ for scripts and coding agents.
 - [Performance monitors](#performance-monitors-frames-hangs-cpu-memory) measure CPU and memory.
   Android and iOS also report UI stalls and main-thread hangs with stack traces.
 - The [accessibility audit](#accessibility-audit) checks the current screen on Android 14+ and iOS.
-- [Analytics](#analytics-events) shows the events your app reports through `HopiAnalytics.track`.
+- [Analytics](#analytics-events) shows Firebase Analytics calls and custom events.
 - The [log viewer](#logs) shows app output. The [timeline](#session-timeline) combines log entries,
   HTTP requests, and analytics events in chronological order.
 - [Session diagnostics](#session-diagnostics) summarize request failures, pending requests, and
@@ -197,7 +197,7 @@ reach release, and the guards would fail it.
 | `hopi-network` | The network runtime: automatic OkHttp and `HttpURLConnection` capture on Android, URLSession capture on iOS, and their rules, plus the Ktor plugin's recorder on Android and the JVM: named by the app as `debugImplementation` (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM |
 | `hopi-perf` | The performance monitors (frames, hangs, CPU, memory) behind `HopiPerf`, each off until started: named by the app as `debugImplementation`, optionally (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM (CPU and memory there) |
 | `hopi-a11y` | [Accessibility audit](#accessibility-audit) and accessibility tree on Android 14+ and iOS. Add it as `debugImplementation` in the Android app module or the shared KMP module for iOS. |
-| `hopi-analytics` | The analytics debugger ([Analytics events](#analytics-events)): shows the app's `HopiAnalytics.track` calls on the log line, the bridge and the macOS viewer, off until enabled: named by the app as `debugImplementation`, optionally (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM |
+| `hopi-analytics` | The analytics debugger ([Analytics events](#analytics-events)): shows Firebase Analytics and `HopiAnalytics.track` calls on the log line, the bridge and the macOS viewer, off until enabled: named by the app as `debugImplementation`, optionally (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM |
 | `hopi-logs` | The log viewer ([Logs](#logs)): the app's log lines on the bridge and the macOS viewer, off until enabled: named by the app as `debugImplementation`, optionally (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM |
 
 `hopi-core` (shared by the runtimes, and the runtime behind `HopiRules`; it comes with them) and
@@ -1137,48 +1137,57 @@ Design and measured cost: [accessibility-audit.md](design/accessibility-audit.md
 
 ## Analytics events
 
-A live list of the events your analytics wrapper sends, in debug builds only. Hopi reads no traffic:
-it shows what your code passes to `HopiAnalytics.track`, and nothing an SDK logs by itself. Off by
-default. Add the runtime and enable analytics in your debug build.
+### Firebase Analytics on Android and iOS
+
+Keep your existing Firebase calls. Apply the Hopi plugin in the Android application module
+and in the KMP module that builds the iOS framework. In each module, add the following.
 
 ```kotlin
-hopi {
-    analytics { enabled.set(true) }
-}
-
 dependencies {
     debugImplementation("io.github.felipekoga.hopi:hopi-analytics:<version>")
 }
+
+hopi {
+    analytics { firebase.set(true) }
+}
 ```
 
-Then call it from the one function your app logs events through. `HopiAnalytics` is in `hopi-api`, so
-on Android the call goes in `src/debug`, behind a function the release source set leaves empty:
+Android starts automatically. On iOS, use the [Debug framework setup](#ios-every-urlsession-request-automatically)
+and call `Hopi.shared.start()` once inside `#if DEBUG` before the first event. You can keep
+`FirebaseAnalytics.logEvent(name, bundle)` and Swift's `Analytics.logEvent(_:parameters:)`
+in your normal app code. No Hopi import, wrapper or Release stub is needed there.
+
+- Android shows direct calls in the main process after Hopi starts, including calls from
+  dependencies. It skips reflective calls and classes matching `network.excludeClasses`,
+  which applies to all Android instrumentation.
+- On iOS Hopi observes the public Objective-C method on `FIRAnalytics` for the rest of the process.
+  Calls from Swift or KMP that reach that method are covered. If another library also replaces
+  that method, verify both in your debug app.
+- The provider is `firebase`. Hopi records the arguments at the call, even if Firebase collection
+  is disabled. SDK-generated events, default parameters added later and delivery status are
+  outside its scope. Only enable this with data you can inspect locally.
+- Capture is off by default. Remove `firebase.set(true)` to stop observing Firebase.
+  Setting `enabled.set(false)` disables all analytics capture. Rebuild and restart the app.
+  Keep just one capture path per event to avoid duplicates.
+
+The [integration apps](../compat/firebase/README.md) exercise both SDKs without a Firebase project.
+
+### Other providers and custom events
+
+Set `hopi { analytics { enabled.set(true) } }` with the same runtime to enable manual capture
+alone. Add `hopi-api` as a `debugImplementation` on Android. Call the following from
+`src/debug`, a [Debug-only iOS source](#ios-every-urlsession-request-automatically) or a test.
 
 ```kotlin
-// app/build.gradle.kts: debugImplementation("io.github.felipekoga.hopi:hopi-api:<version>")
-
-// app/src/debug/kotlin/com/example/AnalyticsDebug.kt
 import dev.koga.hopi.analytics.HopiAnalytics
 
-fun showEvent(name: String, params: Map<String, Any?>, sessionId: String) {
-    HopiAnalytics.track("firebase", name, params, extras = mapOf("session_id" to sessionId))
-}
-
-// app/src/release/kotlin/com/example/AnalyticsDebug.kt
-fun showEvent(name: String, params: Map<String, Any?>, sessionId: String) = Unit
-
-// app/src/main: your wrapper
-fun logEvent(name: String, params: Map<String, Any?>) {
-    showEvent(name, params, sessionId)
-    vendorSdk.logEvent(name, params)   // your code, unchanged
-}
+HopiAnalytics.track("my_provider", name, params, extras = mapOf("screen" to screen))
 ```
 
-When the wrapper is shared KMP code, let the app pass `showEvent` in: `commonMain` names no Hopi
-type. On iOS pass a function from the [debug-only source folder](#ios-every-urlsession-request-automatically)
-or from Swift inside `#if DEBUG`.
+Keep Hopi references out of `src/main` and `commonMain`. On the JVM, set `analytics = true`
+in `Hopi.start { }`.
 
-A JVM app turns it on with `analytics = true` in `Hopi.start { }`.
+### Inspect events
 
 ```bash
 hopi events --app <id>                 # the newest events, every value; --json for NDJSON

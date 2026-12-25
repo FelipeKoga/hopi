@@ -12,7 +12,7 @@ Connect the macOS viewer or the `hopi` CLI to a running debug build.
 | [Performance](docs/GUIDE.md#performance-monitors-frames-hangs-cpu-memory) | Monitor CPU and memory. On Android and iOS, investigate UI stalls and main-thread hangs. | `hopi perf snapshot` |
 | [Accessibility](docs/GUIDE.md#accessibility-audit) | Check labels, touch targets, and focus order on Android 14+ and iOS. | `hopi a11y` |
 | [Logs](docs/GUIDE.md#logs) | Filter app logs by severity, tag, or message. | `hopi logs --level warn` |
-| [Analytics](docs/GUIDE.md#analytics-events) | Inspect event names and parameters your app sends to `HopiAnalytics.track`. | `hopi events` |
+| [Analytics](docs/GUIDE.md#analytics-events) | Inspect Firebase Analytics calls on Android and iOS, or record custom events with `HopiAnalytics.track`. | `hopi events` |
 | [Timeline](docs/GUIDE.md#session-timeline) | View requests, logs, and analytics events in chronological order. | `hopi timeline` |
 | [Diagnostics](docs/GUIDE.md#session-diagnostics) | Summarize HTTP errors, failed and pending requests, and error logs. | `hopi diagnose --json` |
 
@@ -49,7 +49,8 @@ Hopi.shared.start()
 ```
 
 Add [optional modules](docs/GUIDE.md#what-an-app-adds) with `debugImplementation`.
-Enable logs and analytics separately and start performance monitors on demand.
+For [Firebase Analytics](docs/GUIDE.md#analytics-events), add `hopi-analytics` and set `hopi { analytics { firebase.set(true) } }`.
+Your existing `logEvent` calls stay unchanged.
 Keep the plugin applied so it can [block release builds](docs/GUIDE.md#what-reaches-a-release-build) that resolve Hopi dependencies.
 
 ### JVM

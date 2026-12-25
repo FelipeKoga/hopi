@@ -139,6 +139,7 @@ abstract class VerifyIosCaptureSelection : DefaultTask() {
             "Hopi Objective-C classes" to symbols.count { "_OBJC_CLASS_\$_SharedHopi" in it },
             "Hopi header types" to declared.count { it.startsWith("SharedHopi") },
             "analytics Kotlin symbols" to symbols.count { ANALYTICS_KOTLIN.containsMatchIn(it) },
+            "Firebase observer symbols" to symbols.count { "_hopi_fa_" in it },
             "logs Kotlin symbols" to symbols.count { LOGS_KOTLIN.containsMatchIn(it) },
             "a11y Kotlin symbols" to symbols.count { A11Y_KOTLIN.containsMatchIn(it) },
             "HopiStartConfig declarations" to declared.count { it == "SharedHopiStartConfig" },

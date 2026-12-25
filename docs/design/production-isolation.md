@@ -21,6 +21,12 @@ and update the plugin and all Hopi dependencies together.
 An API call inside a runtime `if` still requires the library to compile. Remove the dependency from
 the production build itself. Switching capture off or disabling persistence does not remove code.
 
+For [Firebase Analytics](../GUIDE.md#analytics-events), keep the SDK's `logEvent` calls in
+production sources. With the Debug option enabled, the Android plugin instruments those calls
+and the iOS Debug runtime observes the Firebase method. Neither platform needs a Hopi call
+at the event site or a Release stub. The [probes](../../compat/firebase/README.md) check that
+Firebase remains in the production binaries and Hopi is absent.
+
 ## Verify the integration
 
 Run these checks from this repository on a Mac with the [build prerequisites](../GUIDE.md#building).

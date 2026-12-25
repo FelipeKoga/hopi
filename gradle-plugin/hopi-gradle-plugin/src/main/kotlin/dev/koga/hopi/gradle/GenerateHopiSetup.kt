@@ -39,6 +39,9 @@ public abstract class GenerateHopiSetup : DefaultTask() {
     /** `hopi-analytics` declared and `analytics { enabled = true }`: `HopiStartConfig.analytics`. */
     @get:Input public abstract val analytics: Property<Boolean>
 
+    /** Opt-in to observing Firebase's public logEvent entry point on iOS. */
+    @get:Input public abstract val firebase: Property<Boolean>
+
     /** `hopi-logs` declared and `logs { enabled = true }`: `HopiStartConfig.logs`. */
     @get:Input public abstract val logs: Property<Boolean>
 
@@ -85,6 +88,7 @@ public abstract class GenerateHopiSetup : DefaultTask() {
         appendLine("            perfRemoteControl = ${perfRemoteControl.get()}")
         appendLine("            a11y = ${a11y.get()}")
         appendLine("            analytics = ${analytics.get()}")
+        if (analytics.get() && firebase.get()) appendLine("            firebaseAnalytics = true")
         appendLine("            logs = ${logs.get()}")
         redactedHeaders.get().takeIf { it.isNotEmpty() }?.let { appendLine("            redactHeaders(${kotlinStrings(it)})") }
         redactedQueryParameters.get().takeIf { it.isNotEmpty() }?.let { appendLine("            redactQueryParameters(${kotlinStrings(it)})") }

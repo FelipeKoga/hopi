@@ -1,0 +1,6 @@
+language = Objective-C
+package = dev.koga.hopi.analytics.internal.firebase.fixtures
+headers = hopi_firebase_fixtures.h
+headerFilter = hopi_firebase_fixtures.h
+staticLibraries = libhopi_firebase_fixtures.a
+linkerOpts = -framework Foundation

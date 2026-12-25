@@ -372,6 +372,7 @@ val publishedModules = mapOf(
     "hopi-start" to listOf("jvm", "iosArm64", "iosSimulatorArm64"),
 )
 val publishedCinterops = mapOf(
+    "hopi-analytics" to listOf("firebase"),
     "hopi-core" to listOf("oslog", "hits"),
     "hopi-network" to listOf("urlsession"),
     "hopi-perf" to listOf("perf"),

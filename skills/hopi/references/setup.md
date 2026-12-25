@@ -153,6 +153,13 @@ hopi {
 
 Use `network { rules.set(false) }` to disable rule application in the plugin.
 
+For Firebase Analytics on Android and iOS, use a plugin build that includes
+`analytics.firebase`. Add `hopi-analytics` as a `debugImplementation` in the same module
+and set `hopi { analytics { firebase.set(true) } }`. Keep the app's existing Firebase
+`logEvent` calls. On iOS, start Hopi before the first event in Debug. Check
+`hopi events --app <id> --provider firebase`. This captures arguments even when Firebase
+collection is disabled. Avoid manually reporting the same events to Hopi.
+
 For JVM, configure the debug version of `startHopi()` directly.
 
 ```kotlin

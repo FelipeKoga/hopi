@@ -13,8 +13,8 @@ import org.objectweb.asm.tree.MethodInsnNode
 /**
  * The build-time rewrite of docs/design/android-capture.md ("Interception points"). Every change
  * replaces one instruction with one of the same stack effect, or one bootstrap handle with another,
- * or adds one class annotation: no local, no branch, no stack growth, so frames copied from the
- * input stay valid and no class hierarchy is loaded.
+ * or adds one class annotation or one method without a branch: the app's own methods gain no local,
+ * no branch and no stack, so frames copied from the input stay valid and no class hierarchy is loaded.
  *
  * - In OkHttp's `RealCall`: `invokevirtual OkHttpClient.interceptors()` becomes
  *   `invokestatic HopiOkHttpHooks.interceptors(OkHttpClient)`, and the class gains
@@ -23,12 +23,22 @@ import org.objectweb.asm.tree.MethodInsnNode
  *   `getContent()` and `getContent(Class[])`, and the same methods as `H_INVOKEVIRTUAL` handles of a
  *   `LambdaMetafactory` bootstrap (a method reference), go to the static hook of the same name in
  *   `HopiUrlHooks`, which takes the `URL` first.
+ * - Everywhere but in the provider's own classes, with [Options.firebaseAnalytics]: `invokevirtual
+ *   FirebaseAnalytics.logEvent(String, Bundle)`, and its method references, go to a private static
+ *   method the calling class gains, which calls `HopiFirebaseHooks.logEvent(String, Bundle)` and then
+ *   the real method with the same arguments. The hook is in `hopi-analytics`, which has no Firebase
+ *   dependency; only the generated method names Firebase's type, in a class that named it already.
  *
- * Classes of Hopi's own runtime (`dev.koga.hopi.android.`) are never rewritten.
+ * Classes of Hopi's own network runtime (`dev.koga.hopi.android.`) are never rewritten.
  */
 public object HopiRewriter {
     /** What a rewrite should touch. */
-    public data class Options(val okhttp: Boolean = true, val urlConnection: Boolean = true)
+    public data class Options(
+        val okhttp: Boolean = true,
+        val urlConnection: Boolean = true,
+        /** Off by default: its hook is in `hopi-analytics`, which the app may not have. */
+        val firebaseAnalytics: Boolean = false,
+    )
 
     /** Called once per rewritten instruction or handle, with the class's internal name. */
     public fun interface Listener {
@@ -40,8 +50,8 @@ public object HopiRewriter {
         val internal = className.replace('.', '/')
         if (internal.startsWith(HookDescriptors.RUNTIME_PACKAGE)) return false
         if (options.okhttp && internal in HookDescriptors.REAL_CALL_CLASSES) return true
-        // URL call sites cannot be seen from the class's name, supertypes or annotations.
-        return options.urlConnection
+        // Call sites cannot be seen from the class's name, supertypes or annotations.
+        return options.urlConnection || capturesFirebase(internal, options)
     }
 
     /**
@@ -51,9 +61,13 @@ public object HopiRewriter {
     public fun visitor(api: Int, next: ClassVisitor, className: String, options: Options, listener: Listener? = null): ClassVisitor {
         val internal = className.replace('.', '/')
         if (internal.startsWith(HookDescriptors.RUNTIME_PACKAGE)) return next
-        val urlStage = if (options.urlConnection) UrlCallSiteVisitor(api, next, listener) else next
+        val firebaseStage = if (capturesFirebase(internal, options)) FirebaseCallSiteVisitor(api, next, listener) else next
+        val urlStage = if (options.urlConnection) UrlCallSiteVisitor(api, firebaseStage, listener) else firebaseStage
         return if (options.okhttp && internal in HookDescriptors.REAL_CALL_CLASSES) RealCallVisitor(api, urlStage, listener) else urlStage
     }
+
+    private fun capturesFirebase(internalName: String, options: Options): Boolean =
+        options.firebaseAnalytics && !HookDescriptors.isFirebaseInternal(internalName)
 
     /** Rewrites one class file, for tests and tools; returns the input itself when nothing changed. */
     public fun rewrite(bytes: ByteArray, options: Options = Options(), listener: Listener? = null): ByteArray {
@@ -145,5 +159,96 @@ public object HopiRewriter {
         }
     }
 
+    /**
+     * Sends the class's Firebase calls through [HookDescriptors.FIREBASE_BRIDGE], added at its end
+     * when one was found. The bridge holds the only direct call left and is itself never rewritten,
+     * so a second pass changes nothing and an event is recorded once.
+     */
+    private class FirebaseCallSiteVisitor(api: Int, next: ClassVisitor, private val listener: Listener?) : ClassVisitor(api, next) {
+        private var className = ""
+        private var isInterface = false
+        private var canHoldBridge = true
+        private var bridgeNeeded = false
+        private var bridgePresent = false
+
+        override fun visit(version: Int, access: Int, name: String, signature: String?, superName: String?, interfaces: Array<out String>?) {
+            className = name
+            isInterface = access and Opcodes.ACC_INTERFACE != 0
+            // An interface has static methods from Java 8's class files on. An older one has no code
+            // but its initializer, whose calls are left alone.
+            canHoldBridge = !isInterface || version and 0xFFFF >= Opcodes.V1_8
+            super.visit(version, access, name, signature, superName, interfaces)
+        }
+
+        override fun visitMethod(access: Int, name: String?, descriptor: String?, signature: String?, exceptions: Array<out String>?): MethodVisitor? {
+            val method = super.visitMethod(access, name, descriptor, signature, exceptions) ?: return null
+            if (name == HookDescriptors.FIREBASE_BRIDGE && descriptor == HookDescriptors.FIREBASE_BRIDGE_DESCRIPTOR) {
+                bridgePresent = true
+                return method
+            }
+            return if (canHoldBridge) FirebaseMethodVisitor(api, method) else method
+        }
+
+        override fun visitEnd() {
+            if (bridgeNeeded && !bridgePresent) addBridge()
+            super.visitEnd()
+        }
+
+        private fun addBridge() {
+            val access = Opcodes.ACC_PRIVATE or Opcodes.ACC_STATIC or Opcodes.ACC_SYNTHETIC
+            // Null only when a later visitor drops the method.
+            val method = super.visitMethod(access, HookDescriptors.FIREBASE_BRIDGE, HookDescriptors.FIREBASE_BRIDGE_DESCRIPTOR, null, null) ?: return
+            method.visitCode()
+            // The hook first: it reads the Bundle before the provider's threads have it. It never throws.
+            method.visitVarInsn(Opcodes.ALOAD, 1)
+            method.visitVarInsn(Opcodes.ALOAD, 2)
+            method.visitMethodInsn(Opcodes.INVOKESTATIC, HookDescriptors.FIREBASE_HOOKS, HookDescriptors.LOG_EVENT, HookDescriptors.LOG_EVENT_DESCRIPTOR, false)
+            method.visitVarInsn(Opcodes.ALOAD, 0)
+            method.visitVarInsn(Opcodes.ALOAD, 1)
+            method.visitVarInsn(Opcodes.ALOAD, 2)
+            method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, HookDescriptors.FIREBASE_ANALYTICS, HookDescriptors.LOG_EVENT, HookDescriptors.LOG_EVENT_DESCRIPTOR, false)
+            method.visitInsn(Opcodes.RETURN)
+            method.visitMaxs(3, 3)
+            method.visitEnd()
+        }
+
+        private inner class FirebaseMethodVisitor(api: Int, next: MethodVisitor) : MethodVisitor(api, next) {
+            override fun visitMethodInsn(opcode: Int, owner: String, name: String, descriptor: String, isInterface: Boolean) {
+                if (opcode != Opcodes.INVOKEVIRTUAL || !isLogEvent(owner, name, descriptor)) {
+                    super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
+                    return
+                }
+                bridgeNeeded = true
+                super.visitMethodInsn(
+                    Opcodes.INVOKESTATIC,
+                    className,
+                    HookDescriptors.FIREBASE_BRIDGE,
+                    HookDescriptors.FIREBASE_BRIDGE_DESCRIPTOR,
+                    this@FirebaseCallSiteVisitor.isInterface,
+                )
+                listener?.rewrote(className, "call $LOG_EVENT_LABEL")
+            }
+
+            override fun visitInvokeDynamicInsn(name: String?, descriptor: String?, bootstrap: Handle, vararg arguments: Any?) {
+                if (bootstrap.owner != LAMBDA_METAFACTORY) {
+                    super.visitInvokeDynamicInsn(name, descriptor, bootstrap, *arguments)
+                    return
+                }
+                val rewritten = arguments.map { argument ->
+                    val handle = argument as? Handle ?: return@map argument
+                    if (handle.tag != Opcodes.H_INVOKEVIRTUAL || !isLogEvent(handle.owner, handle.name, handle.desc)) return@map argument
+                    bridgeNeeded = true
+                    listener?.rewrote(className, "handle $LOG_EVENT_LABEL")
+                    Handle(Opcodes.H_INVOKESTATIC, className, HookDescriptors.FIREBASE_BRIDGE, HookDescriptors.FIREBASE_BRIDGE_DESCRIPTOR, isInterface)
+                }
+                super.visitInvokeDynamicInsn(name, descriptor, bootstrap, *rewritten.toTypedArray())
+            }
+        }
+
+        private fun isLogEvent(owner: String, name: String, descriptor: String): Boolean =
+            owner == HookDescriptors.FIREBASE_ANALYTICS && name == HookDescriptors.LOG_EVENT && descriptor == HookDescriptors.LOG_EVENT_DESCRIPTOR
+    }
+
+    private const val LOG_EVENT_LABEL = "FirebaseAnalytics.${HookDescriptors.LOG_EVENT}${HookDescriptors.LOG_EVENT_DESCRIPTOR}"
     private const val LAMBDA_METAFACTORY = "java/lang/invoke/LambdaMetafactory"
 }

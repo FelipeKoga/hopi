@@ -80,6 +80,7 @@ internal object HopiKmp {
             task.perf.set(perf)
             task.a11y.set(a11y)
             task.analytics.set(analytics)
+            task.firebase.set(extension.analytics.firebase)
             task.logs.set(logs)
             task.perfRemoteControl.set(extension.perf.remoteControl)
             task.outputDirectory.set(project.layout.buildDirectory.dir("generated/hopi/iosMain/kotlin"))
@@ -91,6 +92,9 @@ internal object HopiKmp {
         // With just one iOS target Kotlin can omit the intermediate iosMain source set.
         // Wait for the module to declare its targets and source-set hierarchy.
         project.afterEvaluate {
+            if (extension.iosDebug && extension.enabled.get()) {
+                extension.analytics.warnIfMissing(project, analyticsDeclared.get(), "iOS Debug")
+            }
             if (kotlin.sourceSets.findByName("iosMain") == null) {
                 kotlin.targets.withType(KotlinNativeTarget::class.java).filter { it.konanTarget.family == Family.IOS }.forEach {
                     addTools(it.compilations.getByName("main").defaultSourceSet)

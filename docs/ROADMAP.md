@@ -112,9 +112,9 @@ Built, not released. A live, readable list of the analytics events of the curren
 developer sees them without a provider's console. It shows events; it does not validate them, and it
 reads no traffic (the owner's decisions). Design and measurements in
 `docs/design/analytics-debugger.md`.
-- **Capture.** `HopiAnalytics.track(provider, name, params, extras)` called by the app's own
-  analytics wrapper (API in `hopi-api`, runtime `hopi-analytics`). No swizzling, no interception
-  of vendor SDK internals.
+- **Capture.** Opt in to observing Firebase's public `logEvent` in Android and iOS Debug builds.
+  Other providers use `HopiAnalytics.track(provider, name, params, extras)` from Debug code.
+  Both paths use the same `hopi-analytics` runtime.
 - **Output.** The macOS viewer, an NDJSON log line and `hopi events --json`, all with parameter
   values, which can contain personal data.
 

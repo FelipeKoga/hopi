@@ -15,7 +15,7 @@ import dev.koga.hopi.core.analytics.AnalyticsLimits
 @HopiInternalApi
 public object AnalyticsCopy {
     public fun event(provider: String, name: String, params: Map<String, Any?>, extras: Map<String, Any?>, timeMs: Long): AnalyticsEvent {
-        val budget = Budget()
+        val budget = Budget(params as? SdkParams)
         val copiedProvider = budget.text(provider)
         val copiedName = budget.text(name)
         val copiedParams = budget.map(params, 0)
@@ -39,7 +39,7 @@ public object AnalyticsCopy {
     private object Cut
 
     /** The bounds one event spends: its values, its characters, and whether any bound cut something. */
-    private class Budget {
+    private class Budget(private val sdk: SdkParams?) {
         var values = 0
         var chars = 0
         var partial = false
@@ -128,7 +128,7 @@ public object AnalyticsCopy {
 
         /** A platform's own value (iOS: what a Swift caller passes), else the type's name. */
         private fun other(value: Any, depth: Int): Any? {
-            val plain = plainPlatformValue(value)
+            val plain = if (sdk == null) plainPlatformValue(value) else sdk.plainValue(value)
             return if (plain === value) text("<" + (value::class.simpleName ?: "object") + ">") else value(plain, depth)
         }
 
