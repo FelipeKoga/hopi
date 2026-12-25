@@ -6,15 +6,15 @@ in both Debug and Release.
 
 ## Setup
 
-Use a matching plugin and libraries built from this source tree. The original 0.3.0 release
-does not include `hopi-track`. Apply `io.github.felipekoga.hopi` to the Android application
-and the KMP module that builds the iOS framework.
+[Install Hopi 0.4.0](../../docs/GUIDE.md#install) and apply `io.github.felipekoga.hopi` to
+the Android application and the KMP module that builds the iOS framework. If Maven Central
+cannot resolve 0.4.0, [install the tagged sources in Maven Local](../../docs/GUIDE.md#from-source).
 
 ```kotlin
 // shared/build.gradle.kts
 kotlin {
     sourceSets.commonMain.dependencies {
-        implementation("io.github.felipekoga.hopi:hopi-track:<version>")
+        implementation("io.github.felipekoga.hopi:hopi-track:0.4.0")
     }
 }
 ```
@@ -22,7 +22,7 @@ kotlin {
 ```kotlin
 // androidApp/build.gradle.kts and shared/build.gradle.kts
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:<version>")
+    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.0")
 }
 
 hopi {
@@ -47,7 +47,8 @@ Pass only the name for events without parameters. Debug captures up to 32 top-le
 parameters under provider `app`. The viewer and `hopi events` receive the same values. Configure
 redaction for personal data or leave it out of the map. These calls skip summary logs.
 
-In Release, [both methods](../../hopi-track/src/commonMain/kotlin/dev/koga/hopi/analytics/HopiAnalytics.kt)
+In Debug the plugin substitutes `hopi-api` for `hopi-track` to capture events. In Release,
+[both methods](../../hopi-track/src/commonMain/kotlin/dev/koga/hopi/analytics/HopiAnalytics.kt)
 return immediately. They have no storage, logging or runtime dependency. Kotlin evaluates
 arguments before the call. The full API, callback registration, startup and capture stay in Debug.
 

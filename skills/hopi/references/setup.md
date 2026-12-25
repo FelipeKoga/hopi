@@ -1,9 +1,8 @@
 # Add Hopi to an app
 
-Follow these steps only when the user wants Hopi in their project. Every artifact has the group
-`io.github.felipekoga.hopi` and the same version (`0.3.0` at the time of writing; check
-https://central.sonatype.com/namespace/io.github.felipekoga.hopi for the latest). Use one version
-for every Hopi artifact. Full guide: https://github.com/FelipeKoga/hopi/blob/main/docs/GUIDE.md
+Follow these steps only when the user wants Hopi in their project. Use 0.4.0 for the plugin,
+all libraries in the `io.github.felipekoga.hopi` group and the CLI. See the
+[0.4.0 guide](https://github.com/FelipeKoga/hopi/blob/v0.4.0/docs/GUIDE.md).
 
 Requirements: Kotlin 2.2.0 or newer (2.2.21 for iOS), Gradle 8.0 or newer, JDK 17, AGP 8.0 or
 newer with `compileSdk` 34 or higher and `minSdk` 24 or higher.
@@ -11,15 +10,15 @@ newer with `compileSdk` 34 or higher and `minSdk` 24 or higher.
 ## CLI
 
 Use the CLI matching the app version (JDK 17+, adb for Android, Xcode for iOS). Check
-`command -v hopi` first. Unpack the [CLI archive](https://github.com/FelipeKoga/hopi/releases/download/v0.3.0/hopi-cli.tar.gz)
-into a private directory and add its `hopi-cli/bin` to your PATH. For a source checkout, run
-`./gradlew :hopi-cli:installDist` and use `hopi-cli/build/install/hopi-cli/bin/hopi`.
+`command -v hopi` first. Unpack the [CLI archive from GitHub Releases](https://github.com/FelipeKoga/hopi/releases/download/v0.4.0/hopi-cli.tar.gz)
+into a private directory and add its `hopi-cli/bin` to your PATH. To build from source,
+run `./gradlew :hopi-cli:installDist` in the v0.4.0 checkout and use
+`hopi-cli/build/install/hopi-cli/bin/hopi`.
 Check `hopi apps` with the debug app running. Exit 2 means no reachable app.
 
 ## 1. Repositories
 
-The plugin is on Maven Central, not on the Gradle Plugin Portal. In `settings.gradle.kts`, add
-`mavenCentral()` to both lists:
+In the app's `settings.gradle.kts`, add `mavenCentral()` for both plugins and dependencies.
 
 ```kotlin
 pluginManagement {
@@ -30,11 +29,17 @@ dependencyResolutionManagement {
 }
 ```
 
-If the project uses a version catalog, add the entries there and follow its style:
+If Maven Central cannot resolve Hopi 0.4.0, follow the
+[Maven Local setup](https://github.com/FelipeKoga/hopi/blob/v0.4.0/docs/GUIDE.md#from-source).
+Check out tag `v0.4.0` and run `./gradlew publishToMavenLocal` in the Hopi checkout.
+Put `mavenLocal { content { includeGroup("io.github.felipekoga.hopi") } }` first in both
+repository lists above. Building the iOS artifacts requires macOS and Xcode.
+
+If the project uses a version catalog, add the entries there and follow its style.
 
 ```toml
 [versions]
-hopi = "0.3.0"
+hopi = "0.4.0"
 [libraries]
 hopi-network = { module = "io.github.felipekoga.hopi:hopi-network", version.ref = "hopi" }
 hopi-perf = { module = "io.github.felipekoga.hopi:hopi-perf", version.ref = "hopi" }
@@ -53,12 +58,12 @@ the app):
 ```kotlin
 plugins {
     id("com.android.application")
-    id("io.github.felipekoga.hopi") version "0.3.0"
+    id("io.github.felipekoga.hopi") version "0.4.0"
 }
 
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.3.0")   // capture and rules
-    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.3.0")      // optional: monitors
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.0")   // capture and rules
+    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.0")      // optional: monitors
 }
 ```
 
@@ -72,8 +77,9 @@ and calls in `src/debug`. Production variants must be non-debuggable. Only the o
 
 ## 2b. iOS (KMP shared module whose framework the app links)
 
-From 0.3.0 the plugin adds the API, runtime and generated Kotlin entry only to enabled iOS
+The plugin adds the API, runtime and generated Kotlin entry only to enabled iOS
 Debug builds. Keep the full API and runtimes out of `commonMain`. Avoid shared exports of Hopi types.
+This example assumes the root `plugins` block declares Hopi 0.4.0 with `apply false`.
 
 ```kotlin
 // shared/build.gradle.kts
@@ -84,13 +90,13 @@ plugins {
 
 // Top-level dependencies block, not inside kotlin { }.
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.3.0")
-    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.3.0")      // optional
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.0")      // optional
 }
 ```
 
 For KMP, start Hopi once at the app's Kotlin entry point before the first request or event.
-With a plugin that generates the setup in `iosMain`, select the startup file in Gradle.
+Select the startup file in Gradle using `hopi.iosRuntime`.
 
 ```kotlin
 // shared/build.gradle.kts, after dependencies and hopi configuration
@@ -123,8 +129,8 @@ the runtime and its startup code together in `build.gradle.kts`.
 ```kotlin
 val record = providers.gradleProperty("hopi.enabled").orNull.toBoolean()
 dependencies {
-    implementation("io.github.felipekoga.hopi:hopi-ktor:0.3.0")
-    if (record) implementation("io.github.felipekoga.hopi:hopi-start:0.3.0")
+    implementation("io.github.felipekoga.hopi:hopi-ktor:0.4.0")
+    if (record) implementation("io.github.felipekoga.hopi:hopi-start:0.4.0")
 }
 kotlin {
     sourceSets["main"].kotlin.srcDir(if (record) "src/hopi/kotlin" else "src/nohopi/kotlin")
@@ -138,7 +144,7 @@ Use the app's package in both `StartHopi.kt` files. Under `src/hopi/kotlin` writ
 
 Run locally with `-Phopi.enabled=true`. For distribution, build with the flag off and check
 the runtime classpath for Hopi artifacts. Only `hopi-ktor` and `hopi-api` should remain.
-For desktop KMP, use [the JVM source set](https://github.com/FelipeKoga/hopi/blob/main/docs/GUIDE.md#jvm-compose-desktop-the-ktor-plugins-requests).
+For desktop KMP, use [the JVM source set](https://github.com/FelipeKoga/hopi/blob/v0.4.0/docs/GUIDE.md#jvm-compose-desktop-the-ktor-plugins-requests).
 
 ## 3. Options
 
@@ -161,18 +167,18 @@ hopi {
 
 Use `network { rules.set(false) }` to disable rule application in the plugin.
 
-For shared KMP analytics, use matching plugin and library builds that provide `hopi-track`
-(unreleased, absent from the original 0.3.0). Add `implementation("io.github.felipekoga.hopi:hopi-track:<version>")`
-in `commonMain.dependencies`. In both app and framework modules add `hopi-analytics` via
-`debugImplementation` and set `hopi { analytics { enabled.set(true) } }`. Call
+For [shared KMP analytics](https://github.com/FelipeKoga/hopi/blob/v0.4.0/compat/dispatcher/README.md),
+add `implementation("io.github.felipekoga.hopi:hopi-track:0.4.0")` in `commonMain.dependencies`.
+In the Android app and shared framework modules add
+`debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.0")` and set
+`hopi { analytics { enabled.set(true) } }`. Call
 `dev.koga.hopi.analytics.HopiAnalytics.track(name, params)` after consent in the existing service.
 Pass only approved scalar values. Omit the map to capture just the name. Release uses empty
 methods but Kotlin evaluates arguments. For zero Hopi classes keep all calls in Debug and omit
 `hopi-track`. Never put `hopi-api` or a runtime in shared code.
 
-For Firebase Analytics on Android and iOS, use a plugin build that includes
-`analytics.firebase`. Add `hopi-analytics` as a `debugImplementation` in the same module
-and set `hopi { analytics { firebase.set(true) } }`. Keep the app's existing Firebase
+For Firebase Analytics on Android and iOS, add `hopi-analytics` as a `debugImplementation`
+in each target module and set `hopi { analytics { firebase.set(true) } }`. Keep the app's existing Firebase
 `logEvent` calls. On iOS, start Hopi before the first event in Debug. Check
 `hopi events --app <id> --provider firebase`. This captures arguments even when Firebase
 collection is disabled. Avoid manually reporting the same events to Hopi.

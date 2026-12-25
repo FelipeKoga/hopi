@@ -26,7 +26,7 @@ pluginManagement {
     plugins {
         id("com.android.application") version agp
         id("org.jetbrains.kotlin.android") version kgp
-        id("io.github.felipekoga.hopi") version "0.3.0"
+        id("io.github.felipekoga.hopi") version "0.4.0"
     }
 }
 

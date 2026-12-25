@@ -63,7 +63,7 @@ and `_ruleApplied` identify the rule and its actions, as in the CLI.
 
 ## Build
 
-The 0.3.0 DMG is distributed without Apple Developer ID signing or notarization. On managed Macs,
+The [0.4.0 DMG](https://github.com/FelipeKoga/hopi/releases/download/v0.4.0/Hopi-0.4.0.dmg) is distributed without Apple Developer ID signing or notarization. On managed Macs,
 use the CLI or build from source if your organization permits it.
 
 ```bash

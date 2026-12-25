@@ -7,8 +7,8 @@ plugins {
 val ktor = providers.gradleProperty("ktor").getOrElse("3.5.2")
 
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.3.0")
-    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.3.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.0")
 }
 
 val useHopi = hopi.iosRuntime.get()
@@ -32,7 +32,7 @@ kotlin {
         if (useHopi) {
             iosMain {
                 kotlin.srcDir("src/iosDebug/kotlin")
-                dependencies { implementation("io.github.felipekoga.hopi:hopi-ktor:0.3.0") }
+                dependencies { implementation("io.github.felipekoga.hopi:hopi-ktor:0.4.0") }
             }
         }
     }

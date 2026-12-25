@@ -6,14 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+This release includes the [0.3.0 changes](#030---2026-12-24). That version was merged into `main` without a release tag. If you use 0.2.0 or earlier, review the [mobile migration guide](docs/GUIDE.md#upgrading-from-020).
+
 ### Added
 - [Shared Kotlin analytics](compat/dispatcher/README.md). `HopiAnalytics.track(name, params)` and `track(name)` work in `commonMain`. The new `hopi-track` module contains two empty methods for Release. Debug builds use the matching methods in `hopi-api`.
 - [`HopiAnalytics.destination(...)`](docs/GUIDE.md#analytics-events) registers with a Kotlin analytics service in Debug. The app chooses which fields to share. Android and iOS can use the same Kotlin registration, with [iOS startup in Kotlin](docs/GUIDE.md#start-ios-from-kotlin).
 - Opt in to [Firebase Analytics capture](docs/GUIDE.md#analytics-events) in Android and iOS debug builds with `hopi { analytics { firebase.set(true) } }` and `hopi-analytics`. Existing `logEvent` calls appear in the CLI and macOS viewer.
 
-## [0.3.0] - 2026-12-24
+### Changed
+- The [release guards](docs/design/production-isolation.md) allow the optional `hopi-track` noop. They continue to reject the full API, Ktor adapter, startup code and capture runtimes.
+- Kotlin references to the overloaded `HopiAnalytics::track` may require an explicit function type.
+
+### Fixed
+- Incremental builds of the Gradle plugin now resolve libraries at the current Hopi version after a version bump.
 
 The macOS viewer DMG is unsigned and has no Apple notarization. See the [source build](hopi-mac/README.md#build) or use the CLI.
+
+## [0.3.0] - 2026-12-24
 
 ### Changed
 - **BREAKING:** [move all Hopi calls to Debug](docs/design/production-isolation.md). Android and iOS release guards now reject the API, Ktor plugin and capture modules, including transitive dependencies. They also inspect local binaries.
@@ -84,7 +95,8 @@ The macOS viewer DMG is unsigned and has no Apple notarization. See the [source 
 - The in-app inspector UI.
 - The Compose Desktop viewer; the macOS app is the viewer.
 
-[Unreleased]: https://github.com/FelipeKoga/hopi/compare/v0.3.0...HEAD
-[0.3.0]: https://github.com/FelipeKoga/hopi/compare/v0.2.0...v0.3.0
+[Unreleased]: https://github.com/FelipeKoga/hopi/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/FelipeKoga/hopi/compare/v0.2.0...v0.4.0
+[0.3.0]: https://github.com/FelipeKoga/hopi/compare/v0.2.0...a986b290f1c7dcc73d386e2a7214fd30e5937eb9
 [0.2.0]: https://github.com/FelipeKoga/hopi/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/FelipeKoga/hopi/releases/tag/v0.1.0

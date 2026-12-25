@@ -20,10 +20,10 @@ Hopi is a personal project, maintained on a best-effort basis. There is no promi
 
 ## Scope
 
-Hopi is for debug builds only (README: "Debug builds only").
+Hopi captures data only in debug builds. See [what reaches a release build](docs/GUIDE.md#what-reaches-a-release-build).
 
 In scope:
-- any Hopi code in an Android or iOS production build using the 0.3.0 Gradle plugin, including the API, generated startup code or a Ktor adapter. With the new shared analytics integration, the only permitted exception is the standalone `hopi-track` noop. Report any parameter access, storage, logging or capture from that module. See the [release checks](docs/design/production-isolation.md).
+- any Hopi code in an Android or iOS production build using the 0.4.0 Gradle plugin, including the full API, generated startup code or a Ktor adapter. The only permitted exception is the standalone `hopi-track` noop. Report any parameter access, storage, logging or capture from that module. See the [release checks](docs/design/production-isolation.md).
 - a credential that appears without redaction on any surface: log, bridge, CLI, macOS viewer or export;
 - the bridge or the CLI accepting a connection or a command from outside the local machine (other than through adb, see below), or from another app;
 - an edit rule that carries the app's credentials to another origin.

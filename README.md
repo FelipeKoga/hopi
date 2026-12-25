@@ -1,7 +1,9 @@
 # Hopi
 
-Hopi is a set of debugging tools for Android, iOS (Kotlin Multiplatform), and JVM apps.
-Connect the macOS viewer or the `hopi` CLI to a running debug build.
+Hopi lets you inspect HTTP traffic, analytics events, logs and performance in Android,
+iOS (Kotlin Multiplatform) and JVM apps. Connect the macOS viewer or the CLI to a running debug build.
+
+[0.4.0 release](https://github.com/FelipeKoga/hopi/releases/tag/v0.4.0) · [Setup](#setup) · [Guide](docs/GUIDE.md) · [Changelog](CHANGELOG.md)
 
 ## Features
 
@@ -18,11 +20,13 @@ Connect the macOS viewer or the `hopi` CLI to a running debug build.
 
 ## Setup
 
-Check the [requirements](docs/GUIDE.md#requirements) and [install Hopi 0.3.0 from source](docs/GUIDE.md#from-source) using Maven Local.
+Use **0.4.0** for the plugin and libraries. In `settings.gradle.kts`, include `mavenCentral()`
+in both [plugin and dependency repositories](docs/GUIDE.md#from-maven-central).
+If Gradle cannot resolve 0.4.0, [install the tag locally](docs/GUIDE.md#from-source).
 
 ### Android and iOS
 
-The example below enables HTTP inspection and network rules. Edit `build.gradle.kts` for each target.
+For HTTP inspection and network rules, add the following to each target's `build.gradle.kts`.
 
 | Platform | Module | HTTP clients |
 | --- | --- | --- |
@@ -31,26 +35,51 @@ The example below enables HTTP inspection and network rules. Edit `build.gradle.
 
 ```kotlin
 plugins {
-    id("io.github.felipekoga.hopi") version "0.3.0"
+    id("io.github.felipekoga.hopi") version "0.4.0"
 }
 
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.3.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.0")
 }
 ```
 
-Android starts Hopi automatically. On iOS, call this before creating any `URLSession` instances
-from [Kotlin compiled only in Debug](docs/GUIDE.md#start-ios-from-kotlin).
+Android starts Hopi automatically. On iOS, start it once in
+[Debug-only Kotlin](docs/GUIDE.md#start-ios-from-kotlin) before creating a `URLSession` or sending events.
 
 ```kotlin
 dev.koga.hopi.setup.Hopi.start()
 ```
 
-Add [optional modules](docs/GUIDE.md#what-an-app-adds) with `debugImplementation`.
-For [KMP analytics](compat/dispatcher/README.md), add `hopi-track` to `commonMain` and call
-`HopiAnalytics.track(name, params)` in your service. The current source build supports it.
-The [release guards](docs/GUIDE.md#what-reaches-a-release-build) allow only the optional empty
-`hopi-track` methods in production. All capture modules stay in Debug.
+### Analytics in shared Kotlin
+
+With the plugin applied, enable analytics in both modules. HTTP inspection is optional.
+
+```kotlin
+dependencies {
+    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.0")
+}
+hopi { analytics { enabled.set(true) } }
+
+// Shared KMP module only
+kotlin {
+    sourceSets.commonMain.dependencies {
+        implementation("io.github.felipekoga.hopi:hopi-track:0.4.0")
+    }
+}
+```
+
+Call Hopi in your analytics service after checking consent. Reuse the parameters you already send.
+
+```kotlin
+import dev.koga.hopi.analytics.HopiAnalytics
+
+HopiAnalytics.track(name, params)
+```
+
+Run `hopi events` or open **Events** in the viewer. Both show the same fields, so
+[mask sensitive parameters](compat/dispatcher/README.md) before sharing them.
+In [Release](docs/GUIDE.md#what-reaches-a-release-build), `track` returns immediately.
+Kotlin still evaluates arguments. All capture modules stay in Debug.
 
 ### JVM
 
@@ -62,12 +91,12 @@ Run the debug build and make an HTTP request.
 
 ### CLI
 
-From the Hopi repository root, list the five most recent requests.
-The CLI requires JDK 17+, plus `adb` for Android or Xcode for iOS.
+Download [hopi-cli.tar.gz](https://github.com/FelipeKoga/hopi/releases/download/v0.4.0/hopi-cli.tar.gz).
+Use JDK 17+ and either `adb` for Android or Xcode for iOS.
 
 ```sh
-./gradlew :hopi-cli:installDist
-export PATH="$PWD/hopi-cli/build/install/hopi-cli/bin:$PATH"
+tar -xzf hopi-cli.tar.gz
+export PATH="$PWD/hopi-cli/bin:$PATH"
 hopi list --brief --limit 5
 ```
 
@@ -77,11 +106,13 @@ See the [token usage comparison](benchmark/cli/README.md) with filtered and unfi
 
 ### macOS viewer
 
-[Build the viewer](hopi-mac/README.md#build) on macOS 26+, select your app, and open **Requests**.
+On macOS 26+, [download the DMG](https://github.com/FelipeKoga/hopi/releases/download/v0.4.0/Hopi-0.4.0.dmg)
+or [build from source](hopi-mac/README.md#build). The DMG has no Developer ID signature or Apple notarization.
+Select your app and open **Requests**.
 
 ![Request list with response headers and a JSON body](docs/images/viewer.png)
 
 Hopi saves [rules and mock bodies](docs/GUIDE.md#rules-across-restarts) in plain text by default.
 Uncheck **Rules → Keep After Restart** to stop saving changes. The existing file stays on disk.
 
-[Guide](docs/GUIDE.md) · [CLI reference](docs/GUIDE.md#log-stream-and-cli-for-ai-agents) · [Sample app](docs/GUIDE.md#sample-app) · [Upgrading from 0.2.0](docs/GUIDE.md#upgrading-from-020) · [Apache 2.0](LICENSE)
+[Requirements](docs/GUIDE.md#requirements) · [Modules](docs/GUIDE.md#what-an-app-adds) · [CLI reference](docs/GUIDE.md#log-stream-and-cli-for-ai-agents) · [Sample app](docs/GUIDE.md#sample-app) · [Upgrading from 0.2.0](docs/GUIDE.md#upgrading-from-020) · [Apache 2.0](LICENSE)

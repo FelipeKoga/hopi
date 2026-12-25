@@ -62,10 +62,10 @@ hopi {
 
 dependencies {
     // The runtimes, debug only: the network capture and the performance monitors.
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.3.0")
-    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.3.0")
-    debugImplementation("io.github.felipekoga.hopi:hopi-api:0.3.0")
-    debugImplementation("io.github.felipekoga.hopi:hopi-ktor:0.3.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-api:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-ktor:0.4.0")
     implementation("io.ktor:ktor-client-okhttp:3.3.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
