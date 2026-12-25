@@ -81,6 +81,8 @@ jobs:
         run: |
           tag=$GITHUB_REF_NAME
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Hopi ${tag#v}" --generate-notes
+            # The CLI workflow can create the same draft between the lookup and this call.
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Hopi ${tag#v}" --generate-notes ||
+              gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
           gh release upload "$tag" build/mac/*.dmg --repo "$GITHUB_REPOSITORY" --clobber
