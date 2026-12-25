@@ -3,7 +3,7 @@
 Hopi lets you inspect HTTP traffic, analytics events, logs and performance in Android,
 iOS (Kotlin Multiplatform) and JVM apps. Connect the macOS viewer or the CLI to a running debug build.
 
-[0.4.0 release](https://github.com/FelipeKoga/hopi/releases/tag/v0.4.0) · [Setup](#setup) · [Guide](docs/GUIDE.md) · [Changelog](CHANGELOG.md)
+[0.4.1 release](https://github.com/FelipeKoga/hopi/releases/tag/v0.4.1) · [Setup](#setup) · [Guide](docs/GUIDE.md) · [Changelog](CHANGELOG.md)
 
 ## Features
 
@@ -20,9 +20,9 @@ iOS (Kotlin Multiplatform) and JVM apps. Connect the macOS viewer or the CLI to 
 
 ## Setup
 
-Use **0.4.0** for the Gradle plugin and libraries.
+Use **0.4.1** for the Gradle plugin and libraries.
 
-1. Download [hopi-maven-0.4.0.zip](https://github.com/FelipeKoga/hopi/releases/download/v0.4.0/hopi-maven-0.4.0.zip) and extract it next to your app's `settings.gradle.kts`.
+1. Download [hopi-maven-0.4.1.zip](https://github.com/FelipeKoga/hopi/releases/download/v0.4.1/hopi-maven-0.4.1.zip) and extract it next to your app's `settings.gradle.kts`.
 2. [Add the extracted repository](docs/GUIDE.md#from-github-releases) to both `pluginManagement` and `dependencyResolutionManagement`.
 
 For [versions available on Maven Central](https://repo.maven.apache.org/maven2/io/github/felipekoga/hopi/hopi-gradle-plugin/),
@@ -39,11 +39,11 @@ For HTTP inspection and network rules, add the following to each target's `build
 
 ```kotlin
 plugins {
-    id("io.github.felipekoga.hopi") version "0.4.0"
+    id("io.github.felipekoga.hopi") version "0.4.1"
 }
 
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.1")
 }
 ```
 
@@ -60,14 +60,14 @@ With the plugin applied, enable analytics in both modules. HTTP inspection is op
 
 ```kotlin
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.1")
 }
 hopi { analytics { enabled.set(true) } }
 
 // Shared KMP module only
 kotlin {
     sourceSets.commonMain.dependencies {
-        implementation("io.github.felipekoga.hopi:hopi-track:0.4.0")
+        implementation("io.github.felipekoga.hopi:hopi-track:0.4.1")
     }
 }
 ```
@@ -95,7 +95,7 @@ Run the debug build and make an HTTP request.
 
 ### CLI
 
-Download [hopi-cli.tar.gz](https://github.com/FelipeKoga/hopi/releases/download/v0.4.0/hopi-cli.tar.gz).
+Download [hopi-cli.tar.gz](https://github.com/FelipeKoga/hopi/releases/download/v0.4.1/hopi-cli.tar.gz).
 Use JDK 17+ and either `adb` for Android or Xcode for iOS.
 
 ```sh
@@ -106,12 +106,11 @@ hopi list --brief --limit 5
 
 Use `--app <id>` to select an app or `--bridge-file <path>` for JVM apps.
 
-**From source only** · Get HTTP failures and their JSON error codes in one command.
-The [0.4.0 CLI](benchmark/cli/agents/README.md#one-terminal-call) uses `list` and `get`.
+Use [`hopi errors`](docs/GUIDE.md#http-failures) to list failures. If your API returns a
+non-sensitive JSON `error` code, include it with `--fields`.
 
 ```sh
-./gradlew :hopi-cli:installDist
-hopi-cli/build/install/hopi-cli/bin/hopi errors --fields method,url,status,error
+hopi errors --fields method,url,status,error
 ```
 
 ### Coding agent benchmark
@@ -135,7 +134,7 @@ used about the same number of tokens with either source.
 
 ### macOS viewer
 
-On macOS 26+, [download the DMG](https://github.com/FelipeKoga/hopi/releases/download/v0.4.0/Hopi-0.4.0.dmg)
+On macOS 26+, [download the DMG](https://github.com/FelipeKoga/hopi/releases/download/v0.4.1/Hopi-0.4.1.dmg)
 or [build from source](hopi-mac/README.md#build). The DMG has no Developer ID signature or Apple notarization.
 Select your app and open **Requests**.
 

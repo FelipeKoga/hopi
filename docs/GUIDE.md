@@ -65,7 +65,7 @@ for planned tools.
 
 ## Install
 
-Use **0.4.0** for the Gradle plugin, every Hopi library and the [CLI](#log-stream-and-cli-for-ai-agents).
+Use **0.4.1** for the Gradle plugin, every Hopi library and the [CLI](#log-stream-and-cli-for-ai-agents).
 If Gradle cannot resolve that version from Maven Central, use the
 [Maven repository ZIP](#from-github-releases) or [build the tag locally](#from-source).
 
@@ -96,7 +96,7 @@ Apply the plugin in the Android app module and the KMP module that builds the iO
 
 ```kotlin
 plugins {
-    id("io.github.felipekoga.hopi") version "0.4.0"
+    id("io.github.felipekoga.hopi") version "0.4.1"
 }
 ```
 
@@ -105,7 +105,7 @@ For [shared analytics](#track-an-event-from-commonmain), add `hopi-track` to `co
 
 ### From GitHub Releases
 
-Download [hopi-maven-0.4.0.zip](https://github.com/FelipeKoga/hopi/releases/download/v0.4.0/hopi-maven-0.4.0.zip)
+Download [hopi-maven-0.4.1.zip](https://github.com/FelipeKoga/hopi/releases/download/v0.4.1/hopi-maven-0.4.1.zip)
 and extract it next to your app's `settings.gradle.kts`. The ZIP contains a Maven repository
 with the Gradle plugin and libraries for all supported platforms. It includes checksums and
 has no PGP signatures. Use Maven Central if your build requires signed dependencies.
@@ -115,7 +115,7 @@ Add this entry first in **both** `pluginManagement.repositories` and
 
 ```kotlin
 maven {
-    url = uri("hopi-maven-0.4.0")
+    url = uri("hopi-maven-0.4.1")
     content { includeGroup("io.github.felipekoga.hopi") }
 }
 ```
@@ -130,8 +130,8 @@ requires macOS and Xcode. Check out the release tag and install its libraries, G
 and plugin marker in Maven Local.
 
 ```bash
-git clone --branch v0.4.0 --depth 1 https://github.com/FelipeKoga/hopi.git hopi-0.4.0 &&
-  cd hopi-0.4.0 &&
+git clone --branch v0.4.1 --depth 1 https://github.com/FelipeKoga/hopi.git hopi-0.4.1 &&
+  cd hopi-0.4.1 &&
   ./gradlew publishToMavenLocal
 ```
 
@@ -157,7 +157,7 @@ dependencyResolutionManagement {
 }
 ```
 
-Use the same 0.4.0 plugin and library declarations below. Remove both `mavenLocal` entries
+Use the same 0.4.1 plugin and library declarations below. Remove both `mavenLocal` entries
 when switching to Maven Central.
 
 ### Requirements
@@ -245,16 +245,16 @@ LeakCanary:
 ```kotlin
 plugins {
     id("com.android.application")
-    id("io.github.felipekoga.hopi") version "0.4.0"
+    id("io.github.felipekoga.hopi") version "0.4.1"
 }
 
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.0")   // network capture and rules
-    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.0")      // optional: performance monitors
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.1")   // network capture and rules
+    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.1")      // optional: performance monitors
 }
 ```
 
-(or `id("io.github.felipekoga.hopi") version "0.4.0" apply false` in the root `build.gradle.kts`
+(or `id("io.github.felipekoga.hopi") version "0.4.1" apply false` in the root `build.gradle.kts`
 and `id("io.github.felipekoga.hopi")` here.) That is the whole setup. The plugin adds no runtime:
 it reads which runtimes the variant's runtime configuration declares (this module's dependencies,
 not what they bring transitively), and in a debuggable variant generates the start configuration
@@ -292,7 +292,7 @@ no Hopi type and which the release source set implements without Hopi:
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-api:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-api:0.4.1")
 }
 ```
 
@@ -324,7 +324,7 @@ the variant's build (before any compile or dex task of the variant) and fails it
 runtime classpath holds any Hopi module except the matching `hopi-track` noop. It rejects `hopi-api`, `hopi-ktor`, `hopi-core`, `hopi-network`,
 `hopi-perf`, `hopi-analytics`, `hopi-a11y`, `hopi-logs` or `hopi-start`, as a project, or anything
 else of the group `io.github.felipekoga.hopi`. It names what it found, with what brings it
-(`io.github.felipekoga.hopi:hopi-api:0.4.0 (via project ':sdk')`). It also checks JARs and AARs,
+(`io.github.felipekoga.hopi:hopi-api:0.4.1 (via project ':sdk')`). It also checks JARs and AARs,
 including nested JARs, and the classes supplied by subprojects. Dependencies with Hopi classes or
 unreadable archives fail the build. A `release`
 build type marked debuggable stops the build. Declare what it names as
@@ -382,8 +382,8 @@ plugins {
 }
 
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.0")   // URLSession capture and rules
-    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.0")      // optional: performance monitors
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.1")   // URLSession capture and rules
+    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.1")      // optional: performance monitors
 }
 ```
 
@@ -581,7 +581,7 @@ be compiled either, so it sits in a source folder of its own, which a stand-in r
 ```kotlin
 // desktop/build.gradle.kts
 val hopiEnabled = providers.gradleProperty("hopi.enabled").orNull?.toBoolean() ?: false
-val v = "0.4.0"
+val v = "0.4.1"
 dependencies {
     implementation("io.github.felipekoga.hopi:hopi-ktor:$v")
     if (hopiEnabled) implementation("io.github.felipekoga.hopi:hopi-start:$v")
@@ -634,7 +634,7 @@ shared code takes its extra configuration as a parameter, so `commonMain` needs 
 ```kotlin
 // app/build.gradle.kts, whose module depends on ktor-client-core itself
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-ktor:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-ktor:0.4.1")
 }
 ```
 
@@ -758,7 +758,7 @@ unless `agentBridge = false`. Give testers a release build when it must not carr
 
 ## Log stream and CLI (for AI agents)
 
-The examples use the 0.4.0 CLI. With a 0.2.0 CLI, omit `--brief` and use `hopi --help`.
+The examples use the 0.4.1 CLI. With a 0.2.0 CLI, omit `--brief` and use `hopi --help`.
 
 Use `hopi list --help` for one command, `hopi rules --help` for a family, or
 `hopi rules persist -h` for one subcommand. Help works offline and exits with code 0.
@@ -788,18 +788,18 @@ xcrun simctl spawn booted log stream --style ndjson --predicate 'subsystem == "d
 The CLI reads the full detail (headers, bodies) from the app's device-local bridge
 (`agentBridge`, on by default in debug builds; Android devices and emulators over adb, iOS
 simulators, iPhones over USB). It needs JDK 17 or newer. Install the matching archive from
-[GitHub Releases](https://github.com/FelipeKoga/hopi/releases/tag/v0.4.0).
+[GitHub Releases](https://github.com/FelipeKoga/hopi/releases/tag/v0.4.1).
 
 ```bash
-dest="$HOME/.hopi/0.4.0"
+dest="$HOME/.hopi/0.4.1"
 mkdir -p "$dest" &&
-  curl -fL https://github.com/FelipeKoga/hopi/releases/download/v0.4.0/hopi-cli.tar.gz -o "$dest/hopi-cli.tar.gz" &&
+  curl -fL https://github.com/FelipeKoga/hopi/releases/download/v0.4.1/hopi-cli.tar.gz -o "$dest/hopi-cli.tar.gz" &&
   tar -xzf "$dest/hopi-cli.tar.gz" -C "$dest" &&
   "$dest/hopi-cli/bin/hopi" --help &&
   export PATH="$dest/hopi-cli/bin:$PATH"
 ```
 
-To build the CLI from the [v0.4.0 checkout](#from-source), run `./gradlew :hopi-cli:installDist`
+To build the CLI from the [v0.4.1 checkout](#from-source), run `./gradlew :hopi-cli:installDist`
 and use `hopi-cli/build/install/hopi-cli/bin/hopi`.
 
 ```bash
@@ -835,9 +835,8 @@ timing, size, redirects and error messages. Use `--json` separately for machine 
 
 ### HTTP failures
 
-Build the CLI from source with `./gradlew :hopi-cli:installDist` and add
-`hopi-cli/build/install/hopi-cli/bin` to the front of your PATH. The published 0.4.0
-CLI uses `list` and `get`. Apps running Hopi 0.4.0 already support the new command.
+Use the 0.4.1 CLI with an app running Hopi 0.4.0 or 0.4.1. On the 0.4.0 CLI,
+use `list` and `get` to inspect individual responses.
 
 ```sh
 hopi errors --url /checkout --limit 5
@@ -1098,7 +1097,7 @@ measured so far under "As built"). Nothing is persisted or sent anywhere: the da
 bounded rings in memory.
 
 Android, with the `io.github.felipekoga.hopi` plugin: declare
-`debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.0")` and the plugin lists perf's
+`debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.1")` and the plugin lists perf's
 tool in debug builds, which registers the monitors, so the CLI, the macOS viewer and `HopiPerf`
 can start them with no other code; without it `HopiPerf` does nothing, since only
 perf's tool registers its runtime. `perf { }` holds the monitors' settings only. `autoStart`
@@ -1122,7 +1121,7 @@ hopi {
 
 iOS: `Hopi.shared.start()` (see [iOS](#ios-every-urlsession-request-automatically)) registers
 the monitors, none started, only when the shared module declares
-`debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.0")`, as on Android, so the CLI, the macOS viewer and `HopiPerf` can start them with no other code
+`debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.1")`, as on Android, so the CLI, the macOS viewer and `HopiPerf` can start them with no other code
 (`perf { remoteControl = false }` refuses the bridge's starts and stops); with it,
 `xcrun simctl launch booted <bundle id> -hopiPerf frames,hangs` starts monitors at launch.
 
@@ -1193,7 +1192,7 @@ the KMP module that builds the iOS framework.
 
 ```kotlin
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-a11y:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-a11y:0.4.1")
 }
 ```
 
@@ -1239,14 +1238,14 @@ Design and measured cost: [accessibility-audit.md](design/accessibility-audit.md
 
 ### Track an event from commonMain
 
-Apply the [0.4.0 plugin](#install) to the Android app and the KMP module that builds the iOS
+Apply the [0.4.1 plugin](#install) to the Android app and the KMP module that builds the iOS
 framework. Add `hopi-track` to the shared source set and enable `hopi-analytics` in both modules.
 
 ```kotlin
 // shared/build.gradle.kts
 kotlin {
     sourceSets.commonMain.dependencies {
-        implementation("io.github.felipekoga.hopi:hopi-track:0.4.0")
+        implementation("io.github.felipekoga.hopi:hopi-track:0.4.1")
     }
 }
 ```
@@ -1254,7 +1253,7 @@ kotlin {
 ```kotlin
 // Both shared/build.gradle.kts and androidApp/build.gradle.kts
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.1")
 }
 hopi { analytics { enabled.set(true) } }
 ```
@@ -1290,9 +1289,9 @@ service. Existing event calls and production providers stay unchanged.
 ```kotlin
 // Android application and iOS framework modules, with the Hopi plugin applied
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.1")
     // Android application only. The plugin provides this for iOS Debug.
-    debugImplementation("io.github.felipekoga.hopi:hopi-api:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-api:0.4.1")
 }
 hopi { analytics { enabled.set(true) } }
 ```
@@ -1333,7 +1332,7 @@ and in the KMP module that builds the iOS framework. In each module, add the fol
 
 ```kotlin
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.1")
 }
 
 hopi {
@@ -1482,7 +1481,7 @@ hopi {
 }
 
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-logs:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-logs:0.4.1")
 }
 ```
 
@@ -1681,12 +1680,12 @@ Each symptom points at the section that covers it.
 
 ## Upgrading from 0.2.0
 
-Moving from 0.2.0 to 0.4.0 breaks source and build compatibility on Android and iOS.
+Moving from 0.2.0 to 0.4.1 breaks source and build compatibility on Android and iOS.
 The [0.2.0 guards](design/production-isolation.md) allowed `hopi-api`, `hopi-ktor` and an empty
-iOS entry point in Release. In 0.4.0, the only permitted Hopi dependency in a mobile release
+iOS entry point in Release. In 0.4.1, the only permitted Hopi dependency in a mobile release
 is the optional [`hopi-track` module](#track-an-event-from-commonmain).
 
-- Use 0.4.0 for the plugin, every Hopi artifact and the CLI.
+- Use 0.4.1 for the plugin, every Hopi artifact and the CLI.
 - **Android dependencies:** `hopi-api` and `hopi-ktor` from `implementation` (or a library's `api`) to
   `debugImplementation`, like the runtimes. Remove local AAR or JAR copies of Hopi from release.
 - **Android code:** move existing `dev.koga.hopi` imports and `install(Hopi)` to `src/debug`, with a
@@ -1715,7 +1714,7 @@ scripts. What changed, by the plan's stage:
 
 - 2026-11-05: the app names its runtimes, debug only, as with LeakCanary, on Android and iOS alike.
   The plugin no longer chooses them: add
-  `debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.0")` and, for the monitors,
+  `debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.1")` and, for the monitors,
   `hopi-perf` likewise, in the Android application module and in the KMP shared module whose
   framework iOS links, and drop `perf { enabled }` and `network { enabled }`, which no longer exist
   (`network { }` and `perf { }` keep their other settings). A custom debuggable Android build type

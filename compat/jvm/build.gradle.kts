@@ -7,8 +7,8 @@ plugins {
 }
 
 dependencies {
-    implementation("io.github.felipekoga.hopi:hopi-start:0.4.0")
-    implementation("io.github.felipekoga.hopi:hopi-ktor:0.4.0")
+    implementation("io.github.felipekoga.hopi:hopi-start:0.4.1")
+    implementation("io.github.felipekoga.hopi:hopi-ktor:0.4.1")
     implementation("io.ktor:ktor-client-mock:3.3.3")
 }
 
