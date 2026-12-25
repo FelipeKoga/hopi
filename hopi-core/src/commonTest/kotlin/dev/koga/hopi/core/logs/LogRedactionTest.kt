@@ -30,6 +30,30 @@ class LogRedactionTest {
     }
 
     @Test
+    fun assignmentsKeepTheNextFieldWhenTheBoundaryIsClear() {
+        val configured = LogRedaction(listOf("email"))
+        assertEquals(
+            "User(id=42, email=<redacted>, plan=PRO) in 120ms",
+            configured.redact("User(id=42, email=a@b.com, plan=PRO) in 120ms"),
+        )
+        assertRedacts("apiKey=<redacted> status=500", "apiKey=abc status=500")
+        assertRedacts("apiKey=<redacted> token=<redacted>", "apiKey=abc token=opaque")
+    }
+
+    @Test
+    fun ambiguousAssignmentsKeepTheHeaderAndMultiWordProtections() {
+        assertRedacts("apiKey=<redacted>", "apiKey=one two status=500")
+        assertRedacts("apiKey=Digest <redacted>", "apiKey=Digest response=opaque")
+        assertRedacts("Api-Key=<redacted>", "Api-Key=abc next=opaque")
+        assertRedacts("Cookie=<redacted>", "Cookie=sid=one other=two")
+        assertRedacts("Authorization=Digest <redacted>", "Authorization=Digest response=opaque")
+        val configured = LogRedaction(listOf("email", "X-Partner-Ref"))
+        assertEquals("X-Partner-Ref=<redacted>", configured.redact("X-Partner-Ref=one next=two"))
+        assertEquals("User(email=<redacted>", configured.redact("User(email=first last, plan=PRO)"))
+        assertEquals("email: <redacted>", configured.redact("email: part one, next=two"))
+    }
+
+    @Test
     fun jsonAndEscapedJsonStayWellFormed() {
         assertRedacts("""{"password":"<redacted>","user":"ana"}""", """{"password":"p \" w","user":"ana"}""")
         assertRedacts("""{"token": "<redacted>"}""", """{"token": "abc def"}""")

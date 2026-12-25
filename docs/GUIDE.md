@@ -903,8 +903,9 @@ commands are in [Rules](#rules-mock-fail-delay-edit).
 Hopi masks known credential fields. Add app-specific names with `redactHeaders("X-Employee-Id")`
 and `redactQueryParameters("email", "customer_id")` in `hopi { }`. The latter also covers matching
 JSON fields, URL-encoded forms and analytics keys. Query and JSON keys ignore case, underscores
-and hyphens. A matched JSON key masks the entire value, including arrays and objects.
-With masking enabled, the bridge and exports omit multipart forms and declared text that
+and hyphens. Query and form keys in brackets also match their parts, such as `user[password]`.
+A matched JSON key masks the entire value, including arrays and objects.
+With masking enabled, the bridge and exports omit multipart bodies and declared text that
 cannot be safely decoded as UTF-8. Check `skippedReason` for omissions. URL paths, free text,
 binary data and other fields can still contain personal data. See the [JSON formats](ARCHITECTURE.md#agent-access).
 
@@ -1071,11 +1072,13 @@ nothing, and URLSession capture rules Ktor's Darwin engine like any session:
 | edit request | yes | yes | yes | yes; a body only for `HTTPBody` and upload-from-data tasks |
 | edit response | yes | yes | yes | no |
 
-A rule never weakens the app's security. A mock or fail contacts nothing; an edited request goes
+A mock or fail contacts nothing. An edited request goes
 through the app's own client or session, with its TLS, certificate pins, `HostnameVerifier`, proxy
 and challenge delegate. The scheme cannot change. An edit to another host or port drops
 URL userinfo, the fragment, and original credential headers and query parameters, even
 when display masking is disabled. Values explicitly set by the rule are kept.
+The path and request body may still contain credentials or personal data. Only redirect
+requests with test data to hosts you trust.
 The edit is skipped on
 a client that could add a credential back through an OkHttp `Authenticator`, Ktor's `Auth`,
 Ktor content headers or URLSession configuration headers. The `host` must be ASCII (punycode for an internationalized name).

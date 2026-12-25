@@ -2132,9 +2132,11 @@ and the writer still sends the backlog and the events already queued, then close
 cannot tell a half-close from a close; a client that went away makes those writes fail, which
 bounds the work.)
 
-Full detail encodes bodies as `{"encoding":"utf8","text":"…"}` when decodable as UTF-8 text,
-otherwise `{"encoding":"base64","data":"…"}`, plus `truncated`, `totalBytes`, `contentType`,
-`skippedReason`. The bridge masks configured headers, URL credentials and query parameters.
+Full detail uses `{"encoding":"utf8","text":"…"}` for text and
+`{"encoding":"base64","data":"…"}` for binary bodies. Each includes `truncated`, `totalBytes`,
+`contentType` and `skippedReason`. With masking on, multipart bodies and declared text that
+cannot be safely decoded are omitted with a reason. The bridge masks configured headers,
+URL credentials and query parameters.
 For text bodies the redactor handles recognized JSON fields and URL-encoded form parameters.
 Free text, binary payloads and unrecognized fields can still contain identifying information.
 The app retains captured bytes for local operations such as creating a mock from a response.

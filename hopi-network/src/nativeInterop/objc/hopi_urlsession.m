@@ -928,6 +928,20 @@ static void hopi_us_attach_plan(id task, HopiUSRule *rule) {
     objc_setAssociatedObject(task, &kPlanKey, plan, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+/** Match Redactor.isRedactedQueryParameter on the decoded name, including user[password][]. */
+static bool hopi_us_sensitive_query_key(NSString *key, NSSet<NSString *> *strip) {
+    if ([key hasSuffix:@"[]"]) key = [key substringToIndex:key.length - 2];
+    key = [[key.lowercaseString stringByReplacingOccurrencesOfString:@"_" withString:@""]
+           stringByReplacingOccurrencesOfString:@"-" withString:@""];
+    if ([strip containsObject:key]) return true;
+    if (![key containsString:@"["]) return false;
+    NSCharacterSet *brackets = [NSCharacterSet characterSetWithCharactersInString:@"[]"];
+    for (NSString *segment in [key componentsSeparatedByCharactersInSet:brackets]) {
+        if (segment.length && [strip containsObject:segment]) return true;
+    }
+    return false;
+}
+
 /** The raw query after the edit: parameters whose decoded name is dropped go, the edit's parts are appended. */
 static NSString *hopi_us_edit_query(NSString *query, HopiUSRule *rule, bool originChanged) {
     NSMutableArray<NSString *> *parts = [NSMutableArray array];
@@ -942,10 +956,7 @@ static NSString *hopi_us_edit_query(NSString *query, HopiUSRule *rule, bool orig
             for (NSString *field in [part componentsSeparatedByString:@";"]) {
                 NSRange delimiter = [field rangeOfString:@"="];
                 NSString *key = hopi_us_percent_decode(delimiter.location == NSNotFound ? field : [field substringToIndex:delimiter.location]);
-                if ([key hasSuffix:@"[]"]) key = [key substringToIndex:key.length - 2];
-                key = [[key.lowercaseString stringByReplacingOccurrencesOfString:@"_" withString:@""]
-                       stringByReplacingOccurrencesOfString:@"-" withString:@""];
-                if ([rule->_stripQuery containsObject:key]) {
+                if (hopi_us_sensitive_query_key(key, rule->_stripQuery)) {
                     strip = true;
                     break;
                 }

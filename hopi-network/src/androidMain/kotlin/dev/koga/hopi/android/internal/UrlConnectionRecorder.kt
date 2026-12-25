@@ -188,7 +188,7 @@ public class UrlConnectionRecorder(original: HttpURLConnection, private val prox
     private fun applyRequestEdit(edit: RequestEdit, method: String, properties: Map<String?, List<String>>, target: AndroidCapture.Target) {
         val old = delegate
         val headers = flatten(properties)
-        val edited = RequestEdits.apply(method, old.url.toString(), headers, edit, target.store.redactor) ?: return
+        val edited = RequestEdits.apply(method, old.url.toString(), headers, edit, target.store.editCredentials) ?: return
         val removes = edited.originChanged || edit.removeHeaders.isNotEmpty()
         if (edited.url == old.url.toString() && !removes) {
             if (edit.method != null) old.requestMethod = edited.method

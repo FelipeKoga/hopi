@@ -1,5 +1,7 @@
 package dev.koga.hopi.core.redact
 
+import dev.koga.hopi.core.rules.RequestEdit
+import dev.koga.hopi.core.rules.RequestEdits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -123,6 +125,24 @@ class RedactorTest {
         }
         assertEquals("https://h/#access%54oken%5B%5D=<redacted>", r.url("https://h/#access%54oken%5B%5D=hidden"))
         assertEquals("visible", r.queryValue("pageToken", "visible"))
+    }
+
+    @Test
+    fun bracketedCredentialsAreMaskedAndStayAtTheOriginalHost() {
+        val r = Redactor.create(queryParameters = listOf("staff_id", "profile[badge]"))
+        val visible = "profile%5Bname%5D=ok&user%5BpageToken%5D=next"
+        for (name in listOf(
+            "user[password]", "user[password][]", "card%5Bcvc%5D", "rows%5B0%5D%5Bapi-Key%5D",
+            "profile[staffId]", "profile[badge][]", "accessToken[0]", "items[refresh_token][value]",
+        )) {
+            val raw = "$name=hidden&$visible"
+            val safe = "$name=<redacted>&$visible"
+            assertEquals(safe, r.body(raw, "application/x-www-form-urlencoded"), name)
+            assertEquals("https://h/?$safe", r.url("https://h/?$raw"), name)
+            assertEquals("https://h/?$raw", Redactor.Disabled.url("https://h/?$raw"), name)
+            val moved = RequestEdits.apply("GET", "https://h/?$raw", emptyList(), RequestEdit(host = "other.test"), r)
+            assertEquals("https://other.test/?$visible", moved?.url, name)
+        }
     }
 
     @Test

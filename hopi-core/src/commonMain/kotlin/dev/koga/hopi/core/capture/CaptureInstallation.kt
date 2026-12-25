@@ -36,13 +36,9 @@ public object CaptureInstallation {
     ): Installed {
         invalidCaps(maxEntries, maxTotalBytes, maxBodyBytes)?.let { throw IllegalArgumentException(it) }
         val store = injectedStore ?: HopiStore.configureDefault(maxEntries, maxTotalBytes)
-        store.includeRedaction(
-            Redactor.create(
-                extraHeaders = redactedHeaders,
-                queryParameters = redactedQueryParameters,
-                enabled = !redactionDisabled,
-            ),
-        )
+        val policy = Redactor.create(extraHeaders = redactedHeaders, queryParameters = redactedQueryParameters)
+        if (redactionDisabled) store.includeEditCredentials(policy)
+        store.includeRedaction(if (redactionDisabled) Redactor.Disabled else policy)
         if (summaryLog && !store.redactor.enabled) announceRedactionDisabled()
         if (injectedStore == null) {
             if (summaryLog) startProcessSummarySink(store)

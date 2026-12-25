@@ -229,6 +229,27 @@ final class LogsTests: XCTestCase {
         }
     }
 
+    func testHarDistinguishesOmittedAndTruncatedUploadsFromEmptyOnes() throws {
+        func request(reason: String?, truncated: Bool) throws -> [String: Any] {
+            let body = WireBody(encoding: "utf8", text: truncated ? "abc" : "", data: nil,
+                                truncated: truncated, capturedBytes: truncated ? 3 : 0, totalBytes: 8,
+                                contentType: "text/plain", skippedReason: reason)
+            let detail = Detail(id: 1, startedAt: nil, method: "POST", url: "https://example.test",
+                                state: .complete, code: 200, ms: 1, protocol: nil, error: nil,
+                                request: Exchange(headers: [], body: body), response: nil, rule: nil, applied: nil)
+            return try XCTUnwrap(Export.entry(detail)["request"] as? [String: Any])
+        }
+        let skipped = try request(reason: "text could not be redacted", truncated: false)
+        XCTAssertNil(skipped["postData"])
+        XCTAssertEqual(skipped["comment"] as? String, "not captured: text could not be redacted")
+        let cut = try XCTUnwrap(try request(reason: nil, truncated: true)["postData"] as? [String: String])
+        XCTAssertEqual(cut["text"], "abc")
+        XCTAssertEqual(cut["comment"], "cut at 3 bytes by Hopi")
+        let empty = try XCTUnwrap(try request(reason: nil, truncated: false)["postData"] as? [String: String])
+        XCTAssertEqual(empty["text"], "")
+        XCTAssertNil(empty["comment"])
+    }
+
     @MainActor
     func testExportKeepsRuleMarksAndSkipsOnlyMissingRequests() async throws {
         let folder = try exportDirectory()

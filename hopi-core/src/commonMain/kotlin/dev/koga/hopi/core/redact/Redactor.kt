@@ -30,9 +30,14 @@ public class Redactor private constructor(
         else -> value
     }
 
-    /** True when the (decoded) query parameter [name] is redacted (`ids[]` counts as `ids`). */
-    public fun isRedactedQueryParameter(name: String): Boolean =
-        enabled && queryKey(name) in queryParameterNames
+    /** Match the whole decoded name and each key in bracket notation, including `user[password][]`. */
+    public fun isRedactedQueryParameter(name: String): Boolean {
+        if (!enabled) return false
+        val key = queryKey(name)
+        if (key in queryParameterNames) return true
+        if ('[' !in key) return false
+        return key.splitToSequence('[', ']').any { it.isNotEmpty() && it in queryParameterNames }
+    }
 
     /** Normalized names to strip from original queries in native cross-origin edits. */
     public val redactedQueryKeys: Set<String> get() = if (enabled) queryParameterNames else emptySet()

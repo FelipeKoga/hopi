@@ -16,7 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The GitHub Maven repository can be [packaged and checked locally](docs/RELEASING.md#the-unsigned-maven-repository-for-github-releases).
 
 ### Fixed
-- Credential masking recognizes more aliases in query strings, forms, logs and analytics events. Sensitive JSON keys hide the whole value. The bridge and exports withhold unreadable declared text and multipart forms when masking is on.
+- Credential masking recognizes more aliases in query strings, forms, logs and analytics events. Sensitive JSON keys hide the whole value. The bridge and exports withhold unreadable declared text and multipart bodies when masking is on.
 - Edits to a different origin strip original URL credentials and sensitive query parameters on Android, iOS and JVM. Ktor skips such edits when the request content supplies a credential header. Update the app runtimes to receive these fixes.
 - In KMP projects with a JVM target, the Gradle plugin resolves conflicts between `hopi-track` and `hopi-api` when a recording dependency brings both onto one classpath.
 

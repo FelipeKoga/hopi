@@ -99,7 +99,12 @@ public class LogRedaction(
         while (i < text.length && text[i] in " \t") i++
         if (i >= text.length) return null
         if (query && text.startsWith(Redactor.REDACTED + "#", i)) return null
-        if (!query && key in headers && (!quotedKey || text[i] !in "\"'\\")) return header(text, i)
+        if (!query && key in headers && (!quotedKey || text[i] !in "\"'\\")) {
+            if (text[at] == '=' && !quotedKey) {
+                assignment(text, key, start, end, i)?.let { return it }
+            }
+            return header(text, i)
+        }
         val escaped = i + 1 < text.length && text[i] == '\\' && text[i + 1] in "\"'"
         if (escaped) i++
         return when (val first = text[i]) {
@@ -112,6 +117,28 @@ public class LogRedaction(
             }
             else -> span(i, wordEnd(text, i))
         }
+    }
+
+    // Log and analytics configurations supply headers and extra fields together. Recognize a
+    // simple Kotlin property or apiKey=value only when another assignment bounds the value.
+    // A space by itself is never enough to end a header, cookie or multi-word credential.
+    private fun assignment(text: String, key: String, start: Int, end: Int, from: Int): IntRange? {
+        if (key in HEADER_ONLY || (start until end).any { !text[it].isLetterOrDigit() && text[it] != '_' }) return null
+        val last = wordEnd(text, from)
+        if (last == from || last == text.length || text[from] in "{[\\" || text[last - 1] == '\\') return null
+        if (SCHEMES.any { it.length == last - from && text.regionMatches(from, it, 0, it.length, ignoreCase = true) }) return null
+        var next = last
+        if (text[next] == ',') {
+            var before = start
+            while (before > 0 && text[before - 1] in " \t") before--
+            if (before == 0 || text[before - 1] !in "(,") return null
+            next++
+        } else if (key != "apikey" || text[next] !in " \t") return null
+        while (next < text.length && text[next] in " \t") next++
+        val name = next
+        while (next < text.length && isKeyChar(text[next])) next++
+        if (next == name || next >= text.length || text[next] != '=') return null
+        return from until last
     }
 
     private fun header(text: String, from: Int): IntRange? {
@@ -169,6 +196,7 @@ public class LogRedaction(
     private fun isKeyChar(c: Char): Boolean = c.isLetterOrDigit() || c == '_' || c == '-'
 
     private companion object {
+        val HEADER_ONLY = Redactor.DEFAULT_HEADERS.mapTo(HashSet(), ::bodyFieldKey) - "apikey"
         const val VALUE_ENDS = "&,;)]}\"'"
         val SCHEMES = listOf("Bearer", "Basic", "Token", "ApiKey", "Digest")
         val BEARER = Regex("(?i)\\b(bearer[ \\t]+)([A-Za-z0-9._~+/=-]+)")

@@ -152,7 +152,7 @@ public object UrlSessionCapture {
         RuleEngine.recorderStarted(settings.rules)
         if (settings.rules && result != HOPI_US_ALREADY_STARTED) {
             val store = installed.store
-            UrlSessionRules.enable { store.redactor }
+            UrlSessionRules.enable { store.editCredentials }
             if (!UrlSessionRules.sessionsCovered && settings.summaryLog) emitPlatformLogLine(notice(SESSIONS_NOTICE))
         }
         return started

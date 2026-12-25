@@ -43,7 +43,7 @@ public fun CapturedBody.textOrNull(): String? {
 
 /**
  * Shared by the bridge, NDJSON and HAR. Only a null [text] permits sending the original bytes as
- * base64. Unreadable declared text and multipart forms use the wire's existing skipped body shape.
+ * base64. Unreadable declared text and multipart bodies use the wire's existing skipped body shape.
  */
 @HopiInternalApi
 public class BodyForOutput(body: CapturedBody, headers: List<Pair<String, String>>, redactor: Redactor) {
@@ -54,10 +54,13 @@ public class BodyForOutput(body: CapturedBody, headers: List<Pair<String, String
     public val withheld: Boolean get() = skippedReason == UNREADABLE_TEXT || skippedReason == MULTIPART_FORM
 
     init {
-        val mime = if (redactor.enabled && body.bytes.isNotEmpty()) contentType?.substringBefore(';')?.trim()?.lowercase() else null
-        val multipart = mime == "multipart/form-data"
+        val protect = redactor.enabled && body.bytes.isNotEmpty()
+        val mime = if (protect) contentType?.substringBefore(';')?.trim()?.lowercase() else null
+        val multipart = protect && (mime?.startsWith("multipart/") == true || headers.any { (name, value) ->
+            name.equals("Content-Type", ignoreCase = true) && value.trimStart().startsWith("multipart/", ignoreCase = true)
+        })
         val protectText = mime != null && isTextContentType(mime)
-        val decoded = if (multipart || protectText && hasUnsupportedCharset(contentType)) null else body.textOrNull()
+        val decoded = if (multipart || protectText && hasUnsupportedCharset(contentType, body.bytes)) null else body.textOrNull()
         if (multipart || protectText && decoded == null) {
             text = ""
             skippedReason = if (multipart) MULTIPART_FORM else UNREADABLE_TEXT
@@ -79,14 +82,25 @@ private fun isTextContentType(mime: String): Boolean =
         mime == "application/javascript" || mime == "application/x-javascript" ||
         mime == "application/graphql" || mime == "application/yaml" || mime == "application/x-yaml"
 
-/** The decoder only understands UTF-8. Even a different encoding's bytes can pass a UTF-8 check. */
-private fun hasUnsupportedCharset(contentType: String?): Boolean {
+/** Permit a legacy encoding only where its bytes have the same meaning in UTF-8. */
+private fun hasUnsupportedCharset(contentType: String?, bytes: ByteArray): Boolean {
     if (contentType == null || ';' !in contentType) return false
-    return contentType.splitToSequence(';').drop(1).any { parameter ->
-        if (!parameter.substringBefore('=').trim().equals("charset", ignoreCase = true)) return@any false
-        val charset = parameter.substringAfter('=', "").trim().removeSurrounding("\"")
-        !charset.equals("utf-8", ignoreCase = true) && !charset.equals("utf8", ignoreCase = true)
+    var requireAscii = false
+    for (parameter in contentType.splitToSequence(';').drop(1)) {
+        if (!parameter.substringBefore('=').trim().equals("charset", ignoreCase = true)) continue
+        val charset = parameter.substringAfter('=', "").trim().removeSurrounding("\"").lowercase()
+        when (charset) {
+            "utf-8", "utf8" -> continue
+            "", "'utf-8'", "'utf8'", "ascii", "us-ascii",
+            "iso-8859-1", "iso-8859-2", "iso-8859-3", "iso-8859-4", "iso-8859-5", "iso-8859-6",
+            "iso-8859-7", "iso-8859-8", "iso-8859-9", "iso-8859-10", "iso-8859-11", "iso-8859-13",
+            "iso-8859-14", "iso-8859-15", "iso-8859-16",
+            "windows-1250", "windows-1251", "windows-1252", "windows-1253", "windows-1254",
+            "windows-1255", "windows-1256", "windows-1257", "windows-1258" -> requireAscii = true
+            else -> return true // UTF-7 and stateful encodings can change the meaning of even ASCII bytes.
+        }
     }
+    return requireAscii && bytes.any { it < 0 }
 }
 
 /**

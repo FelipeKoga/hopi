@@ -99,14 +99,50 @@ class BodyTextTest {
 
     @Test
     fun respectsCharsetEvenWhenTheBytesLookLikeUtf8() {
-        val json = """{"password":"unsafe","ok":1}"""
+        val json = """{"password":"unsafe","error":"SOLD_OUT"}"""
         val body = textBody(json, contentType = null)
         fun output(type: String) = BodyForOutput(body, listOf("content-type" to type), Redactor.Default)
-        assertTrue(output("application/json; version=2; Charset = \"ISO-8859-1\"").withheld)
+        val masked = """{"password":"<redacted>","error":"SOLD_OUT"}"""
+        for (charset in listOf("\"ISO-8859-1\"", "iso-8859-15", "us-ascii", "windows-1252", "'utf-8'", "")) {
+            val type = "application/json; version=2; Charset = $charset"
+            assertEquals(masked, output(type).text, type)
+            val nonAscii = textBody(json.replace("SOLD_OUT", "épuisé"), type)
+            assertTrue(BodyForOutput(nonAscii, emptyList(), Redactor.Default).withheld, type)
+        }
+        for (charset in listOf("utf-16", "utf-32", "UTF-7", "ISO-2022-JP", "iso-8859-99", "windows-12520", "unknown")) {
+            assertTrue(output("application/json; charset=$charset").withheld, charset)
+        }
         assertTrue(output("application/json; charset=utf-8; charset=utf-16").withheld)
-        assertEquals("""{"password":"<redacted>","ok":1}""", output("application/json; Charset = \"UtF-8\"").text)
+        assertEquals(masked, output("application/json; Charset = \"UtF-8\"").text)
         val skipped = CapturedBody.skipped("streaming", "text/event-stream; charset=utf-16", null)
         assertEquals("streaming", BodyForOutput(skipped, emptyList(), Redactor.Default).skippedReason)
+    }
+
+    @Test
+    fun allMultipartSubtypesAreWithheldEvenIfASecondContentTypeDisagrees() {
+        val text = "--b\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\nunsafe\r\n--b--\r\n"
+        for (type in listOf("Multipart/Mixed", "multipart/related", "multipart/form-data", "multipart/alternative")) {
+            val multipart = "$type; boundary=b"
+            for (bodyType in listOf(multipart, "text/plain", null)) {
+                val headers = if (bodyType == multipart) emptyList() else listOf("Content-Type" to multipart)
+                val body = textBody(text, bodyType)
+                val output = BodyForOutput(body, headers, Redactor.Default)
+                assertTrue(output.withheld, type)
+                assertEquals("", output.text, type)
+                assertEquals(text, BodyForOutput(body, headers, Redactor.Disabled).text, type)
+            }
+        }
+    }
+
+    @Test
+    fun anIncompleteSequenceNeedsAnExplicitTruncationSignal() {
+        val bytes = "{\"password\":\"unsafe\",\"label\":\"".encodeToByteArray() + 0xc3.toByte()
+        val whole = CapturedBody(bytes, bytes.size.toLong(), false, "application/json", null)
+        assertTrue(BodyForOutput(whole, emptyList(), Redactor.Default).withheld)
+        val partial = CapturedBody(bytes, null, true, "application/json", null)
+        val output = BodyForOutput(partial, emptyList(), Redactor.Default)
+        assertTrue("<redacted>" in output.text.orEmpty())
+        assertFalse("unsafe" in output.text.orEmpty())
     }
 
     @Test
