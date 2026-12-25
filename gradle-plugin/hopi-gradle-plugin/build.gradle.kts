@@ -51,6 +51,9 @@ kotlin {
 // :checkPublication checks) and references nothing outside that library (BytecodeFloorTest); its
 // tests compile at the compiler's own level.
 tasks.named<KotlinCompile>("compileKotlin") {
+    // Recompile the whole plugin on a version bump. Incrementally compiling only the
+    // generated file can omit the other package parts from the Kotlin module metadata.
+    inputs.property("hopiVersion", hopiVersion)
     compilerOptions {
         languageVersion.set(KotlinVersion.KOTLIN_1_8)
         apiVersion.set(KotlinVersion.KOTLIN_1_8)
@@ -86,8 +89,8 @@ abstract class GeneratePluginVersion : DefaultTask() {
             """
             |package dev.koga.hopi.gradle
             |
-            |/** Generated from `hopi.version` in the repository's gradle.properties. */
-            |internal const val HOPI_VERSION: String = "${version.get()}"
+            |/** Keep a getter so incremental builds cannot inline an older hopi.version into callers. */
+            |internal val HOPI_VERSION: String get() = "${version.get()}"
             |
             """.trimMargin(),
         )

@@ -26,7 +26,11 @@ class HopiPluginUnitTest {
     @Test
     fun theRuntimeVersionIsTheRepositorysVersion() {
         val properties = Properties().apply { File(System.getProperty("hopi.repositoryProperties")).inputStream().use(::load) }
-        assertEquals(properties.getProperty("hopi.version"), HOPI_VERSION)
+        val expected = properties.getProperty("hopi.version")
+        assertEquals(expected, HOPI_VERSION)
+        val project = ProjectBuilder.builder().build()
+        assertEquals(expected, HopiModules.dependency(project, HopiModules.API).version)
+        assertTrue(HopiRuntimeGraph.isTrackCandidate(ModuleId(HopiModules.GROUP, "hopi-track", expected)))
     }
 
     private fun generateTask(network: Boolean, perf: Boolean, a11y: Boolean = false, analytics: Boolean = false, logs: Boolean = false): GenerateHopiConfig {
