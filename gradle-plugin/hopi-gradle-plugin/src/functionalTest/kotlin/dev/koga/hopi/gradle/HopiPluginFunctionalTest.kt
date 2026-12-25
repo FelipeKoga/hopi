@@ -254,7 +254,11 @@ class HopiPluginFunctionalTest {
             "app/build.gradle.kts",
             androidModule(
                 "com.android.application", "com.example.consumer", hopi = true,
+                // The stand-in repository has no noop. Both a KMP dependency and a platform
+                // dependency from a POM must resolve to the debug API already in :shared.
                 dependencies = "debugImplementation(project(\":shared\")); " +
+                    "debugImplementation(\"io.github.felipekoga.hopi:hopi-track:$version\"); " +
+                    "debugImplementation(\"io.github.felipekoga.hopi:hopi-track-android:$version\"); " +
                     "debugImplementation(\"io.github.felipekoga.hopi:hopi-network:$version\"); " +
                     "debugImplementation(\"io.github.felipekoga.hopi:hopi-perf:$version\")",
             ),

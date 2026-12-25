@@ -362,6 +362,7 @@ val appleHost = System.getProperty("os.name").startsWith("Mac")
 fun buildableTargets(targets: List<String>) = if (appleHost) targets else targets.filter { it == "android" || it == "jvm" }
 val publishedModules = mapOf(
     "hopi-api" to allTargets,
+    "hopi-track" to allTargets,
     "hopi-core" to allTargets,
     "hopi-ktor" to allTargets,
     "hopi-perf" to allTargets,

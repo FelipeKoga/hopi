@@ -14,16 +14,12 @@ This document is the contract every module is built against. Change it before ch
 
 ## Non-negotiable principles
 
-1. **No Hopi code in an Android or iOS release build.** Hopi leaves a release build by not being
-   linked: since 0.3.0 no Hopi module belongs there, neither a runtime nor the API (`hopi-api`), the
-   thin Ktor plugin (`hopi-ktor`) or a generated stub. On Android the app names every Hopi module as
-   `debugImplementation` and keeps the code that calls them in `src/debug`; on iOS the Gradle plugin
-   adds, exports and generates only in a Debug invocation, and Swift calls it inside `#if DEBUG`,
-   which follows that selection and never replaces it: a condition around a call removes nothing a
-   framework links. The release guards fail a build that resolves any Hopi module or an archive that
-   carries one (see "Release guards"), and the Android runtime refuses to start in an app that is not
-   debuggable. The guards check what Gradle resolves, not the distributed file; their limits, and what
-   0.2.0 let through, are in `docs/design/production-isolation.md`. The JVM has no guard: a JVM app
+1. **No capture code in an Android or iOS release build.** The only permitted dependency is
+   the optional `hopi-track` noop. It contains two empty methods for calls in shared Kotlin.
+   Keep the full API (`hopi-api`), Ktor plugin, startup code and runtimes in Debug. The Gradle
+   plugin checks both platforms (see "Release guards"). The Android runtime also refuses
+   to start in a non-debuggable app. Check the distributed file separately. Guard limits and what
+   0.2.0 let through are in `docs/design/production-isolation.md`. The JVM has no guard: a JVM app
    names `hopi-start`, which brings the runtimes, only where it records, and owns that choice.
 2. **The caller's request path stays fast.** On the app's request thread (or a Ktor client's
    request coroutine) Hopi only copies headers and a bounded slice of body bytes, then hands off.
@@ -73,7 +69,8 @@ each of its stages changed.)
 | `hopi-network`   | core; ktor-client-core and hopi-ktor `compileOnly` (Android and the JVM) | The network runtime: automatic OkHttp and `HttpURLConnection` capture on Android and URLSession capture on iOS, with their rules and the network tool of each platform, plus the Ktor plugin's recorder on Android and the JVM (`androidAndJvmMain`), which the network tool registers when the app has `hopi-ktor`. The app names it as `debugImplementation`, in an Android app module (it brings core as `api` there) or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
 | `hopi-perf`      | core                                 | The performance monitors (frames, hangs, CPU, memory; docs/design/perf-monitors.md), each off by default, and the runtime behind `hopi-api`'s `HopiPerf` (`ApiPerf`), which perf's tool registers; Android and iOS monitors, CPU and memory on the JVM. The app names it as `debugImplementation`, optionally, in an Android app module (it brings core as `api` there) or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps |
 | `hopi-a11y`      | core                                 | The accessibility audit (docs/design/accessibility-audit.md): walks the platform accessibility tree of the focused Activity (Android, API 34+) or of the app's windows (iOS, UIAccessibility) when the bridge asks. The app names it as `debugImplementation`, optionally, in an Android app module or a KMP module for iOS, where `hopi-start` starts it (`HopiStartConfig.a11y`). `android`, `iosArm64`, `iosSimulatorArm64` |
-| `hopi-analytics` | core                                 | [Analytics debugger](design/analytics-debugger.md) behind `HopiAnalytics.destination`, `HopiAnalytics.track` and optional Firebase capture. Off by default. Destination events enter the same bounded pipeline without a summary log. The app declares `debugImplementation` in the Android app or KMP shared module. `hopi-start` brings it to Debug frameworks and JVM apps. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
+| `hopi-track`     | Kotlin stdlib                        | Two empty `HopiAnalytics.track` overloads for shared Kotlin calls. The plugin substitutes `hopi-api` on the Debug classpaths. |
+| `hopi-analytics` | core                                 | [Analytics debugger](design/analytics-debugger.md) behind `HopiAnalytics.destination`, `HopiAnalytics.track` and optional Firebase capture. Off by default. Destination events and shared calls skip the summary log. The app declares `debugImplementation` in the Android app or KMP shared module. `hopi-start` brings it to Debug frameworks and JVM apps. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
 | `hopi-logs`      | core                                 | The log viewer (docs/design/logs-viewer.md): the platforms' log sources (logcat, the standard streams) and the runtime behind `hopi-api`'s `HopiLogs`, off by default. Named and brought as `hopi-analytics` is. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
 | `hopi-connect`   | core (JVM), kotlinx-serialization    | Host side of the bridge: targets (adb, simulators, iPhones over USB), `bridge.json`, bridge client, `BridgeDecoder`, `SessionExport` (HAR and NDJSON) (all `@HopiInternalApi`) |
 | `hopi-cli`       | connect, core (JVM)                  | Host CLI for developers and AI agents                      |
@@ -395,10 +392,12 @@ and, optionally, the others in the shared module; the plugin reads that configur
 declarations (creating it in a module without an Android target, where it is only read, never
 resolved) and does the selection below.
 
-**`commonMain` names no Hopi module, in any build.** It has no debug variant, so whatever it names
-reaches the Android release classpath and the iOS Release link, where the guards refuse it. Shared
-code that debug tools extend (a Ktor client, an analytics wrapper) takes them as a parameter or an
-interface of the app's own, with no Hopi type:
+**Only `hopi-track` can be declared in `commonMain`.** The plugin substitutes the real API
+on Android debuggable compile and runtime classpaths and in iOS compilations with
+`hopi.iosRuntime` enabled. Android shared code compiles once against the empty methods.
+The app selects the matching implementation when packaging it. No runtime switch or
+registration is present in the noop. For other debug tools, such as a Ktor client, use an
+interface of the app's own:
 
 ```kotlin
 // shared/src/commonMain
@@ -455,25 +454,25 @@ does not compile. The condition and the plugin's selection are two switches that
 `CONFIGURATION` or `-Phopi.enabled`. A custom configuration that carries Hopi needs
 `KOTLIN_FRAMEWORK_BUILD_TYPE=debug` and `DEBUG`; a Debug app built with `-Phopi.enabled=false`, with
 `hopi { enabled = false }` or with no runtime declared must leave `DEBUG` out. A disagreement stops the
-Swift compile or leaves the start out; it puts no Hopi in a Release framework.
+Swift compile or leaves the start out. Release frameworks never include Hopi startup code.
 CocoaPods' `kotlin.native.cocoapods.configuration` is not
 read (a pod's Xcode build still sets `CONFIGURATION`), and JVM targets get nothing from the plugin.
 
-*Android.* An app module selects with build types, as with LeakCanary: it names every Hopi module it
-uses, `hopi-api` and `hopi-ktor` included, for debuggable build types only (`debugImplementation`; a
-custom debuggable build type needs its own `<buildType>Implementation`), and keeps the code that calls
-them in those build types' source sets, with a counterpart without Hopi in the release one. An app
+*Android.* Declare the runtimes, `hopi-api` and `hopi-ktor` only for debuggable build types
+(`debugImplementation` or `<buildType>Implementation` for a custom build type). Keep calls to those
+modules in the corresponding source sets. Only `hopi-track` can be used from shared code. An app
 without the plugin records nothing, the Ktor plugin included
 (its recorder is `hopi-network`'s network tool's), and has no perf at all: the runtimes start only
 from the configuration the plugin generates.
 
 **An Android application with the `io.github.felipekoga.hopi` plugin needs no property.** The plugin adds no
-runtime and substitutes nothing. In each debuggable variant it reads which runtimes the variant's
+runtime. In debuggable variants it substitutes `hopi-api` for `hopi-track` on the compile and
+runtime classpaths. It reads which runtimes the variant's
 runtime configuration declares (`variant.runtimeConfiguration.allDependencies`: this module's
 dependencies and the configurations it extends, not what they bring transitively; the published
 coordinates, or this repository's project of that name), and generates the start configuration
-naming the network tool when `hopi-network` is declared and perf's when `hopi-perf` is. A variant
-that declares neither gets no generated configuration, no transform, and a build warning naming
+naming the tools enabled for the declared runtimes. A variant
+that declares no runtime gets no generated configuration, no transform, and a build warning naming
 the dependency to add. On Android `hopi-network` and `hopi-perf`
 take `hopi-core` as `api`, so javac compiles the generated configuration against core's types with
 nothing more from the plugin, and core's provider starts it; the `HopiRules` and `HopiPerf` the
@@ -496,13 +495,13 @@ it starts nothing and writes one notice line (see Android capture, "Start").
 
 #### Release guards
 
-Any Hopi module in a release build fails the build on both platforms (no opt-out and, since 0.3.0, no
-exempt link): on Android before any compile or dex task of the variant, on iOS
+The guards reject all Hopi modules except `hopi-track` on both platforms. They run on
+Android before any compile or dex task of the variant, on iOS
 before the Release link (the compilation, which Debug and Release binaries share, may run first;
 nothing Release is linked). Until 0.2.0 the guards refused the runtimes alone (owner decision D9 of the
 runtime-split plan) and let `hopi-api` and `hopi-ktor` pass. Both now run the same two checks:
 
-1. **The resolved graph.** They refuse every module of the group `io.github.felipekoga.hopi`, whatever
+1. **The resolved graph.** Apart from that exception, they refuse every module of the group `io.github.felipekoga.hopi`, whatever
    its name (a KMP root's platform module, an old `-noop` twin), and the projects named as Hopi's
    modules: `hopi-api`, `hopi-ktor`, `hopi-start`, `hopi-core`, the runtimes and the host tools, with or
    without a platform suffix. The failure lists each component as Gradle displays it with
@@ -515,6 +514,12 @@ runtime-split plan) and let `hopi-api` and `hopi-ktor` pass. Both now run the sa
    klib manifest of Hopi's. An archive that cannot be read fails the build. For project dependencies, the guards also
    inspect the Android classes or Kotlin/Native libraries. A subproject can supply a prebuilt archive
    with no Hopi module in its graph.
+
+The `hopi-track` exception requires the matching coordinates, plugin version and a dependency
+graph limited to the platform publication and Kotlin stdlib. The guard checks this module's
+artifacts separately. On Android, both `track` methods must contain just a return instruction.
+On iOS the check covers the KLIB manifest and package structure. It does not verify arbitrary
+Kotlin/Native IR. A local archive with the same class name receives no exception.
 
 They recognize Hopi by those names. A relocated or obfuscated copy, a prebuilt Apple framework or
 XCFramework, code downloaded at run time and a build without the plugin are outside their reach, which
@@ -1291,11 +1296,10 @@ settings and the tool list, each tool constructed with its own settings
 the provider reads with one lookup. A debuggable variant that declares no runtime gets no
 generated class and no transform, and the build prints a warning naming the dependency to add; a
 runtime that reaches it only through another module writes the "no generated configuration"
-notice at launch and starts nothing. The plugin substitutes nothing (the thin
-`hopi-ktor` has one artifact), holds every Hopi module a debuggable build type
-resolves at its own version (strict constraints), and gives every variant that is not debuggable
-the release guard, which fails its build before any compile or dex task when its runtime or compile
-classpath holds any Hopi module (see "Release guards"). `hopi { enabled = false }` gives no variant a transform or
+notice at launch and starts nothing. The plugin uses strict version constraints for
+debuggable build types. Only `hopi-track` is substituted, leaving `hopi-ktor` unchanged.
+In non-debuggable variants the release guard rejects all Hopi modules except the
+`hopi-track` noop on either classpath (see "Release guards"). `hopi { enabled = false }` gives no variant a transform or
 a generated class; the guard still runs.
 
 **Start.** `hopi-core`'s manifest declares `HopiInitProvider` (`initOrder` the highest, so it runs
@@ -1402,10 +1406,8 @@ code loaded at run time), Cronet's native API, WebView, `DownloadManager`, nativ
 processes other than the main one, requests made before the provider runs, `URLConnection`s
 obtained by reflection or through a `MethodHandle` constant, WebSocket frames.
 
-**Release.** Non-debuggable variants get no Hopi module (the app declares every one as
-`debugImplementation`), no instrumentation and no manifest entry, and their
-release guard fails the build when a module or an archive brought one there all the same (see "Release
-guards").
+**Release.** Non-debuggable variants have no instrumentation or Hopi manifest entry.
+The release guard allows only the matching `hopi-track` noop (see "Release guards").
 `:sample:androidApp:verifyReleaseHasNoRuntime` checks it on the sample's release APK and AAB, and the plugin's
 TestKit tests (`:gradle-plugin:hopi-gradle-plugin:functionalTest`, part of the root `check`) build
 fixture apps with AGP and check that a debug APK is instrumented and a release APK untouched, with

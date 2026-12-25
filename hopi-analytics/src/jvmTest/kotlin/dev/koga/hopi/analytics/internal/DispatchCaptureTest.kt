@@ -22,7 +22,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** `HopiAnalytics.destination` through the real runtime, queue and store. */
+/** Kotlin app events and destinations through the real runtime, queue and store. */
 class DispatchCaptureTest {
     private val destination = HopiAnalytics.destination("value")
 
@@ -59,9 +59,12 @@ class DispatchCaptureTest {
             )
             val store = assertNotNull(AnalyticsHook.pipeline).store
             val params = mapOf("value" to 2, "token" to "s3cr3t", "partner_id" to "p4rtner", "_" to "sensitive", "email" to "a@b.c")
-            purchase("quiet_purchase", params + mapOf("X-Api-Key" to "private-key", "partnerHeader" to "private-header"))
+            val all = params + mapOf("X-Api-Key" to "private-key", "partnerHeader" to "private-header")
+            purchase("quiet_purchase", all)
+            HopiAnalytics.track("app_purchase", all)
+            HopiAnalytics.track("app_open")
             HopiAnalytics.track("amplitude", "loud_purchase", mapOf("token" to "manual-token"))
-            // One worker, in order: once the manual line is there, the destination's would be too.
+            // A single worker processes all four events in order.
             await { "loud_purchase" in stderr.toString("UTF-8") }
             store
         } finally {
@@ -71,13 +74,25 @@ class DispatchCaptureTest {
         assertEquals("app", event.provider)
         val secrets = listOf("token", "partner_id", "_", "X-Api-Key", "partnerHeader")
         assertEquals(mapOf("value" to 2L) + secrets.associateWith { "<redacted>" }, event.params)
-        // The manual event keeps its own rules: shown and logged as the start asked.
-        assertEquals("manual-token", store.get(2)?.params?.get("token"))
-        assertEquals(2, store.size)
+        val app = assertNotNull(store.get(2))
+        assertEquals("app", app.provider)
+        assertEquals("app_purchase", app.name)
+        assertEquals(event.params + ("email" to "a@b.c"), app.params)
+        assertTrue(app.extras.isEmpty())
+        assertFalse(app.partial)
+        val nameOnly = assertNotNull(store.get(3))
+        assertEquals("app", nameOnly.provider)
+        assertEquals("app_open", nameOnly.name)
+        assertTrue(nameOnly.params.isEmpty())
+        assertFalse(nameOnly.partial)
+        // An explicit provider keeps its own rules, including the requested summary log.
+        assertEquals("manual-token", store.get(4)?.params?.get("token"))
+        assertEquals(4, store.size)
         val log = stderr.toString("UTF-8")
         assertTrue("analytics: 1 destination call(s) before Hopi started are lost" in log, log)
         assertFalse("track call(s)" in log, log)
-        for (hidden in listOf("quiet_purchase", "s3cr3t", "p4rtner", "sensitive", "a@b.c", "early")) assertFalse(hidden in log, log)
+        val hidden = listOf("quiet_purchase", "app_purchase", "app_open", "s3cr3t", "p4rtner", "sensitive", "a@b.c", "early")
+        for (value in hidden) assertFalse(value in log, log)
     }
 
     @Test
@@ -101,6 +116,21 @@ class DispatchCaptureTest {
         await { pipeline.store.size == 3 }
         assertEquals(listOf("manual", "outer", "next"), names(pipeline.store))
         assertEquals(1L, pipeline.dropped)
+    }
+
+    @Test
+    fun appCallsShareTheGuardWithDestinationsAndReleaseItAfterErrors() {
+        val pipeline = register(start = true)
+        HopiAnalytics.track("outer", ReadHook {
+            HopiAnalytics.track("inner")
+            destination("nested", emptyMap())
+        })
+        destination("other", ReadHook { HopiAnalytics.track("inner", emptyMap()) })
+        HopiAnalytics.track("broken", ReadHook { throw Error("map") })
+        HopiAnalytics.track("next")
+        await { pipeline.store.size == 3 }
+        assertEquals(listOf("outer", "other", "next"), names(pipeline.store))
+        assertEquals(4L, pipeline.dropped)
     }
 
     @Test
@@ -156,6 +186,26 @@ class DispatchCaptureTest {
     }
 
     @Test
+    fun appTrackSnapshotsTheMapInAccessOrderBeforeReturning() {
+        val pipeline = register(start = false)
+        val source = LinkedHashMap<String, Any?>(16, 0.75f, true)
+        source.putAll(linkedMapOf("amount" to 1, "token" to "private", "currency" to "BRL"))
+        val open = source.entries.iterator()
+        open.next()
+        repeat(2) { HopiAnalytics.track("purchase", Collections.unmodifiableMap(source)) }
+        assertEquals(listOf("token", "currency"), open.asSequence().map { it.key }.toList())
+        source.clear()
+        pipeline.start()
+        await { pipeline.store.size == 2 }
+        val expected = linkedMapOf("amount" to 1L, "token" to "<redacted>", "currency" to "BRL")
+        for (seq in 1L..2L) {
+            val event = assertNotNull(pipeline.store.get(seq))
+            assertEquals(expected, event.params)
+            assertEquals(expected.keys.toList(), event.params.keys.toList())
+        }
+    }
+
+    @Test
     fun byDefaultOnlyTheNameIsCapturedAndTheMapIsNeverRead() {
         val pipeline = register(start = true)
         val params = object : AbstractMap<String, Any?>() {
@@ -176,6 +226,8 @@ class DispatchCaptureTest {
         val namesOnly = HopiAnalytics.destination()
         repeat(AnalyticsLimits.QUEUE_ITEMS + 2) { namesOnly("purchase", emptyMap()) }
         assertEquals(2L, pipeline.dropped)
+        HopiAnalytics.track("purchase", mapOf("value" to 1))
+        assertEquals(3L, pipeline.dropped)
     }
 
     /** The caller may change its map as soon as the call returns. */

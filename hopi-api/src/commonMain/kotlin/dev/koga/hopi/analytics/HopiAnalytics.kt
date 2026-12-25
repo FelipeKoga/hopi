@@ -14,13 +14,39 @@ import kotlin.native.HiddenFromObjC
  *
  * Off by default and debug-only. On Android the app adds `debugImplementation` of `hopi-analytics`
  * and sets `hopi { analytics { enabled = true } }`. On iOS and the JVM `hopi-start` brings the
- * runtime and `analytics` turns it on. Keep calls in debug sources or tests. Events sent before
- * the runtime starts are dropped. Both paths make a bounded copy before returning, so the caller
- * may reuse its maps.
+ * runtime and `analytics` turns it on. Only the two Kotlin [track] overloads without a provider
+ * are available in shared code with the no-op dependency. Keep other calls in debug sources or
+ * tests. Events sent before the runtime starts are dropped. All paths make a bounded copy before
+ * returning, so the caller may reuse its maps.
  */
 public object HopiAnalytics {
     /** True when a debug build registered the analytics runtime. */
     public val isActive: Boolean get() = HopiRuntimes.analytics != null
+
+    /** Records a Kotlin event under provider `app` without parameters. A no-op in Release. */
+    @OptIn(ExperimentalObjCRefinement::class)
+    @HiddenFromObjC
+    public fun track(name: String) {
+        track(name, emptyMap())
+    }
+
+    /**
+     * Records [name] under provider `app` after the app's consent check. A no-op in Release.
+     * Pass only data safe to show in the viewer and CLI. Debug captures up to 32 top-level scalar
+     * values (strings, numbers, booleans and null) from [params] in iteration order. Keys must have
+     * 1 to 64 characters. The scan checks a 10 ms budget between entries and visits at most 256.
+     * Omissions and truncation mark the event partial.
+     *
+     * Like [destination], this masks credential and configured redaction keys before reading their
+     * values, even with redaction disabled. It never writes an event summary to the device log.
+     */
+    @OptIn(ExperimentalObjCRefinement::class)
+    @HiddenFromObjC
+    public fun track(name: String, params: Map<String, Any?>) {
+        capture { runtime ->
+            runtime?.captureAppEvent(name, params) ?: HopiRuntimes.countDroppedAnalyticsCall()
+        }
+    }
 
     /**
      * Returns a Kotlin callback to register once in Debug with
@@ -43,16 +69,17 @@ public object HopiAnalytics {
         }
         val selection = fields.joinToString(",")
         return { name, params ->
-            try {
-                val runtime = HopiRuntimes.analytics
-                if (runtime == null) {
-                    HopiRuntimes.countDroppedDestinationCall()
-                } else {
-                    runtime.capture(name, params, selection)
-                }
-            } catch (_: Throwable) {
-                // Hopi must never interrupt delivery to the app's other destinations.
+            capture { runtime ->
+                runtime?.capture(name, params, selection) ?: HopiRuntimes.countDroppedDestinationCall()
             }
+        }
+    }
+
+    private inline fun capture(record: (HopiAnalyticsRuntime?) -> Unit) {
+        try {
+            record(HopiRuntimes.analytics)
+        } catch (_: Throwable) {
+            // Hopi must never interrupt delivery to the app's other destinations.
         }
     }
 
@@ -88,6 +115,11 @@ public object HopiAnalytics {
 public interface HopiAnalyticsRuntime {
     /** Records one event. The maps are read before this returns and never kept. */
     public fun track(provider: String, name: String, params: Map<String, Any?>, extras: Map<String, Any?>)
+
+    /** Older runtimes drop app events instead of forwarding their unfiltered parameters to [track]. */
+    public fun captureAppEvent(name: String, params: Map<String, Any?>) {
+        HopiRuntimes.countDroppedAnalyticsCall()
+    }
 
     /** Records a destination event using the validated comma-separated [fields]. Older runtimes only support [track]. */
     public fun capture(name: String, params: Map<String, Any?>, fields: String) {

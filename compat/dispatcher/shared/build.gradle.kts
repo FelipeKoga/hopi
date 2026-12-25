@@ -7,6 +7,9 @@ plugins {
 }
 
 kotlin {
+    sourceSets.commonMain.dependencies {
+        implementation(project(":hopi-track"))
+    }
     android {
         namespace = "dev.example.flow"
         compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -27,7 +30,7 @@ dependencies {
 }
 
 hopi {
-    redactQueryParameters("internalId")
+    redactQueryParameters("internalId", "email")
     redactHeaders("clientRef")
     analytics { enabled.set(providers.gradleProperty("probe.analytics").map(String::toBoolean).orElse(true)) }
 }
@@ -36,12 +39,7 @@ val inspected = hopi.iosRuntime.get()
 kotlin {
     sourceSets {
         iosMain {
-            if (inspected) {
-                kotlin.srcDir("src/inspected/kotlin")
-                kotlin.srcDir("src/iosInspected/kotlin")
-            } else {
-                kotlin.srcDir("src/regular/kotlin")
-            }
+            kotlin.srcDir(if (inspected) "src/iosInspected/kotlin" else "src/regular/kotlin")
         }
     }
 }

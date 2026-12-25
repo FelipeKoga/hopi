@@ -14,7 +14,7 @@ apk="$probe/androidApp/build/outputs/apk/debug/androidApp-debug.apk"
 build_app() {
     local scheme=$1 mode=$2 destination="generic/platform=iOS"
     shift 2
-    if [[ $mode == Debug ]]; then destination+=" Simulator"; fi
+    if [[ $mode == Debug || ${SIM_RELEASE:-} == true ]]; then destination+=" Simulator"; fi
     (cd "$probe/iosApp" && xcodebuild -quiet -jobs 1 -scheme "$scheme" -derivedDataPath build \
         -configuration "$mode" -destination "$destination" "$@" build)
 }
@@ -42,7 +42,9 @@ done
 "${gradle[@]}" -Phopi.enabled=false "$shared:linkReleaseFrameworkIosSimulatorArm64" "$shared:linkReleaseFrameworkIosArm64" \
     "$android:assembleRelease" "$android:bundleRelease"
 build_app KotlinProbe Release CODE_SIGNING_ALLOWED=NO
+SIM_RELEASE=true build_app KotlinProbe Release
 python3 compat/verify_artifacts.py dispatcher-android
+python3 compat/verify_artifacts.py track-klibs
 python3 compat/verify_artifacts.py dispatcher-ios "$probe/iosApp/build"
 
 # The Debug host must still link when the whole iOS integration is opted out.
@@ -52,4 +54,4 @@ python3 compat/verify_artifacts.py dispatcher-ios "$probe/iosApp/build" off
 "${gradle[@]}" -Phopi.enabled=true "$debug"
 build_app KotlinProbe Debug
 python3 compat/verify_artifacts.py dispatcher-ios "$probe/iosApp/build"
-echo "Kotlin destination probes passed. Installable Debug controls and probes are in $artifacts/off and $artifacts/on."
+echo "Kotlin track probes passed. Installable Debug controls and probes are in $artifacts/off and $artifacts/on."

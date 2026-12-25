@@ -3,6 +3,7 @@ package dev.koga.hopi.gradle
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.Dependency
 import org.gradle.util.GradleVersion
 
@@ -64,6 +65,8 @@ internal object HopiModules {
     const val GROUP = "io.github.felipekoga.hopi"
     const val CORE = "hopi-core"
     const val API = "hopi-api"
+    const val TRACK = "hopi-track"
+    val trackModules = setOf(TRACK, "$TRACK-android", "$TRACK-jvm", "$TRACK-iosarm64", "$TRACK-iossimulatorarm64")
     const val KTOR = "hopi-ktor"
     const val NETWORK = "hopi-network"
     const val PERF = "hopi-perf"
@@ -80,6 +83,22 @@ internal object HopiModules {
 
     /** Whether the module [name] is this repository's project rather than the coordinates at [HOPI_VERSION]. */
     fun isProject(project: Project, name: String): Boolean = project.rootProject.findProject(":$name") != null
+
+    /**
+     * The shared code compiles against hopi-track. In Debug, the API brought by the runtime
+     * supplies the same two methods. Select one definition of HopiAnalytics on both classpaths.
+     * Substitution also covers a transitive hopi-track dependency from a shared library.
+     */
+    fun useDebugTrack(project: Project, configuration: Configuration) {
+        val localApi = isProject(project, API)
+        val localTrack = isProject(project, TRACK)
+        configuration.resolutionStrategy.dependencySubstitution { rules ->
+            val api = if (localApi) rules.project(":$API") else rules.module("$GROUP:$API:$HOPI_VERSION")
+            // Maven POMs can name the platform publication directly.
+            for (module in trackModules) rules.substitute(rules.module("$GROUP:$module")).using(api)
+            if (localTrack) rules.substitute(rules.project(":$TRACK")).using(api)
+        }
+    }
 }
 
 /**

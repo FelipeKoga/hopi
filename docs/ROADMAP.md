@@ -112,11 +112,11 @@ Built, not released. A live, readable list of the analytics events of the curren
 developer sees them without a provider's console. It shows events; it does not validate them, and it
 reads no traffic (the owner's decisions). Design and measurements in
 `docs/design/analytics-debugger.md`.
-- **Capture.** In Android and iOS Debug builds, register a [Kotlin destination](GUIDE.md#register-a-kotlin-destination)
-  with the app's analytics service, opt in to Firebase's public `logEvent` or record events
-  manually with `HopiAnalytics.track`. All three use the same `hopi-analytics` runtime.
+- **Capture.** Call [`HopiAnalytics.track(name, params)`](GUIDE.md#analytics-events) from
+  `commonMain` using the optional `hopi-track` noop in Release. Other integrations include a
+  Debug-only destination, Firebase capture and manual provider calls. They share the Debug runtime.
 - **Output.** The macOS viewer and `hopi events --json` share the same parameter values, which
-  can contain personal data. Only Firebase and manual capture support summary log lines.
+  can contain personal data. Only Firebase and explicit provider calls support summary log lines.
 
 ### Log viewer
 Built, not released. The app's log lines next to its requests and analytics events, on one time
@@ -199,7 +199,7 @@ against 2526 to 2704 ms disconnected.
   sessions beyond metadata, WebSocket tasks.
 - **Android, OkHttp and `HttpURLConnection` (built).** The `io.github.felipekoga.hopi` Gradle plugin
   (`gradle-plugin/`) and `hopi-network` (since the runtime-split plan's stage 9; the plugin's
-  release guard fails a release variant that resolves any Hopi module since 0.3.0): the plugin and
+  release guard permits only the optional `hopi-track` noop in Release): the plugin and
   `debugImplementation` of `hopi-network` record every OkHttp call and every `HttpURLConnection` of the app and its dependencies, observe only,
   debuggable variants only (architecture doc, "Android capture"; design and measurements in
   `docs/design/android-capture.md`).

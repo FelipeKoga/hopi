@@ -14,19 +14,13 @@ android {
     }
 }
 
-androidComponents.onVariants { variant ->
-    val folder = if (variant.buildType == "debug") "inspected" else "regular"
-    variant.sources.kotlin?.addStaticSourceDirectory("../shared/src/$folder/kotlin")
-}
-
 dependencies {
     implementation(project(":compat:dispatcher:shared"))
-    debugImplementation(project(":hopi-api"))
     debugImplementation(project(":hopi-analytics"))
 }
 
 hopi {
-    redactQueryParameters("internalId")
+    redactQueryParameters("internalId", "email")
     redactHeaders("clientRef")
     analytics { enabled.set(providers.gradleProperty("probe.analytics").map(String::toBoolean).orElse(true)) }
 }

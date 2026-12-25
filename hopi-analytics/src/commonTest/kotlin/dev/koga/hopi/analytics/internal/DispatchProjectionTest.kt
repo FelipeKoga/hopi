@@ -15,6 +15,75 @@ class DispatchProjectionTest {
     private fun event(params: Map<*, *>, fields: String, name: String = "purchase", keys: List<String> = emptyList()): AnalyticsEvent =
         assertNotNull(DispatchProjection(keys).event(name, params, fields, 7))
 
+    private fun appEvent(params: Map<*, *>, keys: List<String> = emptyList(), clock: TestTimeSource = TestTimeSource()): AnalyticsEvent =
+        assertNotNull(DispatchProjection(keys, clock).event("purchase", params, fields = null, timeMs = 7))
+
+    @Test
+    fun appKeysKeepTheirSpellingAndOrderWithoutInterpretingThemAsASelection() {
+        val expected = linkedMapOf("Preço unitário" to 12.5, "sku,id" to "A", "数量" to 1L, "ok" to true, "none" to null)
+        val params = SpyMap(expected)
+        val event = appEvent(params)
+        assertEquals(expected, event.params)
+        assertEquals(expected.keys.toList(), event.params.keys.toList())
+        assertEquals(expected.keys.toList(), params.valuesRead)
+        assertFalse(event.partial)
+    }
+
+    @Test
+    fun appCredentialsAreMaskedWithoutReadingEvenInsideCompoundKeys() {
+        val secrets = listOf(
+            "token", "user.api.key.value", "private.key", "X-Auth-Token", "Set-Cookie", "request[X.CSRF.Token]",
+            "account[password]", " access token ", "meta.PartnerId", "meta[Client Ref]", "region.código.privado", "_",
+        )
+        val params = SpyMap(secrets.associateWith { "private" } + ("token_count" to "shown"))
+        val event = appEvent(params, listOf("partner_id", "Client Ref", "código.privado", "_"))
+        assertEquals(secrets.associateWith { AnalyticsLimits.REDACTED } + ("token_count" to "shown"), event.params)
+        assertEquals(listOf("token_count"), params.valuesRead)
+        assertFalse(event.partial)
+    }
+
+    @Test
+    fun appOmissionsMarkTheEventPartialAndOtherValuesSurvive() {
+        val longest = "a".repeat(64)
+        val params = SpyMap(
+            linkedMapOf(
+                "" to 1, longest + "b" to 2, "items" to listOf(1), "child" to mapOf("a" to 1), "bad" to 1, longest to 3,
+            ),
+            failing = "bad",
+        )
+        val event = appEvent(params)
+        assertEquals(mapOf<String, Any?>(longest to 3L), event.params)
+        assertEquals(listOf("items", "child", "bad", longest), params.valuesRead)
+        assertTrue(event.partial)
+    }
+
+    @Test
+    fun appCallsStopAtTheFieldAndScanLimitsBeforeReadingAnotherEntry() {
+        val full = (1..32).associate { "k$it" to it.toLong() }
+        assertFalse(appEvent(full).partial)
+        val over = SpyMap(full + ("extra" to 33L))
+        val limited = appEvent(over)
+        assertEquals(full, limited.params)
+        assertEquals(32, over.steps)
+        assertTrue(limited.partial)
+
+        val nested = SpyMap((1..AnalyticsLimits.MAX_ENTRIES).associate { "k$it" to emptyList<Int>() } + ("extra" to 1))
+        val scanned = appEvent(nested)
+        assertEquals(AnalyticsLimits.MAX_ENTRIES, nested.steps)
+        assertTrue(scanned.params.isEmpty())
+        assertTrue(scanned.partial)
+    }
+
+    @Test
+    fun appCallsStopBetweenEntriesWhenTheReadBudgetRunsOut() {
+        val clock = TestTimeSource()
+        val params = SpyMap(linkedMapOf("first" to "ok", "next" to "late")) { clock += 10.milliseconds }
+        val event = appEvent(params, clock = clock)
+        assertEquals(mapOf<String, Any?>("first" to "ok"), event.params)
+        assertEquals(listOf("first"), params.valuesRead)
+        assertTrue(event.partial)
+    }
+
     @Test
     fun onlySelectedScalarsAreKept() {
         val params = mapOf(

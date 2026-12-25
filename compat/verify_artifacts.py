@@ -2,8 +2,11 @@
 
 from pathlib import Path
 import json
+import os
 import re
+import subprocess
 import sys
+import tempfile
 from zipfile import ZipFile
 
 
@@ -17,7 +20,7 @@ def require(ok, message):
         raise SystemExit(message)
 
 
-def android_archive(path, debug):
+def android_archive(path, debug, *, allow_track=False):
     with ZipFile(path) as archive:
         names = archive.namelist()
         dex = [name for name in names if re.search(r"(^|/)classes\d*\.dex$", name)]
@@ -30,6 +33,9 @@ def android_archive(path, debug):
                 require(data.startswith(b"dex\n"), f"Invalid DEX in {path}: {name}")
                 found |= b"Ldev/koga/hopi/network/" in data
             if not debug:
+                if allow_track and name in dex:
+                    # Only the exact class descriptor of the standalone track API is expected.
+                    data = data.replace(b"Ldev/koga/hopi/analytics/HopiAnalytics;", b"")
                 # DEX descriptors, manifest components, packaged resources and native libraries.
                 require(not any(marker in data or marker.decode().encode("utf-16le") in data
                                 for marker in PACKAGE) and "hopi" not in name.lower(),
@@ -100,6 +106,32 @@ def firebase_ios(derived):
             require(marker not in data, f"Found {marker!r} in {path}")
 
 
+def check_track_dex(archive, path):
+    """Prove the release methods are empty in the final DEX, independently of the Gradle graph."""
+    sdk = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or Path.home() / "Library/Android/sdk")
+    tools = sorted((sdk / "build-tools").glob("*/dexdump"))
+    require(tools, "Set ANDROID_HOME to an SDK with dexdump in build-tools")
+    signatures = []
+    with tempfile.TemporaryDirectory() as directory:
+        for name in archive.namelist():
+            if not name.endswith(".dex"):
+                continue
+            data = archive.read(name)
+            if b"Ldev/koga/hopi/analytics/HopiAnalytics;" not in data:
+                continue
+            dex = Path(directory) / "classes.dex"
+            dex.write_bytes(data)
+            dump = subprocess.check_output([tools[-1], "-d", dex], text=True, errors="replace")
+            lines = dump.splitlines()
+            for index, line in enumerate(lines):
+                if "] dev.koga.hopi.analytics.HopiAnalytics.track:" in line:
+                    signatures.append(line.split("track:", 1)[1].strip())
+                    require("1 16-bit code units" in lines[index - 1] and
+                            re.search(r"\|0000: return-void\s*$", lines[index + 1]), f"Nonempty track in {path}")
+    require(sorted(signatures) == ["(Ljava/lang/String;)V", "(Ljava/lang/String;Ljava/util/Map;)V"],
+            f"Unexpected track methods in {path}: {signatures}")
+
+
 def dispatcher_android():
     outputs = ROOT / "dispatcher/androidApp/build/outputs"
     for name, debug in (("apk/debug/androidApp-debug.apk", True),
@@ -107,17 +139,38 @@ def dispatcher_android():
                         ("bundle/release/androidApp-release.aab", False)):
         path = outputs / name
         if not debug:
-            android_archive(path, False)
+            android_archive(path, False, allow_track=True)
         with ZipFile(path) as archive:
             dex = b"".join(archive.read(n) for n in archive.namelist() if n.endswith(".dex"))
             require(b"Ldev/example/flow/Checkout;" in dex, f"Dispatcher is missing in {path}")
-            for marker in (b"Ldev/koga/hopi/analytics/HopiAnalytics;", b"Ldev/example/flow/DebugAnalyticsKt;"):
+            require(b"Ldev/koga/hopi/analytics/HopiAnalytics;" in dex, f"Missing track API in {path}")
+            if not debug:
+                check_track_dex(archive, path)
+            for marker in (b"Ldev/koga/hopi/analytics/HopiAnalyticsRuntime;", b"Ldev/koga/hopi/analytics/internal/AnalyticsEntry;"):
                 require((marker in dex) == debug, f"Unexpected {marker!r} presence in {path}")
+
+
+def check_track_klibs():
+    """Check the bodies built by this repo. The consumer's guard only checks KLIB structure."""
+    catalog = (ROOT.parent / "gradle/libs.versions.toml").read_text()
+    version = re.search(r'^kotlin = "([^"]+)"', catalog, re.MULTILINE).group(1)
+    konan = Path(os.environ.get("KONAN_DATA_DIR", Path.home() / ".konan"))
+    klib = os.environ.get("KLIB") or konan / f"kotlin-native-prebuilt-macos-aarch64-{version}/bin/klib"
+    for target in ("iosArm64", "iosSimulatorArm64"):
+        module = ROOT.parent / f"hopi-track/build/classes/kotlin/{target}/main/klib/hopi-track"
+        ir = subprocess.check_output([klib, "dump-ir", module], text=True)
+        functions = re.split(r"^ +FUN name:", ir, flags=re.MULTILINE)
+        require(len(functions) == 3 and "FIELD " not in ir and "ANONYMOUS_INITIALIZER" not in ir,
+                f"Unexpected declarations in {module}")
+        for function in functions[1:]:
+            body = function.partition("BLOCK_BODY")[2].strip().splitlines()
+            require(function.startswith("track ") and len(body) == 2 and body[0].startswith("RETURN ") and
+                    body[1].strip().startswith("GET_OBJECT 'kotlin/Unit|"), f"Nonempty track in {module}")
 
 
 def dispatcher_ios(derived, enabled=True):
     products = derived / "Build/Products"
-    markers = IOS_MARKS + (b"CheckoutKitHopi", b"HopiAnalytics", b"DebugAnalyticsKt", b"debugCheckout")
+    markers = IOS_MARKS + (b"CheckoutKitHopi", b"HopiAnalyticsRuntime", b"AnalyticsEntry", b"AnalyticsPipeline")
 
     def clean(path):
         data = path.read_bytes()
@@ -135,15 +188,16 @@ def dispatcher_ios(derived, enabled=True):
     dylib = debug / f"{app}.debug.dylib"
     if dylib.is_file():
         binary += dylib.read_bytes()
-    for marker in (b"CheckoutKitHopi", b"HopiAnalytics", b"debugCheckout"):
+    for marker in (b"CheckoutKitHopi", b"HopiAnalyticsRuntime", b"AnalyticsEntry"):
         require((marker in binary) == enabled, f"Unexpected {marker!r} in Debug, enabled={enabled}")
     require(b"Checkout" in binary, "Missing checkout code in Debug")
-    release = products / f"Release-iphoneos/{app}.app"
-    require((release / app).is_file(), f"Missing Release executable for {app}")
-    for file in release.rglob("*"):
-        if file.is_file():
-            data = file.read_bytes()
-            require(not any(m in data for m in markers), f"Hopi in Release file {file}")
+    for sdk in ("iphoneos", "iphonesimulator"):
+        release = products / f"Release-{sdk}/{app}.app"
+        require((release / app).is_file(), f"Missing {sdk} Release executable for {app}")
+        for file in release.rglob("*"):
+            if file.is_file():
+                data = file.read_bytes()
+                require(not any(m in data for m in markers), f"Hopi in Release file {file}")
     folder = derived / f"Build/Intermediates.noindex/DispatchProbes.build/Release-iphoneos/{app}.build"
     link_map = folder / f"{app}-LinkMap-normal-arm64.txt"
     clean(link_map)
@@ -157,7 +211,7 @@ def dispatcher_events():
         require(event["provider"] == "app" and event["name"] == "purchase", "Wrong analytics source")
         require(not event["extras"] and not event.get("partial"), "Unexpected extras or dropped fields")
         require(event["params"] == {"currency": "BRL", "value": 42, "token": "<redacted>", "internalId": "<redacted>",
-                                    "X-Api-Key": "<redacted>", "clientRef": "<redacted>"},
+                                    "X-Api-Key": "<redacted>", "clientRef": "<redacted>", "email": "<redacted>"},
                 "Unapproved, missing or unredacted parameters")
 
 
@@ -185,6 +239,8 @@ if __name__ == "__main__":
         firebase_events()
     elif sys.argv[1:] == ["dispatcher-android"]:
         dispatcher_android()
+    elif sys.argv[1:] == ["track-klibs"]:
+        check_track_klibs()
     elif len(sys.argv) == 3 and sys.argv[1] == "dispatcher-ios":
         dispatcher_ios(Path(sys.argv[2]))
     elif len(sys.argv) == 4 and sys.argv[1] == "dispatcher-ios" and sys.argv[3] == "off":

@@ -33,6 +33,7 @@ dependencyResolutionManagement {
 includeBuild("gradle-plugin")
 
 include(":hopi-api")
+include(":hopi-track")
 include(":hopi-core")
 include(":hopi-ktor")
 include(":hopi-network")

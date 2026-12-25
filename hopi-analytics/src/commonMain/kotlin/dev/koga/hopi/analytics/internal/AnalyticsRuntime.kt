@@ -10,8 +10,8 @@ import dev.koga.hopi.core.perf.perfWallClockMs
  * call's values under the caller bounds ([AnalyticsCopy]) and queues the event for Hopi's thread,
  * which redacts and stores it. Never throws to the app; a full queue counts the event as dropped.
  *
- * It also records calls to `HopiAnalytics.destination` through
- * [DispatchProjection]: only the selected scalars are read, credentials ([credentialKeys] and the
+ * The provider-free `track` calls and `HopiAnalytics.destination` use [DispatchProjection].
+ * Only the requested scalars are kept, credentials ([credentialKeys] and the
  * defaults) are masked before anything is copied, even after `unsafeDisableRedaction()`, and the
  * event is never written to the summary log.
  */
@@ -34,7 +34,15 @@ public class AnalyticsRuntime(
     }
 
     override fun capture(name: String, params: Map<String, Any?>, fields: String) {
-        // Reading the app's map may run app code, which may call the destination again.
+        captureScalars(name, params, fields)
+    }
+
+    override fun captureAppEvent(name: String, params: Map<String, Any?>) {
+        captureScalars(name, params, fields = null)
+    }
+
+    private fun captureScalars(name: String, params: Map<String, Any?>, fields: String?) {
+        // Reading the app's map may call either Kotlin entry point again.
         if (!enterDispatchCapture()) {
             pipeline.countDropped()
             return

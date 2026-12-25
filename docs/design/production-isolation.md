@@ -1,5 +1,17 @@
 # Keeping Hopi out of production
 
+## Optional shared analytics calls
+
+The [KMP analytics example](../../compat/dispatcher/README.md) uses the standalone `hopi-track`
+dependency in `commonMain`. This is the one exception to the original 0.3.0 release rules below.
+The only methods are `HopiAnalytics.track(name)` and `HopiAnalytics.track(name, params)`. Release
+has no registry, counters, logging, bridge or analytics runtime. Arguments are evaluated by
+the caller. Omit this dependency and keep all Hopi calls in Debug if you need zero Hopi classes.
+
+Run `compat/dispatcher/check.sh` to inspect the unminified APK and AAB, iOS frameworks and linked
+app. The Gradle guard verifies the module identity and contents separately. It checks JVM bytecode
+on Android and KLIB structure on iOS. See [Release guards](../ARCHITECTURE.md#release-guards).
+
 ## Migrate to 0.3.0
 
 Keep the Gradle plugin applied so its guards run for every build. Use the [setup in the README](../../README.md#setup)
@@ -22,7 +34,7 @@ and update the plugin and all Hopi dependencies together.
 An API call inside a runtime `if` still requires the library to compile. Remove the dependency from
 the production build itself. Switching capture off or disabling persistence does not remove code.
 
-For a [Kotlin analytics service](../../compat/dispatcher/README.md), add `HopiAnalytics.destination`
+For a [Debug-only analytics destination](../GUIDE.md#register-a-kotlin-destination), add `HopiAnalytics.destination`
 to its list only in Kotlin sources compiled for Debug. Its regular factory builds the same service
 with the production destinations. Release has no Hopi callback, empty implementation or API.
 

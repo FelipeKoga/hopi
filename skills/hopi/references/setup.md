@@ -66,14 +66,14 @@ No code is needed. The plugin instruments every OkHttp client and `HttpURLConnec
 SDKs and Ktor's OkHttp and Android engines included) in debuggable variants. A custom debuggable
 build type needs its own `<buildType>Implementation` of the runtimes.
 
-Use `debugImplementation` for **every** Hopi library, including `hopi-api` and `hopi-ktor`.
-Put imports and calls in `src/debug`. A production variant must be non-debuggable and have
-no Hopi on its compile or runtime classpaths. The plugin stays applied to run the guards.
+Use `debugImplementation` for all tools, including `hopi-api` and `hopi-ktor`. Put their imports
+and calls in `src/debug`. Production variants must be non-debuggable. Only the optional
+`hopi-track` noop may remain. Keep the plugin applied to run the guards.
 
 ## 2b. iOS (KMP shared module whose framework the app links)
 
 From 0.3.0 the plugin adds the API, runtime and generated Kotlin entry only to enabled iOS
-Debug builds. Move all Hopi references out of `commonMain`. Avoid shared exports of Hopi types.
+Debug builds. Keep the full API and runtimes out of `commonMain`. Avoid shared exports of Hopi types.
 
 ```kotlin
 // shared/build.gradle.kts
@@ -161,12 +161,14 @@ hopi {
 
 Use `network { rules.set(false) }` to disable rule application in the plugin.
 
-For a KMP app with an existing analytics service, use a build that provides
-`HopiAnalytics.destination`. Add `hopi-analytics` via `debugImplementation` to both modules and
-`hopi-api` to the Android app. Set `hopi { analytics { enabled.set(true) } }` in each module.
-Register `HopiAnalytics.destination("value", "currency")` once in the service's Debug-only
-Kotlin setup, after Hopi starts. Use the service's consent check and select only approved fields.
-Omit arguments to capture just the event name. Keep this code out of unconditional `commonMain`.
+For shared KMP analytics, use matching plugin and library builds that provide `hopi-track`
+(unreleased, absent from the original 0.3.0). Add `implementation("io.github.felipekoga.hopi:hopi-track:<version>")`
+in `commonMain.dependencies`. In both app and framework modules add `hopi-analytics` via
+`debugImplementation` and set `hopi { analytics { enabled.set(true) } }`. Call
+`dev.koga.hopi.analytics.HopiAnalytics.track(name, params)` after consent in the existing service.
+Pass only approved scalar values. Omit the map to capture just the name. Release uses empty
+methods but Kotlin evaluates arguments. For zero Hopi classes keep all calls in Debug and omit
+`hopi-track`. Never put `hopi-api` or a runtime in shared code.
 
 For Firebase Analytics on Android and iOS, use a plugin build that includes
 `analytics.firebase`. Add `hopi-analytics` as a `debugImplementation` in the same module
@@ -195,4 +197,5 @@ for that build. It leaves any previously saved file intact.
    For a USB iPhone pass the device and bundle ID explicitly.
 3. Build `bundleRelease` or the Release scheme. Check direct, transitive and local dependencies.
    Inspect the final Android package and R8 mapping or the linked iOS app and extensions for
-   Hopi code. Keep both `hopi-api` and `hopi-ktor` out of mobile releases.
+   Hopi code. Only the two empty methods from `hopi-track` may remain. Keep both `hopi-api`
+   and `hopi-ktor` out of mobile releases.

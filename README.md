@@ -12,7 +12,7 @@ Connect the macOS viewer or the `hopi` CLI to a running debug build.
 | [Performance](docs/GUIDE.md#performance-monitors-frames-hangs-cpu-memory) | Monitor CPU and memory. On Android and iOS, investigate UI stalls and main-thread hangs. | `hopi perf snapshot` |
 | [Accessibility](docs/GUIDE.md#accessibility-audit) | Check labels, touch targets, and focus order on Android 14+ and iOS. | `hopi a11y` |
 | [Logs](docs/GUIDE.md#logs) | Filter app logs by severity, tag, or message. | `hopi logs --level warn` |
-| [Analytics](docs/GUIDE.md#analytics-events) | Add a Kotlin destination to your analytics service, inspect Firebase calls or record custom events. | `hopi events` |
+| [Analytics](docs/GUIDE.md#analytics-events) | Inspect calls to `HopiAnalytics.track(name, params)` in shared Kotlin code or observe Firebase events. | `hopi events` |
 | [Timeline](docs/GUIDE.md#session-timeline) | View requests, logs, and analytics events in chronological order. | `hopi timeline` |
 | [Diagnostics](docs/GUIDE.md#session-diagnostics) | Summarize HTTP errors, failed and pending requests, and error logs. | `hopi diagnose --json` |
 
@@ -47,8 +47,10 @@ dev.koga.hopi.setup.Hopi.start()
 ```
 
 Add [optional modules](docs/GUIDE.md#what-an-app-adds) with `debugImplementation`.
-For [analytics](docs/GUIDE.md#analytics-events), register a [Kotlin destination](compat/dispatcher/README.md) in Debug or enable Firebase capture.
-Keep the plugin applied so it can [block release builds](docs/GUIDE.md#what-reaches-a-release-build) that resolve Hopi dependencies.
+For [KMP analytics](compat/dispatcher/README.md), add `hopi-track` to `commonMain` and call
+`HopiAnalytics.track(name, params)` in your service. The current source build supports it.
+The [release guards](docs/GUIDE.md#what-reaches-a-release-build) allow only the optional empty
+`hopi-track` methods in production. All capture modules stay in Debug.
 
 ### JVM
 

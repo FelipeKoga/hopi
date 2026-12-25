@@ -37,6 +37,9 @@ class DispatchCaptureIosTest {
         val withDate = assertNotNull(DispatchProjection(emptyList()).event("purchase", params, "one,date", 1))
         assertEquals(mapOf<String, Any?>("one" to 1L), withDate.params)
         assertTrue(withDate.partial)
+        val app = assertNotNull(DispatchProjection(emptyList()).event("purchase", params, fields = null, timeMs = 1))
+        assertEquals(event.params, app.params)
+        assertTrue(app.partial)
     }
 
     /** The view of a Foundation dictionary reads every value when its entries are walked; Hopi must not. */
@@ -62,6 +65,9 @@ class DispatchCaptureIosTest {
         val event = assertNotNull(DispatchProjection(emptyList()).event("purchase", params, "value,user.api.key.value,absent", 1))
         assertEquals(mapOf<String, Any?>("value" to 12.5, "user.api.key.value" to "<redacted>"), event.params)
         assertFalse(event.partial)
+        val app = assertNotNull(DispatchProjection(listOf("email")).event("purchase", params, fields = null, timeMs = 1))
+        assertEquals(event.params + ("email" to "<redacted>"), app.params)
+        assertFalse(app.partial)
     }
 
     /** A Kotlin map may be the app's own, whose lookup can be a write: it is walked by entries. */

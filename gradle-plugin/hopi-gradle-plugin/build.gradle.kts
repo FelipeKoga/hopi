@@ -111,6 +111,7 @@ dependencies {
     // The KMP path only (HopiKmp), loaded once org.jetbrains.kotlin.multiplatform is applied.
     compileOnly(libs.floor.kgp)
     compileOnly(libs.floor.asm)
+    compileOnly(libs.floor.asm.tree)
     compileOnly(kotlin("stdlib"))
     testImplementation(kotlin("stdlib"))
     testImplementation(libs.kotlin.test)
@@ -118,6 +119,7 @@ dependencies {
     testImplementation(libs.android.gradle.api)
     // BytecodeFloorTest reads the plugin's and the rewriter's classes.
     testImplementation(libs.asm)
+    testImplementation(libs.asm.tree)
     "functionalTestImplementation"(kotlin("stdlib"))
     "functionalTestImplementation"(libs.kotlin.test)
     "functionalTestImplementation"(kotlin("test-junit"))

@@ -31,17 +31,22 @@ public abstract class HopiIosReleaseGuard : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     internal abstract val localArtifacts: ConfigurableFileCollection
 
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    internal abstract val trackArtifacts: ConfigurableFileCollection
+
     @TaskAction
     public fun check() {
         val found = runtimes.get().distinct()
         if (found.isNotEmpty()) throw GradleException(message(linkPath.get(), found))
         HopiReleaseArtifacts.check(localArtifacts)
+        HopiTrackArtifacts.checkNative(trackArtifacts)
     }
 
     internal companion object {
         fun message(link: String, components: List<String>): String =
             "Hopi's iOS release guard: $link has Hopi on its classpath: ${components.joinToString()}. " +
-                "Release and Xcode install builds must contain no Hopi code. Build Release separately " +
+                "Release and Xcode install builds allow only the hopi-track stub at $HOPI_VERSION. Build Release separately " +
                 "with -Phopi.enabled=false and remove Hopi dependencies from shared sources and exports. " +
                 "Use debugImplementation for debug tools."
     }

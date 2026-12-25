@@ -8,6 +8,7 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import org.gradle.api.GradleException
 import org.gradle.api.artifacts.Configuration
+import org.gradle.api.artifacts.component.ComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.artifacts.type.ArtifactTypeDefinition
 import org.gradle.api.file.FileCollection
@@ -19,17 +20,27 @@ internal object HopiReleaseArtifacts {
         view.componentFilter { !HopiRuntimeGraph.isRuntime(it) }
     }.files
 
+    fun trackFiles(configuration: Configuration): FileCollection = configuration.incoming.artifactView { view ->
+        view.componentFilter { HopiRuntimeGraph.isTrackCandidate(it) }
+    }.files
+
+    fun androidFiles(configuration: Configuration): FileCollection =
+        androidFiles(configuration) { !HopiRuntimeGraph.isRuntime(it) }
+
+    fun androidTrackFiles(configuration: Configuration): FileCollection =
+        androidFiles(configuration, HopiRuntimeGraph::isTrackCandidate)
+
     /**
      * Preserve raw external and local archives, including nested jars. For project dependencies
      * request AGP's classes, avoiding ambiguous Android library outputs and a dependency on
      * assembling the entire AAR. This also resolves projects re-exporting a prebuilt AAR.
      */
-    fun androidFiles(configuration: Configuration): FileCollection {
+    private fun androidFiles(configuration: Configuration, include: (ComponentIdentifier) -> Boolean): FileCollection {
         val archives = configuration.incoming.artifactView { view ->
-            view.componentFilter { it !is ProjectComponentIdentifier && !HopiRuntimeGraph.isRuntime(it) }
+            view.componentFilter { it !is ProjectComponentIdentifier && include(it) }
         }.files
         val projectClasses = configuration.incoming.artifactView { view ->
-            view.componentFilter { it is ProjectComponentIdentifier && !HopiRuntimeGraph.isRuntime(it) }
+            view.componentFilter { it is ProjectComponentIdentifier && include(it) }
             view.attributes.attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "android-classes-jar")
         }.files
         return archives + projectClasses

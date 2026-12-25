@@ -66,6 +66,23 @@ class HopiDestinationTest {
     }
 
     @Test
+    fun appTrackBeforeStartupCountsEachCallWithoutReadingTheMap() {
+        var reads = 0
+        val params = object : AbstractMap<String, Any?>() {
+            override val entries: Set<Map.Entry<String, Any?>> get() {
+                reads++
+                return emptySet()
+            }
+        }
+        HopiAnalytics.track("purchase")
+        HopiAnalytics.track(name = "purchase", params = params)
+        assertFalse(HopiAnalytics.isActive)
+        assertEquals(0, reads)
+        assertEquals(2, HopiRuntimes.droppedAnalyticsCalls)
+        assertEquals(0, HopiRuntimes.droppedDestinationCalls)
+    }
+
+    @Test
     fun aRuntimeThatOnlyTracksNeverReceivesTheUnfilteredEventAsTrack() {
         var tracked = false
         HopiRuntimes.registerAnalytics(object : HopiAnalyticsRuntime {
@@ -74,8 +91,10 @@ class HopiDestinationTest {
             }
         })
         HopiAnalytics.destination()("purchase", mapOf("email" to "a@b.c"))
+        HopiAnalytics.track("purchase", mapOf("email" to "a@b.c"))
         assertFalse(tracked)
         assertEquals(1, HopiRuntimes.droppedDestinationCalls)
+        assertEquals(1, HopiRuntimes.droppedAnalyticsCalls)
     }
 
     @Test

@@ -102,7 +102,12 @@ internal object HopiAndroid {
                         "${variant.buildType}; io.github.felipekoga.hopi gave it ${if (expected) "Hopi's runtimes" else "no runtime"}",
                 )
             }
-            if (!debuggable) guard(project, variant, variantLifecycleApi)
+            if (debuggable) {
+                HopiModules.useDebugTrack(project, variant.compileConfiguration)
+                HopiModules.useDebugTrack(project, variant.runtimeConfiguration)
+            } else {
+                guard(project, variant, variantLifecycleApi)
+            }
             if (!real) return@onVariants
             val network = declares(project, variant, NETWORK)
             val perf = declares(project, variant, PERF)
@@ -202,7 +207,7 @@ internal object HopiAndroid {
         val compileGraph = variant.compileConfiguration.incoming.resolutionResult.rootComponent
         val guard = project.tasks.register("hopiReleaseGuard$name", HopiReleaseGuard::class.java) { task ->
             task.group = LifecycleBasePlugin.VERIFICATION_GROUP
-            task.description = "Fails the build when the non-debuggable variant ${variant.name} includes Hopi code."
+            task.description = "Rejects Hopi dependencies other than the analytics noop in ${variant.name}."
             task.variantName.set(variant.name)
             task.buildType.set(variant.buildType ?: variant.name)
             task.runtimes.set(graph.zip(compileGraph, HopiRuntimeGraph::refusedByEither))
@@ -210,6 +215,10 @@ internal object HopiAndroid {
             task.localArtifacts.from(
                 HopiReleaseArtifacts.androidFiles(variant.runtimeConfiguration),
                 HopiReleaseArtifacts.androidFiles(variant.compileConfiguration),
+            )
+            task.trackArtifacts.from(
+                HopiReleaseArtifacts.androidTrackFiles(variant.runtimeConfiguration),
+                HopiReleaseArtifacts.androidTrackFiles(variant.compileConfiguration),
             )
         }
         runBeforePreBuild(project, variant, guard, variantLifecycleApi)

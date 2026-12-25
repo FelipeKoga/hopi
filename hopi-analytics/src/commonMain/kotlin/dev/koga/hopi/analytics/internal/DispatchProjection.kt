@@ -9,12 +9,12 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 /**
- * Turns one call to the destination into an event of provider `app` on the caller's thread.
+ * Turns a Kotlin track or destination call into an event of provider `app` on the caller's thread.
  *
- * Iterating entries preserves access order in the app's map ([dispatchEntries]). Only selected
- * fields are read. For credential keys, the destination writes [AnalyticsLimits.REDACTED] without
- * reading the value, even after `unsafeDisableRedaction()`. The scan stops once every field is
- * found, or at [MAX_SCANNED] entries or [MAX_READ_TIME]. Only scalar values are kept (strings,
+ * Iterating entries preserves access order in the app's map ([dispatchEntries]). For credential
+ * keys, Hopi writes [AnalyticsLimits.REDACTED] without reading the value, even after
+ * `unsafeDisableRedaction()`. The scan stops once every selected field is found or [MAX_FIELDS]
+ * have been kept, or at [MAX_SCANNED] entries or [MAX_READ_TIME]. Only scalar values are kept (strings,
  * booleans, numbers, null and their Foundation equivalents). [AnalyticsCopy] bounds string length.
  *
  * A field left out because of its type or a failing read marks the event partial, and so does a walk
@@ -31,33 +31,44 @@ internal class DispatchProjection(
         credentialKeys.map { it.replace(".", "") }.filter { it.any(Char::isLetterOrDigit) } + Redactor.DEFAULT_HEADERS,
         enabled = true,
     )
+    // App keys can also contain spaces, brackets and other separators. Match configured keys
+    // such as "partner id" in "profile[partner id]" without changing destination matching.
+    private val appCredentials = if (credentialKeys.any { it.any(::isExtraSeparator) }) {
+        AnalyticsRedaction(
+            credentialKeys.map { it.filter(Char::isLetterOrDigit) }.filter { it.isNotEmpty() } + Redactor.DEFAULT_HEADERS,
+            enabled = true,
+        )
+    } else credentials
 
     /** The same destination reuses its field list across calls. */
     @Volatile
     private var lastSelection: Selection? = null
 
-    /** The event, or null, with nothing read, when [fields] is not a valid list. */
-    fun event(name: String, params: Map<*, *>, fields: String, timeMs: Long): AnalyticsEvent? {
-        val selection = selection(fields) ?: return null
+    /**
+     * A null [fields] captures the app's parameters in map order. An empty list captures only the
+     * name. An invalid destination list returns null without touching the map.
+     */
+    fun event(name: String, params: Map<*, *>, fields: String?, timeMs: Long): AnalyticsEvent? {
+        val selection = fields?.let { selection(it) ?: return null }
         val kept = LinkedHashMap<String, Any?>()
-        val complete = selection.fields.isEmpty() || project(params, selection, kept)
+        val complete = selection?.fields?.isEmpty() == true || project(params, selection, kept)
         val copy = AnalyticsCopy.event(PROVIDER, name, kept, emptyMap(), timeMs)
         if (complete) return copy
         return AnalyticsEvent(copy.seq, copy.timeMs, copy.provider, copy.name, copy.params, copy.extras, partial = true, copy.approxBytes)
     }
 
-    /** Fills [kept] from [params], in the order the fields were selected; false when one may have been left out. */
-    private fun project(params: Map<*, *>, selection: Selection, kept: MutableMap<String, Any?>): Boolean {
+    /** Fills [kept] from [params]. Only a destination needs to restore its selection order. */
+    private fun project(params: Map<*, *>, selection: Selection?, kept: MutableMap<String, Any?>): Boolean {
         val start = clock.markNow()
-        val missing = HashSet(selection.fields)
-        val found = HashMap<String, Any?>()
+        val missing = selection?.let { HashSet(it.fields) }
+        val found = if (selection == null) kept else HashMap<String, Any?>()
         var complete = true
         try {
             val entries = dispatchEntries(params)
             var scanned = 0
-            while (missing.isNotEmpty() && entries.hasNext()) {
+            while ((missing == null || missing.isNotEmpty()) && entries.hasNext()) {
                 // One step of the app's own map cannot be interrupted, the rest can be skipped.
-                if (scanned == MAX_SCANNED || start.elapsedNow() >= MAX_READ_TIME) {
+                if (found.size == MAX_FIELDS || scanned == MAX_SCANNED || start.elapsedNow() >= MAX_READ_TIME) {
                     complete = false
                     break
                 }
@@ -65,8 +76,13 @@ internal class DispatchProjection(
                 val entry = entries.next()
                 val key = entry.key
                 // The length first: hashing a string costs its length.
-                if (key !is String || key.length > MAX_FIELD_CHARS || !missing.remove(key)) continue
-                if (key in selection.credentials) {
+                if (key !is String || key.length !in 1..MAX_FIELD_CHARS) {
+                    if (selection == null) complete = false
+                    continue
+                }
+                if (missing != null && !missing.remove(key)) continue
+                val masked = if (selection == null) isCredential(key, app = true) else key in selection.credentials
+                if (masked) {
                     found[key] = AnalyticsLimits.REDACTED
                 } else if (!readScalar(entry, key, found)) {
                     complete = false
@@ -76,7 +92,9 @@ internal class DispatchProjection(
             // Such as another thread changing the map: what was found before stays.
             complete = false
         }
-        for (field in selection.fields) if (field in found) kept[field] = found[field]
+        if (selection != null) {
+            for (field in selection.fields) if (field in found) kept[field] = found[field]
+        }
         return complete
     }
 
@@ -91,22 +109,27 @@ internal class DispatchProjection(
     private fun selection(csv: String): Selection? {
         lastSelection?.let { if (it.csv == csv) return it }
         val fields = dispatchFields(csv) ?: return null
-        return Selection(csv, fields, fields.filterTo(HashSet(), ::isCredential)).also { lastSelection = it }
+        return Selection(csv, fields, fields.filterTo(HashSet()) { isCredential(it) }).also { lastSelection = it }
     }
 
     /**
      * Dots separate the parts of a flattened name, which the redaction's keys do not know: any run of
      * parts that spells a credential makes the field one (`user.password`, `private.key.data`,
      * `user.api.key.value`). A field has at most 32 parts that are not empty, so at most 528 runs, and
-     * they are compared once per list, not per event.
+     * a destination compares them once per list. App events check their keys during the bounded scan.
      */
-    private fun isCredential(field: String): Boolean {
+    private fun isCredential(field: String, app: Boolean = false): Boolean {
         if (wholeKeys.isCredential(field)) return true
-        val parts = field.split('.').filter { it.isNotEmpty() }
+        val keys = if (app) appCredentials else credentials
+        val dotted = if (app && field.any(::isExtraSeparator)) {
+            buildString(field.length) { for (c in field) append(if (isExtraSeparator(c)) '.' else c) }
+        } else field
+        if ('.' !in dotted) return keys.isCredential(dotted)
+        val parts = dotted.split('.').filter { it.isNotEmpty() }
         for (first in parts.indices) {
             val run = StringBuilder(field.length)
             for (last in first until parts.size) {
-                if (credentials.isCredential(run.append(parts[last]).toString())) return true
+                if (keys.isCredential(run.append(parts[last]).toString())) return true
             }
         }
         return false
@@ -135,6 +158,8 @@ internal class DispatchProjection(
 
 private const val MAX_FIELDS = 32
 private const val MAX_FIELD_CHARS = 64
+
+private fun isExtraSeparator(c: Char): Boolean = !c.isLetterOrDigit() && c != '_' && c != '-' && c != '.'
 
 /**
  * The names in [csv], or null when it is not exactly 0 to 32 names of `[A-Za-z_][A-Za-z0-9_.-]{0,63}`

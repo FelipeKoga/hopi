@@ -24,8 +24,9 @@ hopi a11y tree --app <id> --json   # one line: the platform accessibility tree
 
 ## Read analytics events
 
-The app must enable `hopi-analytics` and register a Kotlin destination, call `HopiAnalytics.track`
-or enable Firebase capture. An event confirms a local call. It cannot confirm vendor delivery.
+The app must enable `hopi-analytics` and call `HopiAnalytics.track`, register a Kotlin destination
+or enable Firebase capture. The shared `track(name, params)` call uses provider `app` in Debug and
+does nothing in Release. An event confirms a local call. It cannot confirm vendor delivery.
 Set `APP_ID` to the selected app. Start with the timeline. It omits values, but provider and
 event names can contain app data.
 

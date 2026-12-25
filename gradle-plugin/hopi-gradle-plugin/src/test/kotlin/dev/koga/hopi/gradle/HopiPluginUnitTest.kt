@@ -281,10 +281,11 @@ class HopiPluginUnitTest {
     }
 
     @Test
-    fun theReleaseGuardRefusesEveryHopiModuleIncludingNestedProjectsAndLegacyStubs() {
+    fun theReleaseGuardIdentifiesHopiModulesIncludingNestedProjectsAndLegacyStubs() {
         for (path in listOf(
             ":hopi-core", ":hopi-network", ":hopi-perf", ":hopi-a11y", ":hopi-analytics", ":hopi-logs", ":hopi-start",
             ":lib:hopi-core", ":hopi-api", ":hopi-ktor", ":hopi-ktor-noop", ":sdk:hopi-api-android", ":sdk:hopi-ktor-iosarm64",
+            ":hopi-track", ":sdk:hopi-track", ":hopi-track-noop", ":hopi-track-android",
         )) {
             assertTrue(HopiRuntimeGraph.isRuntime(ProjectId(path)), path)
         }
@@ -299,6 +300,52 @@ class HopiPluginUnitTest {
             assertTrue(HopiRuntimeGraph.isRuntime(ModuleId(GROUP, module)), module)
         }
         assertFalse(HopiRuntimeGraph.isRuntime(ModuleId("com.other", "hopi-core")))
+    }
+
+    @Test
+    fun onlyTheMatchingTrackPublicationAndItsPlatformModulesPass() {
+        fun module(name: String, version: String = HOPI_VERSION) = Component(ModuleId(GROUP, name, version))
+        fun app(dependency: Component) = Component(ProjectId(":app")).dependsOn(dependency)
+        for (suffix in listOf("-android", "-jvm", "-iosarm64", "-iossimulatorarm64")) {
+            val target = module("hopi-track$suffix").dependsOn(Component(ModuleId("org.jetbrains.kotlin", "kotlin-stdlib")))
+            val graph = app(module("hopi-track").dependsOn(target))
+            assertTrue(HopiRuntimeGraph.isTrackCandidate(target.id))
+            assertEquals(emptyList(), HopiRuntimeGraph.refused(graph))
+            assertEquals(emptyList(), HopiRuntimeGraph.toRemove(graph))
+        }
+        assertFalse(HopiRuntimeGraph.isTrackCandidate(ModuleId("com.other", "hopi-track", HOPI_VERSION)))
+        for (wrong in listOf(
+            module("hopi-track", "old"), module("hopi-track-android", "old"), module("hopi-track-iosx64"),
+            module("hopi-track-noop"), module("hopi-ktor-noop"), module("hopi-api"), module("hopi-analytics"),
+        )) {
+            assertFalse(HopiRuntimeGraph.isTrackCandidate(wrong.id))
+            assertEquals(listOf(wrong.id.displayName), HopiRuntimeGraph.refused(app(wrong)))
+        }
+        val api = module("hopi-api")
+        val track = module("hopi-track").dependsOn(api)
+        assertEquals(listOf(track.id.displayName, "${api.id.displayName} (via ${track.id.displayName})"), HopiRuntimeGraph.refused(app(track)))
+        val other = module("hopi-track").dependsOn(Component(ModuleId("com.example", "sdk")))
+        assertEquals(listOf(other.id.displayName), HopiRuntimeGraph.refused(app(other)))
+    }
+
+    @Test
+    fun aProjectNamedTrackAlsoNeedsTheRightBuildPathGroupAndVersion() {
+        fun coordinates(groupName: String = GROUP, projectVersion: String = HOPI_VERSION) = object : ModuleVersionIdentifier {
+            override fun getName(): String = "hopi-track"
+            override fun getGroup(): String = groupName
+            override fun getVersion(): String = projectVersion
+            override fun getModule(): ModuleIdentifier = ModuleId(groupName, "hopi-track").moduleIdentifier
+        }
+        val id = ProjectId(":hopi-track")
+        fun refused(dependency: Component) = HopiRuntimeGraph.refused(Component(ProjectId(":app")).dependsOn(dependency))
+        assertEquals(emptyList(), refused(Component(id, coordinates())))
+        for (wrong in listOf(
+            Component(id), Component(id, coordinates(groupName = "other")), Component(id, coordinates(projectVersion = "old")),
+            Component(ProjectId(":vendor:hopi-track"), coordinates()), Component(ProjectId(":hopi-track-android"), coordinates()),
+            Component(ProjectId(":hopi-track", BuildIdentifier { ":other" }), coordinates()),
+        )) {
+            assertEquals(listOf(wrong.id.displayName), refused(wrong))
+        }
     }
 
     @Test
@@ -406,20 +453,22 @@ class HopiPluginUnitTest {
 private const val GROUP = "io.github.felipekoga.hopi"
 
 /** A resolved coordinate, displayed as Gradle displays one. */
-private class ModuleId(private val groupName: String, private val moduleName: String) : ModuleComponentIdentifier {
+private class ModuleId(private val groupName: String, private val moduleName: String, private val moduleVersion: String = "0.1.0") : ModuleComponentIdentifier {
     override fun getGroup(): String = groupName
     override fun getModule(): String = moduleName
-    override fun getVersion(): String = "0.1.0"
+    override fun getVersion(): String = moduleVersion
     override fun getModuleIdentifier(): ModuleIdentifier = object : ModuleIdentifier {
         override fun getGroup(): String = groupName
         override fun getName(): String = moduleName
     }
-    override fun getDisplayName(): String = "$groupName:$moduleName:0.1.0"
+    override fun getDisplayName(): String = "$groupName:$moduleName:$moduleVersion"
 }
 
+private val mainBuild = BuildIdentifier { ":" }
+
 /** A project of this build, displayed as Gradle displays one. */
-private class ProjectId(private val path: String) : ProjectComponentIdentifier {
-    override fun getBuild(): BuildIdentifier = BuildIdentifier { ":" }
+private class ProjectId(private val path: String, private val buildId: BuildIdentifier = mainBuild) : ProjectComponentIdentifier {
+    override fun getBuild(): BuildIdentifier = buildId
     override fun getProjectPath(): String = path
     override fun getBuildTreePath(): String = path
     override fun getProjectName(): String = path.substringAfterLast(':')
@@ -427,7 +476,7 @@ private class ProjectId(private val path: String) : ProjectComponentIdentifier {
 }
 
 /** A component of a resolved graph: each edge is both its source's dependency and its target's dependent, as in Gradle's result. */
-private class Component(private val identifier: ComponentIdentifier) : ResolvedComponentResult {
+private class Component(private val identifier: ComponentIdentifier, private val coordinates: ModuleVersionIdentifier? = null) : ResolvedComponentResult {
     private val outgoing = LinkedHashSet<Edge>()
     private val incoming = LinkedHashSet<Edge>()
 
@@ -445,7 +494,7 @@ private class Component(private val identifier: ComponentIdentifier) : ResolvedC
     override fun getDependencies(): Set<DependencyResult> = outgoing
     override fun getDependents(): Set<ResolvedDependencyResult> = incoming
     override fun getSelectionReason(): ComponentSelectionReason = throw UnsupportedOperationException()
-    override fun getModuleVersion(): ModuleVersionIdentifier? = null
+    override fun getModuleVersion(): ModuleVersionIdentifier? = coordinates
     override fun getVariants(): List<ResolvedVariantResult> = emptyList()
     override fun getDependenciesForVariant(variant: ResolvedVariantResult): List<DependencyResult> = emptyList()
 }

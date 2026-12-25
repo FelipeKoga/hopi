@@ -1,0 +1,6 @@
+public final class dev/koga/hopi/analytics/HopiAnalytics {
+	public static final field INSTANCE Ldev/koga/hopi/analytics/HopiAnalytics;
+	public final fun track (Ljava/lang/String;)V
+	public final fun track (Ljava/lang/String;Ljava/util/Map;)V
+}
+

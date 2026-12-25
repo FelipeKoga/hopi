@@ -48,17 +48,22 @@ public abstract class HopiReleaseGuard : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     internal abstract val localArtifacts: ConfigurableFileCollection
 
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    internal abstract val trackArtifacts: ConfigurableFileCollection
+
     @TaskAction
     public fun check() {
         val found = runtimes.get()
         if (found.isNotEmpty()) throw GradleException(message(variantName.get(), buildType.get(), found, remove.get()))
         HopiReleaseArtifacts.check(localArtifacts)
+        HopiTrackArtifacts.checkAndroid(trackArtifacts)
     }
 
     internal companion object {
         fun message(variant: String, buildType: String, runtimes: List<String>, remove: List<String>): String =
             "io.github.felipekoga.hopi: variant $variant is not debuggable, but its classpath includes Hopi: " +
-                "${runtimes.joinToString()}. Every Hopi dependency belongs in debug only. Please declare " +
+                "${runtimes.joinToString()}. Only the hopi-track stub at $HOPI_VERSION is allowed in release. Please declare " +
                 "${remove.joinToString()} as debugImplementation, not as implementation or ${buildType}Implementation " +
                 "(in this module or the one that brings it), nor as compileOnly."
     }
@@ -72,7 +77,7 @@ public abstract class HopiReleaseGuard : DefaultTask() {
 internal object HopiRuntimeGraph {
     private val modules = setOf(
         HopiModules.API, HopiModules.KTOR, HopiModules.CORE, HopiModules.NETWORK, HopiModules.PERF,
-        HopiModules.A11Y, HopiModules.ANALYTICS, HopiModules.LOGS, HopiModules.START,
+        HopiModules.A11Y, HopiModules.ANALYTICS, HopiModules.LOGS, HopiModules.START, HopiModules.TRACK,
         "hopi-connect", "hopi-cli", "hopi-gradle-plugin", "hopi-instrument",
     )
     private val platformSuffixes = listOf("-android", "-jvm", "-iosarm64", "-iossimulatorarm64", "-iosx64")
@@ -88,6 +93,30 @@ internal object HopiRuntimeGraph {
         else -> false
     }
 
+    /** Select the stub's artifacts separately. A project's coordinates are available only in the graph. */
+    fun isTrackCandidate(id: ComponentIdentifier): Boolean = when (id) {
+        is ModuleComponentIdentifier -> id.group == HopiModules.GROUP && id.module in HopiModules.trackModules && id.version == HOPI_VERSION
+        is ProjectComponentIdentifier -> id.projectPath == ":${HopiModules.TRACK}"
+        else -> false
+    }
+
+    private fun isTrack(component: ResolvedComponentResult, root: ComponentIdentifier): Boolean {
+        val id = component.id
+        if (!isTrackCandidate(id)) return false
+        if (id is ProjectComponentIdentifier) {
+            val module = component.moduleVersion ?: return false
+            if (id.build != (root as? ProjectComponentIdentifier)?.build ||
+                module.group != HopiModules.GROUP || module.name != HopiModules.TRACK || module.version != HOPI_VERSION
+            ) return false
+        }
+        // KMP redirects the root to a platform module. Neither may pull in a runtime or another library.
+        return component.dependencies.all { dependency ->
+            if (dependency.isConstraint) return@all true
+            val target = (dependency as? ResolvedDependencyResult)?.selected?.id as? ModuleComponentIdentifier ?: return@all false
+            (target.group == "org.jetbrains.kotlin" && target.module == "kotlin-stdlib") || isTrackCandidate(target)
+        }
+    }
+
     /**
      * Each Hopi module in the graph under [root], in the order a walk from the root meets them, as its
      * display name followed by the components that depend on it, the root left out
@@ -98,8 +127,11 @@ internal object HopiRuntimeGraph {
     /**
      * Report the modules a consumer needs to remove. Their Hopi-only transitives go with them.
      */
-    fun toRemove(root: ResolvedComponentResult): List<String> =
-        runtimesIn(root).filter { runtime -> broughtBy(runtime).any { !isRuntime(it) } }.map { it.id.displayName }
+    fun toRemove(root: ResolvedComponentResult): List<String> {
+        val refused = runtimesIn(root)
+        val ids = refused.mapTo(HashSet()) { it.id }
+        return refused.filter { runtime -> broughtBy(runtime).any { it !in ids } }.map { it.id.displayName }
+    }
 
     /** [refused] of the runtime classpath, then of what only the compile classpath holds. */
     fun refusedByEither(runtime: ResolvedComponentResult, compile: ResolvedComponentResult): List<String> {
@@ -120,7 +152,7 @@ internal object HopiRuntimeGraph {
         queue.add(root)
         while (queue.isNotEmpty()) {
             val component = queue.removeFirst()
-            if (component !== root && isRuntime(component.id)) found += component
+            if (component !== root && isRuntime(component.id) && !isTrack(component, root.id)) found += component
             for (dependency in component.dependencies) {
                 if (dependency is ResolvedDependencyResult && visited.add(dependency.selected.id)) queue.add(dependency.selected)
             }

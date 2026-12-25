@@ -104,6 +104,15 @@ internal object HopiKmp {
             if (extension.iosDebug && extension.enabled.get()) {
                 extension.analytics.warnIfMissing(project, analyticsDeclared.get(), "iOS Debug")
             }
+            // Only the enabled iOS compilations get the real API. Leave common metadata and
+            // Android unchanged so one invocation can build iOS Debug and Android Release.
+            if (extension.iosRuntime.get()) {
+                kotlin.targets.withType(KotlinNativeTarget::class.java).filter { it.konanTarget.family == Family.IOS }.forEach { target ->
+                    target.compilations.configureEach { compilation ->
+                        HopiModules.useDebugTrack(project, project.configurations.getByName(compilation.compileDependencyConfigurationName))
+                    }
+                }
+            }
             if (kotlin.sourceSets.findByName("iosMain") == null) {
                 kotlin.targets.withType(KotlinNativeTarget::class.java).filter { it.konanTarget.family == Family.IOS }.forEach {
                     addTools(it.compilations.getByName("main").defaultSourceSet)
@@ -136,12 +145,13 @@ internal object HopiKmp {
         val configurations = listOfNotNull(binary.compilation.compileDependencyConfigurationName, (binary as? AbstractNativeLibrary)?.exportConfigurationName)
         val guard = project.tasks.register("hopiReleaseGuard${link.replaceFirstChar(Char::uppercaseChar)}", HopiIosReleaseGuard::class.java) { task ->
             task.group = LifecycleBasePlugin.VERIFICATION_GROUP
-            task.description = "Fails $link if the binary would include any Hopi code."
+            task.description = "Rejects Hopi dependencies other than the analytics noop in $link."
             task.linkPath.set(path)
             for (name in configurations) {
                 val configuration = project.configurations.getByName(name)
                 task.runtimes.addAll(configuration.incoming.resolutionResult.rootComponent.map(HopiRuntimeGraph::refused))
                 task.localArtifacts.from(HopiReleaseArtifacts.files(configuration))
+                task.trackArtifacts.from(HopiReleaseArtifacts.trackFiles(configuration))
             }
         }
         binary.linkTaskProvider.configure(Action<Task> { it.dependsOn(guard) })

@@ -18,7 +18,7 @@ import org.gradle.api.tasks.Nested
 public abstract class HopiExtension {
     /**
      * When false, the plugin skips runtime installation, instrumentation and generated classes.
-     * Release guards stay active and reject Hopi dependencies, including the API and Ktor plugin.
+     * Release guards allow only the standalone hopi-track noop. The full API and Ktor plugin stay blocked.
      */
     public abstract val enabled: Property<Boolean>
 

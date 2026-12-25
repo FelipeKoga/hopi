@@ -1,8 +1,8 @@
 # Design: analytics debugger
 
 > **Mobile builds since 0.3.0.** The [production isolation guide](production-isolation.md)
-> supersedes earlier release instructions here. Keep the API, Ktor adapter, runtime and Swift
-> startup in Debug only.
+> supersedes earlier release instructions here. Keep the full API, Ktor adapter, runtime and
+> startup in Debug. Only the optional `hopi-track` noop can appear in Release.
 
 Status: built, not released. The measurements are under [As built](#as-built).
 
@@ -14,12 +14,22 @@ no validation: no provider limits, no rules, no violations.
 
 - **Session** means one run of the app process. A restart starts an empty list.
 - Debug builds only, off by default, observe only: Hopi sends nothing and changes nothing.
-- The macOS viewer and `hopi events` read the same events over the bridge. Manual and Firebase
-  events can also appear in the device log. No in-app screen.
+- The macOS viewer and `hopi events` read the same events over the bridge. Firebase events and
+  calls with an explicit provider can also appear in the device log. No in-app screen.
 
 ## Capture
 
 The debugger records arguments at the time of a call. It cannot establish delivery to a provider.
+
+### Shared Kotlin calls
+
+With [`hopi-track`](../GUIDE.md#analytics-events), the service calls `HopiAnalytics.track(name, params)`
+after consent in `commonMain`. The name-only overload is `HopiAnalytics.track(name)`. Release uses
+a standalone object with two empty functions. Neither reads, queues, counts nor logs events. Kotlin
+still evaluates the arguments. Debug resolves the same signatures in `hopi-api`. The runtime reads
+up to 32 top-level scalar values from the supplied map, masks known credentials and configured keys,
+and skips summary logs. Only pass values that may appear in the viewer and CLI. The
+[integration app](../../compat/dispatcher/README.md) uses the same service in both builds.
 
 ### Kotlin destination
 
@@ -33,8 +43,7 @@ The callback validates the key list once. A bounded projection scans the map wit
 access-ordered maps and reads only selected scalar values. The destination masks credential fields,
 the default credential headers and custom redaction keys before enqueueing, even if other tools
 have redaction turned off. The queue skips the summary log for these events. Reentrant capture,
-failed copies and full queues count as losses. The [consumer fixture](../../compat/dispatcher/README.md)
-checks the service with analytics on and off and verifies that Release contains no Hopi.
+failed copies and full queues count as losses.
 
 ### Firebase Analytics on mobile
 
@@ -179,12 +188,12 @@ The CLI and the viewer read the same parameter values. Both can receive personal
   a login token.
 - Configured `redactedQueryParameters` count too, as they do for HTTP bodies, `session_id` included
   when the app lists it. There is no separate analytics key list.
-- `unsafeDisableRedaction()` affects manual and Firebase events. The Kotlin destination always
+- `unsafeDisableRedaction()` affects explicit provider and Firebase events. The Kotlin destination and shared calls always
   masks credential keys, including default and configured headers, before reading their values.
 - Redaction is by key and covers credentials, not personal data in general. A secret under an
   innocent key, or inside a value, a provider or an event name, is not caught.
-- The event store lives in memory. With summary logging enabled, manual and Firebase events
-  also reach the device log. Kotlin destination events skip it.
+- The event store lives in memory. With summary logging enabled, explicit provider and Firebase
+  events also reach the device log. Kotlin destinations and shared calls skip it.
 
 ## Modules and wiring
 

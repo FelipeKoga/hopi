@@ -1,0 +1,12 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <io.github.felipekoga.hopi:hopi-track>
+final object dev.koga.hopi.analytics/HopiAnalytics { // dev.koga.hopi.analytics/HopiAnalytics|null[0]
+    final fun track(kotlin/String) // dev.koga.hopi.analytics/HopiAnalytics.track|track(kotlin.String){}[0]
+    final fun track(kotlin/String, kotlin.collections/Map<kotlin/String, kotlin/Any?>) // dev.koga.hopi.analytics/HopiAnalytics.track|track(kotlin.String;kotlin.collections.Map<kotlin.String,kotlin.Any?>){}[0]
+}

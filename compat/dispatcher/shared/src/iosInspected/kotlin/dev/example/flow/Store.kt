@@ -4,5 +4,5 @@ import dev.koga.hopi.setup.Hopi
 
 fun createCheckout(): Checkout {
     Hopi.start()
-    return debugCheckout()
+    return Checkout()
 }

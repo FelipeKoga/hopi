@@ -1,59 +1,79 @@
-# Kotlin analytics destination on Android and iOS
+# HopiAnalytics.track in shared Kotlin
 
-[Checkout](shared/src/commonMain/kotlin/dev/example/flow/Checkout.kt) owns the consent check and
-the list of destinations. The two regular destinations simulate different analytics providers.
-The service delivers to each one after consent. Release uses the same service and both destinations.
+[Checkout](shared/src/commonMain/kotlin/dev/example/flow/Checkout.kt) calls two local analytics
+providers and Hopi after the app's consent check. The same Kotlin file runs on Android and iOS
+in both Debug and Release.
 
-## Integration
+## Setup
 
-Apply the plugin to the Android app and the KMP framework module. Enable analytics with
-`hopi { analytics { enabled.set(true) } }` and declare `hopi-analytics` using `debugImplementation`.
-The Android app also declares `hopi-api` that way. The plugin provides it to the iOS Debug framework.
-
-Register the callback in a Kotlin file compiled only for the two Debug builds. Use the service's
-normal registration method. For example, this records only the name, value and currency.
+Use a matching plugin and libraries built from this source tree. The original 0.3.0 release
+does not include `hopi-track`. Apply `io.github.felipekoga.hopi` to the Android application
+and the KMP module that builds the iOS framework.
 
 ```kotlin
-addDestination(HopiAnalytics.destination("value", "currency"))
+// shared/build.gradle.kts
+kotlin {
+    sourceSets.commonMain.dependencies {
+        implementation("io.github.felipekoga.hopi:hopi-track:<version>")
+    }
+}
 ```
 
-The [shared Debug registration](shared/src/inspected/kotlin/dev/example/flow/DebugAnalytics.kt)
-also selects synthetic credentials to verify masking. The callback accepts a name and a map.
-Register it once per service. Run the consent check before invoking the list of destinations.
+```kotlin
+// androidApp/build.gradle.kts and shared/build.gradle.kts
+dependencies {
+    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:<version>")
+}
 
-| Build | Where the app creates its service |
-| --- | --- |
-| Android Debug | [Debug factory](androidApp/src/debug/kotlin/dev/example/flow/Store.kt). The Android provider starts Hopi automatically. |
-| iOS Debug | [Kotlin factory](shared/src/iosInspected/kotlin/dev/example/flow/Store.kt). Call `dev.koga.hopi.setup.Hopi.start()` before registering the destination. |
-| Release on both platforms | [Regular factory](shared/src/regular/kotlin/dev/example/flow/Store.kt). No Hopi dependency or callback. |
+hopi {
+    analytics { enabled.set(true) }
+    redactQueryParameters("email", "internalId") // app-specific private fields
+}
+```
 
-See how the [Android application](androidApp/build.gradle.kts) and the [KMP framework](shared/build.gradle.kts)
-select these sources. The [iOS host](iosApp/App.swift) calls the same app factory in all builds.
-It has no Hopi import, startup call, analytics code, compiler condition or generated Swift source.
+Android starts automatically. On iOS, [start Hopi once from Kotlin](../../docs/GUIDE.md#start-ios-from-kotlin)
+before the first event. See the [Debug entry point](shared/src/iosInspected/kotlin/dev/example/flow/Store.kt)
+and [source selection](shared/build.gradle.kts). The [host](iosApp/App.swift) needs no Hopi code.
+
+Call Hopi in your existing service after consent. Reuse the parameters already sent to the other providers.
+
+```kotlin
+import dev.koga.hopi.analytics.HopiAnalytics
+
+HopiAnalytics.track(name, params)
+```
+
+Pass only the name for events without parameters. Debug captures up to 32 top-level scalar
+parameters under provider `app`. The viewer and `hopi events` receive the same values. Configure
+redaction for personal data or leave it out of the map. These calls skip summary logs.
+
+In Release, [both methods](../../hopi-track/src/commonMain/kotlin/dev/koga/hopi/analytics/HopiAnalytics.kt)
+return immediately. They have no storage, logging or runtime dependency. Kotlin evaluates
+arguments before the call. The full API, callback registration, startup and capture stay in Debug.
 
 ## Verify the integration
 
 On Apple silicon with the [build prerequisites](../../AGENTS.md) and XcodeGen, run the following
-from the repository root. No signing team, vendor account or device is needed for this step.
+from the repository root. No vendor account or signing team is needed.
 
 ```sh
 compat/dispatcher/check.sh
 ```
 
-The script builds both Debug configurations and switches to Release without cleaning. The
-[checks](../verify_artifacts.py) inspect the unminified APK and AAB, iOS device and simulator
-frameworks, headers, app bundles and link map. A final iOS Debug build with the plugin disabled
-must still link the same host. Re-enabling the plugin must restore capture.
+The script switches from Debug to Release and back without cleaning. The
+[checks](../verify_artifacts.py) inspect both empty methods in the unminified APK and AAB,
+the iOS simulator and device frameworks, headers, app bundle and link map. A Debug iOS build
+with the plugin disabled must also link the same host.
 
-## Run the probes
+## Run the test apps
 
 Install each control from `compat/dispatcher/build/off`, then its replacement from
-`compat/dispatcher/build/on`. Relaunch after replacing a build. Both screens must show
-`A=2 B=2`. The app checks the original arguments and both destination counts. Two purchases
-are authorized. An initial denial and a later revocation must prevent distribution.
+`compat/dispatcher/build/on`. Relaunch after replacing a build. Debug and Release should
+display `A=2 B=2`. The app checks that the two ordinary providers receive both purchases
+unchanged. It skips an initial denial and an event after revocation of consent.
 
-The control's `events` command should exit with code 4 (tool disabled). Each enabled app
-should pass the corresponding check after one launch.
+With capture disabled the CLI should exit with code 4. With capture enabled, verify both
+authorized events after one launch.
 
 ```sh
 set -o pipefail
@@ -63,6 +83,6 @@ hopi=hopi-cli/build/install/hopi-cli/bin/hopi
 "$hopi" events --app dev.example.dispatch.kotlin --platform ios --json | python3 compat/verify_artifacts.py dispatcher-events
 ```
 
-The CLI must show two purchases with value and currency. The token, API key and both custom
-redaction fields must be masked. The unselected email must be absent. This checks the arguments
-that reached Hopi. Neither app reports delivery to a third-party service.
+The CLI must show both purchases with value and currency. The token, API key, email and two
+other configured fields must be masked. The app uses synthetic values and sends nothing to
+an external analytics service.

@@ -1,8 +1,8 @@
 package dev.koga.hopi.analytics.internal
 
 /**
- * Marks this thread as inside a dispatcher capture; false when it already is. Other threads, and
- * manual or Firebase events on this one, are not affected. Each true needs one [exitDispatchCapture].
+ * Marks this thread as inside an app event capture. Returns false when it already is. Other threads,
+ * explicit providers and Firebase are unaffected. Each true needs one [exitDispatchCapture].
  */
 internal expect fun enterDispatchCapture(): Boolean
 

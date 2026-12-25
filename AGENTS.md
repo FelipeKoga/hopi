@@ -58,9 +58,11 @@ permission). The accessibility tree is also the proof of the screen when `screen
 ## Rules
 
 - A public API change updates its ABI dump: `./gradlew updateLegacyAbi`, and commit the dump.
-- Android and iOS release builds must contain no Hopi code, including the API and Ktor plugin.
-  Both `verifyReleaseHasNoRuntime` and `verifyIosReleaseExcludesCapture`
-  must keep passing. Credentials stay redacted on every surface.
+- Android and iOS release builds must exclude all capture code, `hopi-api` and the Ktor plugin.
+  The only exception is the optional `hopi-track` module with its two empty methods for shared
+  Kotlin calls. Check it with `compat/dispatcher/check.sh`. The sample has no such dependency.
+  Both `verifyReleaseHasNoRuntime` and `verifyIosReleaseExcludesCapture` must keep passing.
+  Credentials stay redacted on every surface.
 - A new tool is its own runtime module, off by default (`docs/ROADMAP.md`), with its data on the
   log line, the bridge/CLI and the macOS viewer.
 - `hopi.version` lives only in `gradle.properties`.
