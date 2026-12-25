@@ -200,7 +200,8 @@ class BoundedBufferTest {
             }
             return buffer to threads.getThreadAllocatedBytes(Thread.currentThread().id) - before
         }
-        repeat(3) { capture() } // warm-up
+        // Finish the warm-up captures so the next test does not depend on garbage collection.
+        repeat(3) { capture().first.body(null) }
         val (buffer, allocated) = capture()
         // The blocks hold the body plus at most one unfilled 64 KB block, and each call's few
         // bytes of bookkeeping; growing by doubling allocated about twice the body.
