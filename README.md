@@ -20,10 +20,13 @@ iOS (Kotlin Multiplatform) and JVM apps. Connect the macOS viewer or the CLI to 
 
 ## Setup
 
-Use **0.4.0** for the plugin and libraries. In `settings.gradle.kts`, include `mavenCentral()`
-in both [plugin and dependency repositories](docs/GUIDE.md#from-maven-central).
-You can also [use the Maven repository ZIP](docs/GUIDE.md#from-github-releases) or
-[build from source](docs/GUIDE.md#from-source).
+Use **0.4.0** for the Gradle plugin and libraries.
+
+1. Download [hopi-maven-0.4.0.zip](https://github.com/FelipeKoga/hopi/releases/download/v0.4.0/hopi-maven-0.4.0.zip) and extract it next to your app's `settings.gradle.kts`.
+2. [Add the extracted repository](docs/GUIDE.md#from-github-releases) to both `pluginManagement` and `dependencyResolutionManagement`.
+
+For [versions available on Maven Central](https://repo.maven.apache.org/maven2/io/github/felipekoga/hopi/hopi-gradle-plugin/),
+use [`mavenCentral()`](docs/GUIDE.md#from-maven-central) in both blocks instead. You can also [build from source](docs/GUIDE.md#from-source).
 
 ### Android and iOS
 
