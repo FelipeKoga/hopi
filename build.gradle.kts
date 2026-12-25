@@ -353,7 +353,7 @@ abstract class PublicationCheck : DefaultTask() {
 // `perf { enabled }`, hopi-perf into debuggable build types only and aligns hopi-api (HopiRules,
 // HopiPerf) and hopi-ktor (the thin Ktor plugin) with its own version, all of them listed here.
 // hopi-start, the iOS entry a Debug framework exports and the JVM entry, brings hopi-network and
-// hopi-perf; hopi-network's JVM target holds the Ktor plugin's recorder. hopi-a11y is Android only,
+// hopi-perf; hopi-network's JVM target holds the Ktor plugin's recorder. hopi-a11y is for Android and iOS,
 // added to the debug build types of an app that declares it, as is hopi-analytics (the analytics
 // debugger's runtime) and hopi-logs (the log viewer's), which hopi-start also brings to Debug iOS
 // frameworks and JVM apps.
@@ -369,7 +369,7 @@ val publishedModules = mapOf(
     "hopi-core" to allTargets,
     "hopi-ktor" to allTargets,
     "hopi-perf" to allTargets,
-    "hopi-a11y" to listOf("android"),
+    "hopi-a11y" to listOf("android", "iosArm64", "iosSimulatorArm64"),
     "hopi-analytics" to allTargets,
     "hopi-logs" to allTargets,
     "hopi-network" to allTargets,

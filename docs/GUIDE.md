@@ -570,8 +570,11 @@ deployment target.
 A JVM app records the requests of its Ktor clients that install the plugin. Add `hopi-start` and
 `hopi-ktor`, at one version, to the desktop app's module, or to the `jvmMain` of a KMP module:
 `hopi-start` has no Android target, so never `commonMain` of a module that also targets Android.
-There is no release guard on the JVM, and the Gradle plugin does not handle JVM targets: keeping Hopi
-out of what you distribute is your build's job. The setup below leaves the inert `hopi-ktor` and
+The JVM has no release guard. The Gradle plugin adds no JVM dependencies. In a KMP module
+with a JVM target it prefers `hopi-api` when both the API and `hopi-track` are present, including
+when `hopi-ktor` brings the API transitively. With only `hopi-track`, both calls remain empty.
+To capture shared analytics events, include `hopi-start` and enable analytics at startup.
+Your build controls what ships. The setup below leaves the inert `hopi-ktor` and
 `hopi-api` in every build; move `install(Hopi)` and its dependency behind the same property when a
 distributed app must hold neither. Name
 `hopi-start` only where recording is wanted, for example behind a Gradle property for the desktop
@@ -880,12 +883,14 @@ says what was left out). Most `--json` lines omit null fields. `errors` keeps an
 flight then still counts, one that ended before does not. `wait --since $(hopi mark)` has no such
 gap: take the mark, act, then wait.
 
-A body is captured up to the app's cap (256 KB by default), and `get` marks a cut one
-`"truncated":true`. With `tail --full-bodies` running, requests that start keep whole bodies, up
-to 8 to 64 MB depending on the app's memory, as the viewers get them: keep the tail open
-(in the background), make the request, then `get` it. When the tail ends the app's caps go back,
-and later traffic may evict the large bodies. An app whose Hopi predates full bodies answers
-exit 4.
+By default the viewer and CLI respect the app's capture limit (256 KiB per body by default).
+`get` marks a cut body `"truncated":true`. To inspect a larger body, turn on **Full Bodies**
+in the viewer's Requests tab or run `hopi tail --full-bodies` while making the request.
+This raises the cap for new captures to 8–64 MiB depending on available memory. The app
+also reserves a larger history budget. Concurrent captures can use additional memory.
+Keep the mode off during load tests and on memory-constrained devices. The normal limits
+return when the last client turns it off or disconnects. Older apps without this feature
+return exit 4.
 
 `--platform android|ios` and `--device <serial|udid>` choose the target when more than one is
 reachable. Exit codes: 0 ok, 1 usage, 2 not reachable, 3 not found (also `get --body` with no
@@ -896,8 +901,11 @@ when several apps answer and `since` (where to resume) when a tail fell behind. 
 commands are in [Rules](#rules-mock-fail-delay-edit).
 Hopi masks known credential fields. Add app-specific names with `redactHeaders("X-Employee-Id")`
 and `redactQueryParameters("email", "customer_id")` in `hopi { }`. The latter also covers matching
-JSON fields, URL-encoded forms and analytics keys. URL paths, free text, binary data and
-other fields can still contain personal data. See the [JSON formats](ARCHITECTURE.md#agent-access).
+JSON fields, URL-encoded forms and analytics keys. Query and JSON keys ignore case, underscores
+and hyphens. A matched JSON key masks the entire value, including arrays and objects.
+With masking enabled, the bridge and exports omit multipart forms and declared text that
+cannot be safely decoded as UTF-8. Check `skippedReason` for omissions. URL paths, free text,
+binary data and other fields can still contain personal data. See the [JSON formats](ARCHITECTURE.md#agent-access).
 
 An iPhone on USB (macOS with Xcode 15 or later) needs no setup of its own: the CLI finds it
 through usbmuxd, Apple's USB multiplexer, copies the app's `bridge.json` off the phone with
@@ -1064,10 +1072,13 @@ nothing, and URLSession capture rules Ktor's Darwin engine like any session:
 
 A rule never weakens the app's security. A mock or fail contacts nothing; an edited request goes
 through the app's own client or session, with its TLS, certificate pins, `HostnameVerifier`, proxy
-and challenge delegate. The scheme cannot change, an edit to another host or port drops
-`Authorization`, `Cookie` and the redacted headers unless it sets them itself (and is not applied on
+and challenge delegate. The scheme cannot change. An edit to another host or port drops
+URL userinfo, the fragment, and original credential headers and query parameters, even
+when display masking is disabled. Values explicitly set by the rule are kept.
+The edit is skipped on
 a client that would add a credential back: an OkHttp `Authenticator`, Ktor's `Auth`, a URLSession
-configuration's headers), its `host` must be ASCII (punycode for an internationalized name), a mock may not set a
+configuration's headers). The `host` must be ASCII (punycode for an internationalized name).
+A mock may not set a
 cookie, and no mocked or edited response enters an HTTP cache: every mock and response edit on
 OkHttp and `HttpURLConnection`, and every mock on URLSession, reaches the app with
 `Cache-Control: no-store` in place of any `Cache-Control` the rule or the server gave, since a
@@ -1401,9 +1412,10 @@ Limits and measured cost: [analytics-debugger.md](design/analytics-debugger.md).
 
 For local agents, select the same debug target as for `timeline`. Read one JSON object on
 stdout on exit 0. Check coverage before interpreting zero counts. To inspect HTTP 5xx
-responses observed on a JVM bridge, run
+responses observed on a JVM bridge, use Bash or Zsh and propagate CLI failures.
 
-```sh
+```bash
+set -o pipefail
 hopi diagnose --json --bridge-file "$BRIDGE_FILE" |
   jq 'select(.version == 1) | {coverage: .network.coverage, failures: .network.http5xx}'
 ```
@@ -1510,9 +1522,11 @@ the lines by time, and you can filter, search, follow, read the JSON inside a me
 what is shown.
 
 > [!WARNING]
-> Redaction of free text is a best effort. Values after a credential key with `=` or `:`, bearer
-> tokens and JWTs show as `<redacted>`; anything else you log is shown as it is. Logcat and the
-> console keep the line as your app wrote it.
+> Redaction of free text is a best effort. Hopi masks known credentials, configured header
+> and query keys, and credentials in recognized URLs. A credential header can hide the rest
+> of its line. JVM and iOS stream capture drops the rest of a line after 16 KiB.
+> Logcat and the console keep the original line. Use synthetic data and leave
+> log capture off when the app can log personal information.
 
 Limits and measured cost: [logs-viewer.md](design/logs-viewer.md).
 

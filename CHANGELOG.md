@@ -11,6 +11,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 - [`hopi errors`](docs/GUIDE.md#http-failures) lists HTTP and transport failures as NDJSON. Select `--fields method,url,status,error` to extract a short JSON error code in the same command. Works with the 0.4.0 app runtime.
 
+### Changed
+- Full Bodies in the macOS viewer is opt-in per session. Ordinary connections keep the app's capture limits. Android and Ktor grow large streaming captures in blocks instead of reserving the entire declared length up front.
+- The GitHub Maven repository can be [packaged and checked locally](docs/RELEASING.md#the-unsigned-maven-repository-for-github-releases).
+
+### Fixed
+- Credential masking recognizes more aliases in query strings, forms, logs and analytics events. Sensitive JSON keys hide the whole value. The bridge and exports withhold unreadable declared text and multipart forms when masking is on.
+- Edits to a different origin strip original URL credentials and sensitive query parameters on Android, iOS and JVM. Update the app runtimes to receive these fixes.
+- In KMP projects with a JVM target, the Gradle plugin resolves conflicts between `hopi-track` and `hopi-api` when a recording dependency brings both onto one classpath.
+
 ## [0.4.0] - 2026-12-25
 
 This release includes the [0.3.0 changes](#030---2026-12-24). That version was merged into `main` without a release tag. If you use 0.2.0 or earlier, review the [mobile migration guide](docs/GUIDE.md#upgrading-from-020).

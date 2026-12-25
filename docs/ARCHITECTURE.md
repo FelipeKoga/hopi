@@ -30,9 +30,11 @@ This document is the contract every module is built against. Change it before ch
    bytes. Bodies are capped per transaction and marked truncated. While a host viewer holds
    *full bodies* (`capture.set`, below), the caps are higher, still bounded: a body up to an
    eighth of the heap (8 to 64 MiB; on iOS a sixteenth of the device's memory, read as a heap),
-   the store raised to fit two of them, and the viewer fetches each body as its request ends, so
-   the bytes live on the host, as with a proxy: its `get` carries `"trim":true`, after which the
-   app cuts its own copy back to the installation's cap. The last viewer to leave puts the caps back.
+   with room in the store for a request and a response at the higher cap. The macOS viewer
+   starts with the app's limits and fetches details on demand. Full Bodies requires an explicit
+   choice on each connection. The last client to release the mode restores the app's limits.
+   Concurrent requests also hold bytes before reaching the store. Its limit is not a cap on
+   the process heap.
 4. **No network exposure.** Nothing listens on a routable interface. The agent channel uses
    device-local transports only (details below) and authenticates every connection.
 5. **Secrets are redacted by default** in every outward channel (UI copy, cURL, logs, agent
@@ -47,8 +49,11 @@ This document is the contract every module is built against. Change it before ch
    text, the values of a body's secret fields (`Redactor.DEFAULT_BODY_FIELDS` in JSON, matched
    ignoring case, `_` and `-`, so `accessToken`, `password`, `client_secret`…; a form body's fields
    as a query's) in the bridge's `get` and in cURL, plus user-configured headers and query
-   parameters (a configured parameter is a body field too). Opting out is explicit
-   (`unsafeDisableRedaction()`, which turns all of it off) and logs a notice.
+   parameters (a configured parameter is a body field too). The query mask includes the body
+   keys and matches the same aliases. Sensitive JSON keys mask entire subtrees. With masking
+   enabled the bridge and exports omit multipart forms and undecodable declared text.
+   `unsafeDisableRedaction()` logs a notice. Shared analytics calls still mask credentials.
+   Cross-origin edits always remove the original URL credentials and default secret fields.
 6. English everywhere: code, comments, docs, commits.
 
 ## Modules
@@ -456,7 +461,9 @@ does not compile. The condition and the plugin's selection are two switches that
 `hopi { enabled = false }` or with no runtime declared must leave `DEBUG` out. A disagreement stops the
 Swift compile or leaves the start out. Release frameworks never include Hopi startup code.
 CocoaPods' `kotlin.native.cocoapods.configuration` is not
-read (a pod's Xcode build still sets `CONFIGURATION`), and JVM targets get nothing from the plugin.
+read (a pod's Xcode build still sets `CONFIGURATION`). The plugin adds no JVM dependencies.
+In KMP projects with a JVM target the plugin resolves a conflict between `hopi-api` and
+`hopi-track` in favor of the API. The noop remains when the API is absent.
 
 *Android.* Declare the runtimes, `hopi-api` and `hopi-ktor` only for debuggable build types
 (`debugImplementation` or `<buildType>Implementation` for a custom build type). Keep calls to those

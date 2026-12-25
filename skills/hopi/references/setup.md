@@ -9,8 +9,9 @@ newer with `compileSdk` 34 or higher and `minSdk` 24 or higher.
 
 ## CLI
 
-Use the CLI matching the app version (JDK 17+, adb for Android, Xcode for iOS). Check
-`command -v hopi` first. Unpack the [CLI archive from GitHub Releases](https://github.com/FelipeKoga/hopi/releases/download/v0.4.1/hopi-cli.tar.gz)
+CLI 0.4.1 works with both 0.4.0 and 0.4.1 apps (JDK 17+, adb for Android, Xcode for iOS).
+Check `command -v hopi` and `hopi errors --help` first. Upgrading the CLI alone enables
+`errors` for a 0.4.0 app. Unpack the [CLI archive from GitHub Releases](https://github.com/FelipeKoga/hopi/releases/download/v0.4.1/hopi-cli.tar.gz)
 into a private directory and add its `hopi-cli/bin` to your PATH. To build from source,
 run `./gradlew :hopi-cli:installDist` in the v0.4.1 checkout and use
 `hopi-cli/build/install/hopi-cli/bin/hopi`.

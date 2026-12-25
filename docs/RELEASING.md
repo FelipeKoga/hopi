@@ -85,6 +85,31 @@ scripts/central-release.sh --dry-run   # builds and lists the bundle; no network
   `CENTRAL_TIMEOUT_SECONDS` (default 1800). `--status <deployment id>` waits for a deployment's
   verdict again, after a timeout for example.
 
+## The unsigned Maven repository for GitHub Releases
+
+The [GitHub installation](GUIDE.md#from-github-releases) uses `hopi-maven-<hopi.version>.zip`.
+From the matching checkout, use Python 3 with either the outputs of a successful macOS
+`:checkPublication` or the extracted `publication-repos` artifact from CI for the same commit.
+Pass the directory containing both `build/publication-check` and `gradle-plugin/build/functional-repo`.
+
+```bash
+# Local outputs
+python3 scripts/package-maven.py . --output-dir build/github
+
+# Or the extracted CI artifact
+python3 scripts/package-maven.py /path/to/publication-repos --output-dir build/github
+```
+
+The script reads `hopi.version` from the checkout's `gradle.properties`, checks the full set of
+publications and verifies each file's MD5, SHA-1, SHA-256 and SHA-512 checksums. It omits other
+versions, Maven repository metadata and PGP signatures. Identical inputs produce the same ZIP,
+with `hopi-maven-<hopi.version>/io/` at the top. When publications change, update the expected
+files in `repositories()` alongside `:checkPublication`.
+
+Extract the ZIP and test the [consumer setup](GUIDE.md#from-github-releases) before attaching
+the ZIP to the matching GitHub release. Packaging runs offline and leaves both repositories
+unchanged. The signed Maven Central bundle has a separate release process above.
+
 ## The CLI
 
 The `hopi` CLI ships as `hopi-cli.tar.gz` (JDK 17 bytecode; `hopi-cli/bin/hopi` inside), built by

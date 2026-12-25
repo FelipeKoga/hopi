@@ -31,7 +31,7 @@ If a command fails, check its exit code. 1 means usage or ambiguous target, 2 un
 
 ## Find the cause
 
-- For HTTP failures with CLI 0.4.1 or later, run
+- For HTTP failures, check `hopi errors --help` once if the CLI version is unknown. On 0.4.1+, run
   `hopi errors --fields method,url,status,error` once if the API uses a safe, top-level
   JSON `error` code. Read `.error` directly from each line. Check `rule`, `state` and
   `errorUnavailable`. Omit `--fields` to skip bodies. Narrow by route or add `id`
