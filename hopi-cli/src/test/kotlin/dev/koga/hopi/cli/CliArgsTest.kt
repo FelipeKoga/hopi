@@ -80,6 +80,50 @@ class CliArgsTest {
     }
 
     @Test
+    fun errorsDefaultsToJsonSummariesAndKeepsFieldOrder() {
+        val defaults = parse("errors")
+        assertEquals(Command.Errors, defaults.command)
+        assertTrue(defaults.json)
+        assertEquals(20, defaults.limit)
+        assertEquals(listOf("id", "method", "url", "status", "state"), defaults.errorFields)
+
+        val args = parse(
+            "errors", "--app", "com.example.app", "--platform=android", "--device", "emulator-5554",
+            "--json", "--since=7", "--limit", "3", "--url", "/items", "--method", "POST", "--status=409,failed",
+            "--fields", "method, url,status,response.error,rule",
+        )
+        assertTrue(args.json)
+        assertEquals(7, args.since)
+        assertEquals(3, args.limit)
+        assertEquals(listOf("method", "url", "status", "response.error", "rule"), args.errorFields)
+        assertTrue(TransactionFilter.of(args) != null)
+        assertEquals(listOf("state", "id"), parse("errors", "--fields=state,id").errorFields)
+        val failure = assertFailsWith<CliException> { TransactionFilter.of(parse("errors", "--status=6xx")) }
+        assertEquals(ExitCode.USAGE, failure.exitCode)
+    }
+
+    @Test
+    fun errorsRejectsEmptyRepeatedOrUnknownFieldsWithoutEchoingThem() {
+        for (value in listOf("", " ", ",id", "id,", "id,,url", "url, url", "error", "response.body", "sensitive-sentinel")) {
+            val message = usage("errors", "--fields", value)
+            assertTrue("--fields" in message && "sensitive-sentinel" !in message)
+        }
+        assertTrue("given twice" in usage("errors", "--fields=id", "--fields=url"))
+        assertTrue("does not take --fields" in usage("list", "--fields=id"))
+        assertTrue("does not take --body" in usage("errors", "--body", "response"))
+        assertTrue("unexpected argument" in usage("errors", "3"))
+    }
+
+    @Test
+    fun errorsHelpShowsTheDefaultFieldsAndHowToRequestTheErrorCode() {
+        val help = runCapturing("errors", "--help")
+        assertEquals(ExitCode.OK, help.exitCode)
+        assertTrue("NDJSON" in help.stdout && "id,method,url,status,state" in help.stdout)
+        assertTrue("hopi errors --fields method,url,status,response.error" in help.stdout)
+        assertTrue("null" in help.stdout && "userinfo" in help.stdout)
+    }
+
+    @Test
     fun briefIsAListOnlyTextMode() {
         assertEquals(setOf("--brief"), parse("list", "--brief").switches)
         assertTrue("--brief or --json" in usage("list", "--brief", "--json"))

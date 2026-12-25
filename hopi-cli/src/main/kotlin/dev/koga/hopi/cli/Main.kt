@@ -71,7 +71,8 @@ internal fun runCli(argv: List<String>, environment: CliEnvironment): Int {
         ExitCode.OK
     } catch (e: Exception) {
         // Parsing, discovery and protocol exceptions can all contain private text.
-        if (argv.firstOrNull() == "diagnose") {
+        val command = argv.firstOrNull()
+        if (command == "diagnose" || command == "errors") {
             val exit = (e as? CliException)?.exitCode ?: ExitCode.NOT_REACHABLE
             val error = JsonWriter().beginObject().field("type", "error").field("version", 1)
                 .field("exit", exit).field("code", ExitCode.name(exit))
@@ -79,7 +80,7 @@ internal fun runCli(argv: List<String>, environment: CliEnvironment): Int {
             when (e) {
                 is MissingDiagnosticJson -> error.field("hint", "Use hopi diagnose --json")
                 is AmbiguousTargetException -> error.field("hint", "Run hopi apps and select one target")
-                else -> if (exit == ExitCode.USAGE) error.field("hint", "Run hopi diagnose --help")
+                else -> if (exit == ExitCode.USAGE) error.field("hint", "Run hopi $command --help")
             }
             printError(environment.stderr, error.endObject().toString())
             return exit
@@ -174,6 +175,7 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
             Command.Export -> export()
             Command.Wait -> waitFor()
             Command.List -> list()
+            Command.Errors -> errors()
             Command.Diagnose -> out.line(withBridge(request = null) { diagnose(it) })
             Command.Timeline -> timeline()
             Command.Tail -> tail()
@@ -784,6 +786,26 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
             }
             rows.sortWith(TimelineItem.order)
             rows.takeLast(args.limit).forEach { out.line(it.render(args.json)) }
+        }
+    }
+
+    /** Filter and limit summaries first. Only an explicit response field needs a get. */
+    private fun errors() {
+        val filter = TransactionFilter.of(args)
+        withBridge(listRequest(args.since)) { client ->
+            val dropped = client.hello.json.long("dropped") ?: 0
+            if (dropped > 0) printError(environment.stderr, BridgeSession.droppedNotice(dropped))
+            for (summary in summaries(client, filter, args.limit)) {
+                out.line(errorRow(summary.json, args.errorFields) { id ->
+                    client.send(BridgeClient.request("get").field("id", id).endObject().toString())
+                    try {
+                        client.reply().json
+                    } catch (e: CliException) {
+                        if (e.exitCode != ExitCode.NOT_FOUND) throw e
+                        null // Cleared or evicted after the list.
+                    }
+                })
+            }
         }
     }
 

@@ -8,6 +8,7 @@ import java.io.InputStreamReader
 import java.net.ServerSocket
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -34,9 +35,14 @@ class ScriptedBridgeTest {
 
     /**
      * Accepts one connection, reads the token and [requests] lines (hello plus the command's own),
-     * writes [replies] and closes. Returns the bridge file to pass as `--bridge-file`.
+     * writes [replies] and optionally answers follow-up requests on the same connection.
      */
-    private fun bridge(vararg replies: String, requests: Int = 2, verifyFirst: Boolean = false): String {
+    private fun bridge(
+        vararg replies: String,
+        requests: Int = 2,
+        verifyFirst: Boolean = false,
+        followUp: ((String) -> String)? = null,
+    ): String {
         val server = ServerSocket(0, 8, BridgeClient.LOOPBACK).also { servers += it }
         thread(isDaemon = true) {
             try {
@@ -50,6 +56,12 @@ class ScriptedBridgeTest {
                     repeat(if (verifyFirst) requests else 1 + requests) { input.readLine() }
                     socket.getOutputStream().write(replies.drop(if (verifyFirst) 1 else 0).joinToString("") { "$it\n" }.encodeToByteArray())
                     socket.getOutputStream().flush()
+                    if (followUp != null) {
+                        while (true) {
+                            val request = input.readLine() ?: break
+                            socket.getOutputStream().write((followUp(request) + "\n").encodeToByteArray())
+                        }
+                    }
                 }
             } catch (_: IOException) {
                 // Closed by tearDown.
@@ -62,6 +74,75 @@ class ScriptedBridgeTest {
 
     private fun hello(dropped: Long = 0, app: String = APP) =
         """{"type":"hello","protocol":1,"app":"$app","platform":"jvm","count":0,"dropped":$dropped}"""
+
+    @Test
+    fun errorsDefaultsToRedactedFailureSummariesWithoutFetchingBodies() {
+        val file = bridge(
+            hello(),
+            """{"type":"transaction","id":1,"state":"complete","code":200,"method":"GET","url":"https://x/ok"}""",
+            """{"type":"transaction","id":2,"state":"complete","code":503,"method":"POST","url":"https://u:private@x/pay?name=private#key","rule":7,"applied":"mock"}""",
+            """{"type":"transaction","id":3,"state":"failed","code":200,"method":"GET","url":"https://x/cart#private","error":"private"}""",
+            """{"type":"transaction","id":4,"state":"pending","code":500,"method":"GET","url":"https://x/pending"}""",
+            """{"type":"end"}""",
+        )
+        val run = runCapturing("errors", "--bridge-file", file)
+        assertEquals(ExitCode.OK, run.exitCode, run.toString())
+        assertEquals("", run.stderr)
+        assertEquals(
+            listOf(
+                """{"id":2,"method":"POST","url":"https://<redacted>@x/pay","status":503,"state":"complete","rule":7,"applied":"mock"}""",
+                """{"id":3,"method":"GET","url":"https://x/cart","status":200,"state":"failed"}""",
+            ),
+            run.lines,
+        )
+    }
+
+    @Test
+    fun errorsGetsOnlyTheNewestMatchesOnOneConnectionAndHandlesEviction() {
+        fun summary(id: Int, method: String = "POST", route: String = "pay", code: Int = 409) =
+            """{"type":"transaction","id":$id,"state":"complete","code":$code,"method":"$method","url":"https://x/$route"}"""
+        val gets = CopyOnWriteArrayList<String>()
+        val file = bridge(
+            hello(), summary(1), summary(2), summary(3),
+            summary(4, method = "GET"), summary(5, route = "other"), summary(6, code = 404),
+            """{"type":"end"}""",
+        ) { request ->
+            gets += request
+            if (gets.size == 1) """{"type":"error","code":"NOT_FOUND","message":"private"}"""
+            else """{"type":"transaction","id":3,"response":{"body":{"encoding":"utf8","truncated":false,"text":"{\"error\":\"bin_conflict\"}"}}}"""
+        }
+        val run = runCapturing(
+            "errors", "--bridge-file", file, "--fields", "id,response.error",
+            "--url", "/PAY", "--method", "post", "--status", "409", "--limit", "2",
+        )
+        assertEquals(ExitCode.OK, run.exitCode, run.toString())
+        assertEquals("", run.stderr)
+        assertEquals(listOf("""{"cmd":"get","id":2}""", """{"cmd":"get","id":3}"""), gets.toList())
+        assertEquals(
+            listOf("""{"id":2,"error":null,"errorUnavailable":"gone"}""", """{"id":3,"error":"bin_conflict"}"""),
+            run.lines,
+        )
+    }
+
+    @Test
+    fun errorsRejectsMismatchedDetailsAndKeepsFailuresPrivate() {
+        val file = bridge(
+            hello(),
+            """{"type":"transaction","id":1,"state":"complete","code":409,"method":"POST","url":"https://x/private"}""",
+            """{"type":"end"}""",
+        ) { """{"type":"transaction","id":2,"response":{"body":{"encoding":"utf8","truncated":false,"text":"{\"error\":\"private\"}"}}}""" }
+        val wrong = runCapturing("errors", "--bridge-file", file, "--fields", "response.error")
+        assertEquals(ExitCode.NOT_REACHABLE, wrong.exitCode)
+        val rejected = runCapturing("errors", "--bridge-file", bridge(hello(), """{"type":"error","code":"BAD_REQUEST","message":"private"}"""))
+        assertEquals(ExitCode.REJECTED, rejected.exitCode)
+        val invalid = runCapturing("errors", "--status", "private")
+        assertEquals(ExitCode.USAGE, invalid.exitCode)
+        for (run in listOf(wrong, rejected, invalid)) {
+            assertEquals("", run.stdout)
+            assertFalse("private" in run.stderr)
+            assertEquals("error", Json.parseToJsonElement(run.stderr).jsonObject["type"]!!.jsonPrimitive.content)
+        }
+    }
 
     @Test
     fun diagnoseDoesNotCarryOverSessionsOrEchoBridgeErrors() {
