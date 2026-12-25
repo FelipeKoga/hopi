@@ -105,8 +105,12 @@ hopi list --brief --limit 5
 ```
 
 Use `--app <id>` to select an app or `--bridge-file <path>` for JVM apps.
-The [agent skill](skills/hopi/SKILL.md) shows how to retrieve one response field by transaction ID.
-See the [token usage comparison](benchmark/cli/README.md) with filtered and unfiltered logs.
+For coding agents, [look up the transaction and filter its response](benchmark/cli/agents/README.md#one-terminal-call)
+in one terminal call. In our [32-session HTTP benchmark](benchmark/cli/agents/README.md), Claude and Codex
+averaged about 60% more tokens per task with two terminal calls for Hopi than with one for Ktor logs,
+including cache reads.
+With one terminal call per task, both models averaged under 1% more with Hopi.
+See the [agent skill](skills/hopi/SKILL.md).
 
 ### macOS viewer
 

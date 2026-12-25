@@ -1,5 +1,8 @@
 # CLI context cost on a failed checkout
 
+This benchmark counts commands and their output. For full sessions, see the
+[Claude and Codex comparison with Hopi 0.4.0](agents/README.md).
+
 **Question.** Which method and URL returned an error, with what status and JSON `.error`?
 A second question stops at the status. The answer was `POST https://example.test/checkout`,
 `503`, `"stock_unavailable"`. No customer data, model API or external HTTP server was involved.
