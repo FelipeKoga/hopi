@@ -1,9 +1,7 @@
 package dev.koga.hopi.analytics.internal
 
 import dev.koga.hopi.analytics.HopiAnalytics
-import dev.koga.hopi.analytics.HopiDispatch
 import dev.koga.hopi.api.HopiRuntimes
-import dev.koga.hopi.core.analytics.AnalyticsEvent
 import dev.koga.hopi.core.analytics.AnalyticsHook
 import dev.koga.hopi.core.analytics.AnalyticsLimits
 import dev.koga.hopi.core.analytics.AnalyticsPipeline
@@ -13,7 +11,6 @@ import dev.koga.hopi.core.start.StartConfig
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.util.Collections
-import java.util.TreeMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -25,8 +22,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** `HopiDispatch.capture` through the real runtime, queue and store. */
+/** `HopiAnalytics.destination` through the real runtime, queue and store. */
 class DispatchCaptureTest {
+    private val destination = HopiAnalytics.destination("value")
+
     @BeforeTest
     fun startClean() = reset()
 
@@ -45,15 +44,24 @@ class DispatchCaptureTest {
         val previous = System.err
         System.setErr(PrintStream(stderr, true, "UTF-8"))
         val store = try {
-            HopiDispatch.capture("early", mapOf("value" to 1), "value")
+            val purchase = HopiAnalytics.destination("value", "token", "partner_id", "_", "X-Api-Key", "partnerHeader")
+            purchase("early", mapOf("value" to 1))
             AnalyticsEntry().start(
-                HopiToolContext(StartConfig(redactedQueryParameters = listOf("partner_id", "_"), redactionDisabled = true, summaryLog = true), null),
+                HopiToolContext(
+                    StartConfig(
+                        redactedQueryParameters = listOf("partner_id", "_"),
+                        redactedHeaders = listOf("partnerHeader"),
+                        redactionDisabled = true,
+                        summaryLog = true,
+                    ),
+                    null,
+                ),
             )
             val store = assertNotNull(AnalyticsHook.pipeline).store
             val params = mapOf("value" to 2, "token" to "s3cr3t", "partner_id" to "p4rtner", "_" to "sensitive", "email" to "a@b.c")
-            HopiDispatch.capture("quiet_purchase", params, "value,token,partner_id,_")
+            purchase("quiet_purchase", params + mapOf("X-Api-Key" to "private-key", "partnerHeader" to "private-header"))
             HopiAnalytics.track("amplitude", "loud_purchase", mapOf("token" to "manual-token"))
-            // One worker, in order: once the manual line is there, the dispatcher's would be too.
+            // One worker, in order: once the manual line is there, the destination's would be too.
             await { "loud_purchase" in stderr.toString("UTF-8") }
             store
         } finally {
@@ -61,12 +69,13 @@ class DispatchCaptureTest {
         }
         val event = assertNotNull(store.get(1))
         assertEquals("app", event.provider)
-        assertEquals(mapOf<String, Any?>("value" to 2L, "token" to "<redacted>", "partner_id" to "<redacted>", "_" to "<redacted>"), event.params)
+        val secrets = listOf("token", "partner_id", "_", "X-Api-Key", "partnerHeader")
+        assertEquals(mapOf("value" to 2L) + secrets.associateWith { "<redacted>" }, event.params)
         // The manual event keeps its own rules: shown and logged as the start asked.
         assertEquals("manual-token", store.get(2)?.params?.get("token"))
         assertEquals(2, store.size)
         val log = stderr.toString("UTF-8")
-        assertTrue("analytics: 1 dispatcher call(s) before Hopi started are lost" in log, log)
+        assertTrue("analytics: 1 destination call(s) before Hopi started are lost" in log, log)
         assertFalse("track call(s)" in log, log)
         for (hidden in listOf("quiet_purchase", "s3cr3t", "p4rtner", "sensitive", "a@b.c", "early")) assertFalse(hidden in log, log)
     }
@@ -74,7 +83,7 @@ class DispatchCaptureTest {
     @Test
     fun twoEqualCallsAreTwoEvents() {
         val pipeline = register(start = true)
-        repeat(2) { HopiDispatch.capture("purchase", mapOf("value" to 1), "value") }
+        repeat(2) { destination("purchase", mapOf("value" to 1)) }
         await { pipeline.store.size == 2 }
         assertEquals(0L, pipeline.dropped)
     }
@@ -83,12 +92,12 @@ class DispatchCaptureTest {
     fun aCaptureInsideACaptureIsDroppedAndTheOuterOneIsKept() {
         val pipeline = register(start = true)
         val params = ReadHook {
-            HopiDispatch.capture("inner", mapOf("value" to 2), "value")
+            destination("inner", mapOf("value" to 2))
             HopiAnalytics.track("amplitude", "manual")
         }
-        HopiDispatch.capture("outer", params, "value")
+        destination("outer", params)
         assertEquals(1L, pipeline.dropped)
-        HopiDispatch.capture("next", emptyMap<String, Any?>(), "value")
+        destination("next", emptyMap())
         await { pipeline.store.size == 3 }
         assertEquals(listOf("manual", "outer", "next"), names(pipeline.store))
         assertEquals(1L, pipeline.dropped)
@@ -100,10 +109,10 @@ class DispatchCaptureTest {
         val reading = CountDownLatch(1)
         val release = CountDownLatch(1)
         val slow = thread {
-            HopiDispatch.capture("slow", ReadHook { reading.countDown(); release.await(5, TimeUnit.SECONDS) }, "value")
+            destination("slow", ReadHook { reading.countDown(); release.await(5, TimeUnit.SECONDS) })
         }
         assertTrue(reading.await(5, TimeUnit.SECONDS))
-        HopiDispatch.capture("other", mapOf("value" to 1), "value")
+        destination("other", mapOf("value" to 1))
         await { pipeline.store.size == 1 }
         release.countDown()
         slow.join(5_000)
@@ -115,9 +124,9 @@ class DispatchCaptureTest {
     @Test
     fun anErrorWhileReadingIsCountedAndTheThreadCapturesAgain() {
         val pipeline = register(start = true)
-        HopiDispatch.capture("broken", ReadHook { throw StackOverflowError("app map") }, "value")
+        destination("broken", ReadHook { throw StackOverflowError("app map") })
         assertEquals(1L, pipeline.dropped)
-        HopiDispatch.capture("next", mapOf("value" to 1), "value")
+        destination("next", mapOf("value" to 1))
         await { pipeline.store.size == 1 }
         assertEquals(listOf("next"), names(pipeline.store))
     }
@@ -126,6 +135,7 @@ class DispatchCaptureTest {
     @Test
     fun aMapInAccessOrderIsLeftAsItWas() {
         val pipeline = register(start = true)
+        val purchase = HopiAnalytics.destination("currency", "value", "token", "absent")
         val wrappers = listOf<(Map<String, Any?>) -> Map<String, Any?>>(
             { it }, { Collections.unmodifiableMap(it) }, { Collections.synchronizedMap(it) }, { object : Map<String, Any?> by it {} },
         )
@@ -134,7 +144,7 @@ class DispatchCaptureTest {
             source.putAll(linkedMapOf("value" to 1, "token" to "s3cr3t", "currency" to "EUR", "email" to "a@b.c"))
             val open = source.entries.iterator()
             open.next()
-            HopiDispatch.capture("purchase", wrap(source), "currency,value,token,absent")
+            purchase("purchase", wrap(source))
             // The iterator the app had open goes on, over the same order.
             assertEquals(listOf("token", "currency", "email"), open.asSequence().map { it.key }.toList(), "wrapper $index")
             assertEquals(listOf("value", "token", "currency", "email"), source.keys.toList(), "wrapper $index")
@@ -146,22 +156,26 @@ class DispatchCaptureTest {
     }
 
     @Test
-    fun aMapWhoseKeysAreNotStringsKeepsTheNameOnly() {
+    fun byDefaultOnlyTheNameIsCapturedAndTheMapIsNeverRead() {
         val pipeline = register(start = true)
-        HopiDispatch.capture("sorted", TreeMap(mapOf(1 to "one")), "value")
+        val params = object : AbstractMap<String, Any?>() {
+            override val entries: Set<Map.Entry<String, Any?>> get() = error("read")
+        }
+        HopiAnalytics.destination()("purchase", params)
         await { pipeline.store.size == 1 }
-        val event: AnalyticsEvent = assertNotNull(pipeline.store.get(1))
+        val event = assertNotNull(pipeline.store.get(1))
+        assertEquals("app", event.provider)
+        assertEquals("purchase", event.name)
         assertTrue(event.params.isEmpty())
-        assertFalse(event.partial, "the call had no such field")
+        assertFalse(event.partial)
     }
 
     @Test
-    fun aFullQueueAndAnInvalidListAreCounted() {
+    fun callsToAFullQueueAreCounted() {
         val pipeline = register(start = false)
-        HopiDispatch.capture("invalid", mapOf("value" to 1), "value, currency")
-        assertEquals(1L, pipeline.dropped)
-        repeat(AnalyticsLimits.QUEUE_ITEMS + 2) { HopiDispatch.capture("purchase", null, "") }
-        assertEquals(3L, pipeline.dropped)
+        val namesOnly = HopiAnalytics.destination()
+        repeat(AnalyticsLimits.QUEUE_ITEMS + 2) { namesOnly("purchase", emptyMap()) }
+        assertEquals(2L, pipeline.dropped)
     }
 
     /** The caller may change its map as soon as the call returns. */
@@ -169,7 +183,7 @@ class DispatchCaptureTest {
     fun theCallersMapIsNotKept() {
         val pipeline = register(start = false)
         val params = hashMapOf<String, Any?>("value" to "before")
-        HopiDispatch.capture("purchase", params, "value")
+        destination("purchase", params)
         params["value"] = "after"
         pipeline.start()
         await { pipeline.store.size == 1 }

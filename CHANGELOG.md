@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
-- Debug builds can [observe an existing analytics dispatcher](docs/GUIDE.md#observe-an-app-dispatcher) on Android, Kotlin/Native and Swift (experimental). Choose a method after consent and the keys to inspect. `hopi events` and the viewer show one record per observed call, even when the method calls several providers.
+- [`HopiAnalytics.destination(...)`](docs/GUIDE.md#analytics-events) registers with a Kotlin analytics service in Debug. The app chooses which fields to share. Android and iOS can use the same Kotlin registration, with [iOS startup in Kotlin](docs/GUIDE.md#start-ios-from-kotlin).
 - Opt in to [Firebase Analytics capture](docs/GUIDE.md#analytics-events) in Android and iOS debug builds with `hopi { analytics { firebase.set(true) } }` and `hopi-analytics`. Existing `logEvent` calls appear in the CLI and macOS viewer.
 
 ## [0.3.0] - 2026-12-24

@@ -112,11 +112,11 @@ Built, not released. A live, readable list of the analytics events of the curren
 developer sees them without a provider's console. It shows events; it does not validate them, and it
 reads no traffic (the owner's decisions). Design and measurements in
 `docs/design/analytics-debugger.md`.
-- **Capture.** Opt in to observing Firebase's public `logEvent` in Android and iOS Debug builds.
-  Other providers use `HopiAnalytics.track(provider, name, params, extras)` from Debug code.
-  Both paths use the same `hopi-analytics` runtime.
-- **Output.** The macOS viewer, an NDJSON log line and `hopi events --json`, all with parameter
-  values, which can contain personal data.
+- **Capture.** In Android and iOS Debug builds, register a [Kotlin destination](GUIDE.md#register-a-kotlin-destination)
+  with the app's analytics service, opt in to Firebase's public `logEvent` or record events
+  manually with `HopiAnalytics.track`. All three use the same `hopi-analytics` runtime.
+- **Output.** The macOS viewer and `hopi events --json` share the same parameter values, which
+  can contain personal data. Only Firebase and manual capture support summary log lines.
 
 ### Log viewer
 Built, not released. The app's log lines next to its requests and analytics events, on one time

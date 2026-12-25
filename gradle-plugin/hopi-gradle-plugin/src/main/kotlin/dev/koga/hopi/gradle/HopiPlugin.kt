@@ -42,12 +42,8 @@ public class HopiPlugin : Plugin<Project> {
             // Before HopiKmp loads any of the Kotlin plugin's types, which an older one may lack.
             KotlinPluginFloor.check(project)
             HopiKmp.configure(project, extension)
-            configureSwiftObserver(project, extension)
         }
         project.afterEvaluate {
-            if (extension.analytics.swift != null && extension.iosDeclared == null) {
-                throw GradleException("Hopi: observeSwift belongs in the Kotlin Multiplatform framework module.")
-            }
             if (!applied) {
                 throw GradleException(
                     "apply io.github.felipekoga.hopi to the Android application module (com.android.application) or to a Kotlin " +

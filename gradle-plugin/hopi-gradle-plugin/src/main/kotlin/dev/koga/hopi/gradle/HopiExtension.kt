@@ -13,7 +13,7 @@ import org.gradle.api.tasks.Nested
  * [network] and performance monitors in [perf].
  *
  * In a KMP module the debug-only `Hopi` passes these settings to `Hopi.start` on iOS.
- * Enclose the Swift call in the same debug condition. Release has no generated entry point.
+ * Call it from a Debug-only iOS Kotlin source or a Debug Swift host. Release has no generated entry point.
  */
 public abstract class HopiExtension {
     /**
@@ -80,7 +80,7 @@ public abstract class HopiExtension {
         action.execute(perf)
     }
 
-    /** Enable manual events or select one automatic source, a dispatcher or Firebase. */
+    /** Opt in to manual analytics events or Firebase observation with `analytics { firebase.set(true) }`. */
     @get:Nested
     public abstract val analytics: HopiAnalyticsExtension
 

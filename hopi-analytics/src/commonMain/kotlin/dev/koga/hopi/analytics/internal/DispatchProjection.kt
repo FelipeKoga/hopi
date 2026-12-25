@@ -3,20 +3,19 @@ package dev.koga.hopi.analytics.internal
 import dev.koga.hopi.core.analytics.AnalyticsEvent
 import dev.koga.hopi.core.analytics.AnalyticsLimits
 import dev.koga.hopi.core.analytics.AnalyticsRedaction
+import dev.koga.hopi.core.redact.Redactor
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 /**
- * Turns one call of the app's dispatcher into an event of provider `app`, on the caller's thread.
+ * Turns one call to the destination into an event of provider `app` on the caller's thread.
  *
- * The app's map is walked, never looked up, so it stays as it was ([dispatchEntries]). A value is read
- * only for a selected field that names no credential; a credential's shows as
- * [AnalyticsLimits.REDACTED], and the start's `unsafeDisableRedaction()` does not reach here. Of any
- * other entry only the key is seen, compared when it is a string. The walk ends once every field is
- * found, or at [MAX_SCANNED] entries or [MAX_READ_TIME]. A value is kept only when it is a scalar
- * (string, boolean, integer or floating-point number, null, and Foundation's equivalents); nothing is
- * asked of any other object. The strings are then cut to the bounds of [AnalyticsCopy].
+ * Iterating entries preserves access order in the app's map ([dispatchEntries]). Only selected
+ * fields are read. For credential keys, the destination writes [AnalyticsLimits.REDACTED] without
+ * reading the value, even after `unsafeDisableRedaction()`. The scan stops once every field is
+ * found, or at [MAX_SCANNED] entries or [MAX_READ_TIME]. Only scalar values are kept (strings,
+ * booleans, numbers, null and their Foundation equivalents). [AnalyticsCopy] bounds string length.
  *
  * A field left out because of its type or a failing read marks the event partial, and so does a walk
  * that ended before every field was found; a field the call did not have does not.
@@ -27,22 +26,22 @@ internal class DispatchProjection(
 ) {
     // Preserve the original redaction policy for complete keys, including separator-only names
     // such as "_". An empty normalized key must not match a segment of an unrelated field.
-    private val wholeKeys = AnalyticsRedaction(credentialKeys, enabled = true)
+    private val wholeKeys = AnalyticsRedaction(credentialKeys + Redactor.DEFAULT_HEADERS, enabled = true)
     private val credentials = AnalyticsRedaction(
-        credentialKeys.map { it.replace(".", "") }.filter { it.any(Char::isLetterOrDigit) },
+        credentialKeys.map { it.replace(".", "") }.filter { it.any(Char::isLetterOrDigit) } + Redactor.DEFAULT_HEADERS,
         enabled = true,
     )
 
-    /** The last list seen: each instrumented dispatcher passes one constant, and an app rarely has two. */
+    /** The same destination reuses its field list across calls. */
     @Volatile
     private var lastSelection: Selection? = null
 
     /** The event, or null, with nothing read, when [fields] is not a valid list. */
-    fun event(name: String?, params: Map<*, *>?, fields: String, timeMs: Long): AnalyticsEvent? {
+    fun event(name: String, params: Map<*, *>, fields: String, timeMs: Long): AnalyticsEvent? {
         val selection = selection(fields) ?: return null
         val kept = LinkedHashMap<String, Any?>()
-        val complete = params == null || selection.fields.isEmpty() || project(params, selection, kept)
-        val copy = AnalyticsCopy.event(PROVIDER, name ?: NO_NAME, kept, emptyMap(), timeMs)
+        val complete = selection.fields.isEmpty() || project(params, selection, kept)
+        val copy = AnalyticsCopy.event(PROVIDER, name, kept, emptyMap(), timeMs)
         if (complete) return copy
         return AnalyticsEvent(copy.seq, copy.timeMs, copy.provider, copy.name, copy.params, copy.extras, partial = true, copy.approxBytes)
     }
@@ -125,7 +124,6 @@ internal class DispatchProjection(
 
     private companion object {
         const val PROVIDER = "app"
-        const val NO_NAME = "<null>"
 
         /** Entries of the app's map looked at, as many as a manual event keeps. */
         const val MAX_SCANNED = AnalyticsLimits.MAX_ENTRIES
@@ -140,7 +138,7 @@ private const val MAX_FIELD_CHARS = 64
 
 /**
  * The names in [csv], or null when it is not exactly 0 to 32 names of `[A-Za-z_][A-Za-z0-9_.-]{0,63}`
- * separated by commas. The build validates the list; a wrong one here selects nothing.
+ * separated by commas. The destination validates the list before joining the names.
  */
 internal fun dispatchFields(csv: String): List<String>? {
     if (csv.isEmpty()) return emptyList()

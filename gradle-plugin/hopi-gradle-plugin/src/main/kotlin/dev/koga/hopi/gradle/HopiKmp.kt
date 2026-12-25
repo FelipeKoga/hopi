@@ -88,19 +88,24 @@ internal object HopiKmp {
         fun addTools(sourceSet: KotlinSourceSet) {
             project.configurations.getByName(sourceSet.apiConfigurationName).dependencies.addAllLater(tools)
         }
-        kotlin.sourceSets.matching { it.name == "iosMain" }.configureEach { addTools(it) }
+        // Code in iosMain cannot call a declaration owned by iosSimulatorArm64Main or
+        // iosArm64Main. Use the shared source set as soon as KGP creates it, even when
+        // the default hierarchy is applied late. Single-target builds may have no iosMain.
+        val setup = generate.flatMap { it.outputDirectory }
+        val leafSetup = project.files(setup)
+        kotlin.sourceSets.matching { it.name == "iosMain" }.configureEach {
+            addTools(it)
+            it.kotlin.srcDir(setup)
+            leafSetup.setFrom(emptyList<Any>())
+        }
         // With just one iOS target Kotlin can omit the intermediate iosMain source set.
         // Wait for the module to declare its targets and source-set hierarchy.
         project.afterEvaluate {
-            val ios = kotlin.targets.withType(KotlinNativeTarget::class.java).filter { it.konanTarget.family == Family.IOS }
             if (extension.iosDebug && extension.enabled.get()) {
                 extension.analytics.warnIfMissing(project, analyticsDeclared.get(), "iOS Debug")
-                if (ios.isNotEmpty() && extension.iosRuntime.get() && analytics.get()) {
-                    extension.analytics.dispatcherOrNull()?.let { HopiIosObserver.configure(project, ios, it) }
-                }
             }
             if (kotlin.sourceSets.findByName("iosMain") == null) {
-                ios.forEach {
+                kotlin.targets.withType(KotlinNativeTarget::class.java).filter { it.konanTarget.family == Family.IOS }.forEach {
                     addTools(it.compilations.getByName("main").defaultSourceSet)
                 }
             }
@@ -109,10 +114,8 @@ internal object HopiKmp {
         kotlin.targets.withType(KotlinNativeTarget::class.java).configureEach { target ->
             val ios = target.konanTarget.family == Family.IOS
             if (ios) {
-                // Kotlin can create iosMain after afterEvaluate. Attach the generated file to
-                // exactly one source set per compilation, independent of the hierarchy's timing.
                 target.compilations.matching { it.name == "main" }.configureEach { compilation ->
-                    compilation.defaultSourceSet.kotlin.srcDir(generate.flatMap { it.outputDirectory })
+                    compilation.defaultSourceSet.kotlin.srcDir(leafSetup)
                 }
                 target.binaries.withType(Framework::class.java).configureEach { framework ->
                     if (framework.buildType == NativeBuildType.DEBUG) {

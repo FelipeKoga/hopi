@@ -14,15 +14,19 @@ android {
     }
 }
 
+androidComponents.onVariants { variant ->
+    val folder = if (variant.buildType == "debug") "inspected" else "regular"
+    variant.sources.kotlin?.addStaticSourceDirectory("../shared/src/$folder/kotlin")
+}
+
 dependencies {
     implementation(project(":compat:dispatcher:shared"))
+    debugImplementation(project(":hopi-api"))
     debugImplementation(project(":hopi-analytics"))
 }
 
 hopi {
     redactQueryParameters("internalId")
-    analytics {
-        observe(providers.gradleProperty("probe.target").getOrElse("dev.example.flow.Checkout.dispatch"), "value", "currency", "token", "internalId")
-        if (providers.gradleProperty("probe.observe").orNull == "false") enabled.set(false)
-    }
+    redactHeaders("clientRef")
+    analytics { enabled.set(providers.gradleProperty("probe.analytics").map(String::toBoolean).orElse(true)) }
 }

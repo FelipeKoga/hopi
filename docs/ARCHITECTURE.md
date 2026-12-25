@@ -73,7 +73,7 @@ each of its stages changed.)
 | `hopi-network`   | core; ktor-client-core and hopi-ktor `compileOnly` (Android and the JVM) | The network runtime: automatic OkHttp and `HttpURLConnection` capture on Android and URLSession capture on iOS, with their rules and the network tool of each platform, plus the Ktor plugin's recorder on Android and the JVM (`androidAndJvmMain`), which the network tool registers when the app has `hopi-ktor`. The app names it as `debugImplementation`, in an Android app module (it brings core as `api` there) or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
 | `hopi-perf`      | core                                 | The performance monitors (frames, hangs, CPU, memory; docs/design/perf-monitors.md), each off by default, and the runtime behind `hopi-api`'s `HopiPerf` (`ApiPerf`), which perf's tool registers; Android and iOS monitors, CPU and memory on the JVM. The app names it as `debugImplementation`, optionally, in an Android app module (it brings core as `api` there) or a KMP shared module, where `hopi-start` brings it to Debug frameworks; `hopi-start` brings it to JVM apps |
 | `hopi-a11y`      | core                                 | The accessibility audit (docs/design/accessibility-audit.md): walks the platform accessibility tree of the focused Activity (Android, API 34+) or of the app's windows (iOS, UIAccessibility) when the bridge asks. The app names it as `debugImplementation`, optionally, in an Android app module or a KMP module for iOS, where `hopi-start` starts it (`HopiStartConfig.a11y`). `android`, `iosArm64`, `iosSimulatorArm64` |
-| `hopi-analytics` | core                                 | [Analytics debugger](design/analytics-debugger.md) behind `HopiAnalytics.track`, optional Firebase capture and app dispatcher observation. Off by default. Dispatcher events enter the same bounded pipeline without a summary log. The app declares `debugImplementation` in the Android app or KMP shared module. `hopi-start` brings it to Debug frameworks and JVM apps. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
+| `hopi-analytics` | core                                 | [Analytics debugger](design/analytics-debugger.md) behind `HopiAnalytics.destination`, `HopiAnalytics.track` and optional Firebase capture. Off by default. Destination events enter the same bounded pipeline without a summary log. The app declares `debugImplementation` in the Android app or KMP shared module. `hopi-start` brings it to Debug frameworks and JVM apps. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
 | `hopi-logs`      | core                                 | The log viewer (docs/design/logs-viewer.md): the platforms' log sources (logcat, the standard streams) and the runtime behind `hopi-api`'s `HopiLogs`, off by default. Named and brought as `hopi-analytics` is. `android`, `jvm`, `iosArm64` and `iosSimulatorArm64` |
 | `hopi-connect`   | core (JVM), kotlinx-serialization    | Host side of the bridge: targets (adb, simulators, iPhones over USB), `bridge.json`, bridge client, `BridgeDecoder`, `SessionExport` (HAR and NDJSON) (all `@HopiInternalApi`) |
 | `hopi-cli`       | connect, core (JVM)                  | Host CLI for developers and AI agents                      |
@@ -172,7 +172,7 @@ it, once per process, on a background thread: the install path only spawns that 
 `agentBridge = false` never touches the hook.
 
 `hopi-start`, the iOS start since the runtime-split plan's stage 6 and the JVM start since its
-stage 10 (call once, first thing at startup; on iOS through the `Hopi.shared.start()` the
+stage 10 (call once at startup, on iOS through the `dev.koga.hopi.setup.Hopi.start()` the
 `io.github.felipekoga.hopi` plugin generates in a Debug build only, which calls it with the `hopi { }` block, see
 "Selecting the runtimes in a KMP project"; on the JVM first in `main`, before building any `HttpClient`, from the desktop
 app's module or a KMP module's `jvmMain`, since `hopi-start` has no Android target):
@@ -428,7 +428,7 @@ choice for the module's own build logic, such as a source folder for Kotlin that
 | --- | --- | --- |
 | `iosMain` (with a single iOS target and no `iosMain`, that target's own source set) | `hopi-api` and `hopi-start` as `api` | nothing |
 | Debug frameworks' exports | both | nothing |
-| `generateHopiSetup` | writes `dev.koga.hopi.setup.Hopi` once for each iOS target to compile | writes nothing and clears a previous Debug build's output |
+| `generateHopiSetup` | generates `dev.koga.hopi.setup.Hopi` in `iosMain` or the single iOS target's main source set | writes nothing and clears a previous Debug build's output |
 | `commonMain`, Android and JVM targets | nothing | nothing |
 
 `hopi-start` brings the runtimes (with `hopi-core`), whatever was
@@ -438,7 +438,10 @@ with the module's `hopi { }` block (the store's caps, redaction, `summaryLog`, `
 `persistRules`, `network { rules }` and `perf { remoteControl }`; the other settings are Android's) and
 one flag per tool set from the declared runtimes.
 
-Swift's one call sits inside the matching condition:
+For [Kotlin startup](GUIDE.md#start-ios-from-kotlin), the app calls `dev.koga.hopi.setup.Hopi.start()`
+once from Kotlin sources selected by `hopi.iosRuntime`. The iOS host calls its existing app entry
+point in both configurations. If the host needs an earlier Swift startup, put its call inside
+the matching condition instead:
 
 ```swift
 #if DEBUG
@@ -2043,12 +2046,14 @@ pipelined with it); `UNSUPPORTED` when `hello` said `"rules":false`:
 {"cmd":"tail","since":0,"rules":true}     // as `tail`, plus {"type":"rules","rev":N} whenever the rule set changes
 ```
 
-An opt-in app dispatcher observer records one call at a configured, already authorized
-method boundary before fan-out. Its source is `app`. It checks neither SDK delivery nor
-consent inside the method. Only an explicitly selected Debug build may insert the hook.
-The hook projects selected scalar fields before queueing, never sends these events to
-the summary log and uses the existing analytics store and protocol. Configure a single
-observation path per flow to avoid duplicate Firebase events.
+In a Debug build the app can register `HopiAnalytics.destination(...)` alongside its
+other analytics destinations. The caller checks consent before distributing events.
+The Kotlin callback records each call as provider `app`, projects selected scalar fields
+before queueing and omits the summary log. It reuses the existing analytics store and
+protocol. The callback cannot confirm delivery to another destination. The iOS startup
+source belongs to `iosMain` when available, so a Debug-only Kotlin factory can call
+`dev.koga.hopi.setup.Hopi.start()` before registration. The regular factory has no Hopi
+dependency. Use only one capture path per flow to avoid duplicate Firebase events.
 
 Analytics commands (docs/design/analytics-debugger.md), accepted only after `hello`; `UNSUPPORTED`
 when no analytics runtime started. `hello` carries `"analytics":true|false` (absent on an older app,

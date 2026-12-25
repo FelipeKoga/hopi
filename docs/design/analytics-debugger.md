@@ -14,29 +14,27 @@ no validation: no provider limits, no rules, no violations.
 
 - **Session** means one run of the app process. A restart starts an empty list.
 - Debug builds only, off by default, observe only: Hopi sends nothing and changes nothing.
-- Surfaces: realtime log line, bridge and `hopi events`, the macOS viewer. No in-app screen.
+- The macOS viewer and `hopi events` read the same events over the bridge. Manual and Firebase
+  events can also appear in the device log. No in-app screen.
 
 ## Capture
 
 The debugger records arguments at the time of a call. It cannot establish delivery to a provider.
 
-### App dispatcher
+### Kotlin destination
 
-The [dispatcher option](../GUIDE.md#observe-an-app-dispatcher) records a call to an existing
-method after the app has authorized it. The app chooses this boundary. The observer cannot infer
-permission from a method signature or see a consent decision made later inside an SDK.
+Register [`HopiAnalytics.destination(...)`](../GUIDE.md#register-a-kotlin-destination) once alongside
+the app's existing analytics destinations. The service checks consent before distribution and passes
+a name and a map to the callback. Hopi records each call as provider `app`. Two identical purchases
+remain two events. Keep this registration in Kotlin sources shared by the Android Debug application
+and the enabled iOS Debug framework. On iOS, start Hopi from Kotlin before creating the service.
 
-On Android the plugin instruments the implementation once and checks the resulting class across
-the app and its dependencies. On iOS a compiler plugin in the build tool's jar instruments only
-the selected Kotlin/Native compilation. For a Swift dispatcher, the build instead parses the app's
-file and emits an instrumented copy for Debug. No runtime method replacement is needed for Swift.
-
-Each path calls `HopiDispatch.capture`. Swift projects the selected fields before bridging to Kotlin.
-The runtime scans keys without reordering access-ordered maps, reads selected scalar fields, masks
-credentials before enqueueing and reuses the analytics pipeline without its summary log. Refusing a
-reentrant observation, a failed copy or a full queue increments the loss counter. It leaves the
-app's own call in place. Two identical calls remain two events. The [consumer fixtures](../../compat/dispatcher/README.md)
-cover the three paths and the Release artifacts.
+The callback validates the key list once. A bounded projection scans the map without reordering
+access-ordered maps and reads only selected scalar values. The destination masks credential fields,
+the default credential headers and custom redaction keys before enqueueing, even if other tools
+have redaction turned off. The queue skips the summary log for these events. Reentrant capture,
+failed copies and full queues count as losses. The [consumer fixture](../../compat/dispatcher/README.md)
+checks the service with analytics on and off and verifies that Release contains no Hopi.
 
 ### Firebase Analytics on mobile
 
@@ -160,10 +158,11 @@ the app has no analytics runtime, 3 for a missing `SEQ`.
 
 ## Privacy
 
-**Parameter values are shown on every surface: log lines, bridge, CLI and viewer. They can contain
-personal data, and device logs can be read by anyone with access to the device's debug tools.**
+The CLI and the viewer read the same parameter values. Both can receive personal data. The
+`events.tail` command used by the viewer is also available to agents. The CLI's
+`timeline --source analytics` omits parameters and extras, but still shows provider and event names.
 
-- Credential values are redacted before an event is stored, so no surface has them; they show as
+- By default, Hopi masks recognized credentials before storing events. They show as
   `<redacted>`, as in HTTP records. The keys are `Redactor.DEFAULT_BODY_FIELDS` **without
   `sessionid`**, plus `api_secret`. Matching is on the whole key, ignoring case, `_` and `-`, at any
   depth, in params and extras.
@@ -180,10 +179,12 @@ personal data, and device logs can be read by anyone with access to the device's
   a login token.
 - Configured `redactedQueryParameters` count too, as they do for HTTP bodies, `session_id` included
   when the app lists it. There is no separate analytics key list.
-- `unsafeDisableRedaction()` applies here too.
+- `unsafeDisableRedaction()` affects manual and Firebase events. The Kotlin destination always
+  masks credential keys, including default and configured headers, before reading their values.
 - Redaction is by key and covers credentials, not personal data in general. A secret under an
   innocent key, or inside a value, a provider or an event name, is not caught.
-- Memory only, nothing written to disk, nothing sent off the device but over the bridge.
+- The event store lives in memory. With summary logging enabled, manual and Firebase events
+  also reach the device log. Kotlin destination events skip it.
 
 ## Modules and wiring
 
@@ -192,7 +193,7 @@ personal data, and device logs can be read by anyone with access to the device's
 | `HopiAnalytics`, runtime interface, `HopiRuntimes.analytics` slot | `hopi-api`, package `dev.koga.hopi.analytics` |
 | Queue, ring buffer, redaction, JSON and log lines | `hopi-core`, package `core.analytics` |
 | The runtime: bounded copy and the tool entry | `hopi-analytics` (Android, iosArm64, iosSimulatorArm64, JVM), package `dev.koga.hopi.analytics.internal` |
-| Switches | `analytics { enabled.set(true) }` for manual calls. Select one optional observer with `observe(...)`, `observeSwift(...)` or `firebase.set(true)`. |
+| Switches | `analytics { enabled.set(true) }` for Kotlin destinations or manual events. `firebase.set(true)` additionally captures Firebase calls. Use a single integration per flow. |
 | Android | `debugImplementation` of `hopi-analytics` |
 | iOS and JVM Debug builds: brought in by `hopi-start`, off until configured | `hopi-start`, `HopiStartConfig.analytics` |
 | `hopi events` | `hopi-cli`, client in `hopi-connect` |

@@ -28,12 +28,20 @@ dependencies {
 
 hopi {
     redactQueryParameters("internalId")
-    analytics {
-        if (providers.gradleProperty("probe.swift").orNull == "true") {
-            observeSwift("../iosApp/NativeCheckout.swift", "CheckoutKit", "NativeCheckout.dispatch", "value", "currency", "token", "internalId")
-        } else {
-            observe(providers.gradleProperty("probe.target").getOrElse("dev.example.flow.Checkout.dispatch"), "value", "currency", "token", "internalId")
+    redactHeaders("clientRef")
+    analytics { enabled.set(providers.gradleProperty("probe.analytics").map(String::toBoolean).orElse(true)) }
+}
+
+val inspected = hopi.iosRuntime.get()
+kotlin {
+    sourceSets {
+        iosMain {
+            if (inspected) {
+                kotlin.srcDir("src/inspected/kotlin")
+                kotlin.srcDir("src/iosInspected/kotlin")
+            } else {
+                kotlin.srcDir("src/regular/kotlin")
+            }
         }
-        if (providers.gradleProperty("probe.observe").orNull == "false") enabled.set(false)
     }
 }

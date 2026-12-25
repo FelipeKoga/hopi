@@ -12,7 +12,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 
 class DispatchProjectionTest {
-    private fun event(params: Map<*, *>?, fields: String, name: String? = "purchase", keys: List<String> = emptyList()): AnalyticsEvent =
+    private fun event(params: Map<*, *>, fields: String, name: String = "purchase", keys: List<String> = emptyList()): AnalyticsEvent =
         assertNotNull(DispatchProjection(keys).event(name, params, fields, 7))
 
     @Test
@@ -56,6 +56,7 @@ class DispatchProjectionTest {
     @Test
     fun defaultCustomAndDottedCredentialsAreMasked() {
         val names = listOf(
+            "X-Api-Key", "X-Auth-Token", "Set-Cookie", "metadata.X.Access.Token", "Cookie",
             "token", "Access-Token", "apiKey", "api_secret", "authorization", "partner_id",
             "user.password", "password.value", "api.key", "user.api.key", "a.PartnerId",
         )
@@ -70,6 +71,7 @@ class DispatchProjectionTest {
         val names = listOf(
             "user.api.key.value", "private.key.data", "private.key", "a.b.client.secret.c.d", "x.api..key.y", "auth.Api-Key.v1",
             "login.access.token.expires", "my.partner.id.value", "partnerId.raw", "session.id",
+            "X-Api-Key", "X-Auth-Token", "Set-Cookie", "meta.X.Api.Key",
         )
         val params = SpyMap(names.associateWith { "secret" })
         val event = event(params, names.joinToString(","), keys = listOf("partner.id", "session_id", "", "-", "."))
@@ -174,14 +176,6 @@ class DispatchProjectionTest {
         val event = event(params, "bad,good")
         assertEquals(mapOf<String, Any?>("good" to 2L), event.params)
         assertTrue(event.partial)
-    }
-
-    @Test
-    fun aNullNameOrMapIsStillAnEvent() {
-        val event = event(null, "value", name = null)
-        assertEquals("<null>", event.name)
-        assertTrue(event.params.isEmpty())
-        assertFalse(event.partial)
     }
 
     @Test

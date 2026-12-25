@@ -100,22 +100,6 @@ val generatePluginVersion = tasks.register<GeneratePluginVersion>("generatePlugi
 }
 kotlin.sourceSets.named("main") { kotlin.srcDir(generatePluginVersion.flatMap { it.outputDirectory }) }
 
-// Only Kotlin/Native loads this jar. Keep its compiler API and newer Kotlin metadata out of
-// the classes Gradle loads, and distribute it as a resource of the existing plugin.
-val iosObserver = sourceSets.create("iosObserver")
-val iosObserverTest = sourceSets.create("iosObserverTest")
-val iosObserverJar = tasks.register<Jar>("iosObserverJar") {
-    archiveFileName.set("hopi-ios-observer.jar")
-    destinationDirectory.set(layout.buildDirectory.dir("iosObserver"))
-    from(iosObserver.output)
-}
-tasks.processResources {
-    from(iosObserverJar) { into("dev/koga/hopi/gradle") }
-}
-tasks.named<Jar>("sourcesJar") {
-    from(iosObserver.allSource) { into("iosObserver") }
-}
-
 val functionalTest: SourceSet = sourceSets.create("functionalTest")
 gradlePlugin.testSourceSets(functionalTest)
 
@@ -128,11 +112,6 @@ dependencies {
     compileOnly(libs.floor.kgp)
     compileOnly(libs.floor.asm)
     compileOnly(kotlin("stdlib"))
-    "iosObserverCompileOnly"(kotlin("stdlib"))
-    "iosObserverCompileOnly"(kotlin("compiler-embeddable"))
-    "iosObserverTestImplementation"(kotlin("stdlib"))
-    "iosObserverTestImplementation"(kotlin("compiler-embeddable"))
-    "iosObserverTestImplementation"(kotlin("test-junit"))
     testImplementation(kotlin("stdlib"))
     testImplementation(libs.kotlin.test)
     testImplementation(gradleApi())
@@ -159,17 +138,7 @@ val floorJars: Map<String, FileCollection> = mapOf(
     "agpApiFloor" to floorJar(libs.floor.agp.plugin.api),
 )
 
-// Run the real compiler in isolation from the Gradle API and Gradle's own Kotlin libraries.
-val testIosObserver = tasks.register<Test>("testIosObserver") {
-    testClassesDirs = iosObserverTest.output.classesDirs
-    classpath = iosObserverTest.runtimeClasspath
-    val jar = iosObserverJar.flatMap { it.archiveFile }
-    inputs.file(jar).withNormalizer(ClasspathNormalizer::class).withPropertyName("observerJar")
-    jvmArgumentProviders += CommandLineArgumentProvider { listOf("-Dhopi.observerJar=${jar.get().asFile}") }
-}
-
 tasks.test {
-    dependsOn(testIosObserver)
     systemProperty("hopi.repositoryProperties", layout.projectDirectory.file("../../gradle.properties").asFile.absolutePath)
     val jars = floorJars
     for ((name, jar) in jars) inputs.files(jar).withNormalizer(ClasspathNormalizer::class).withPropertyName(name)

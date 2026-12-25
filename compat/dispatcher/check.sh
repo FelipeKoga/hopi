@@ -10,7 +10,6 @@ android=:compat:dispatcher:androidApp
 shared=:compat:dispatcher:shared
 debug="$shared:linkDebugFrameworkIosSimulatorArm64"
 apk="$probe/androidApp/build/outputs/apk/debug/androidApp-debug.apk"
-generated="$probe/shared/build/generated/hopi/swift/ObservedDispatcher.swift"
 
 build_app() {
     local scheme=$1 mode=$2 destination="generic/platform=iOS"
@@ -24,39 +23,33 @@ save_app() {
     ditto "$probe/iosApp/build/Build/Products/Debug-iphonesimulator/$app" "$artifacts/$2/$app"
 }
 
-# A clean Debug build with no instrumentation. Xcode still compiles the same file reference.
-"${gradle[@]}" -Phopi.enabled=true -Pprobe.observe=false -Pprobe.swift=true "$debug" "$android:assembleDebug"
-cmp "$generated" "$probe/iosApp/NativeCheckout.swift"
-cp "$apk" "$artifacts/off/dispatcher.apk"
+# Both builds use an identical SwiftUI host. Only the Kotlin source sets and tool settings change.
+if grep -iEq 'hopi|analytics|#if' "$probe/iosApp/App.swift"; then
+    echo 'The iOS host must not configure Hopi or switch behavior between variants' >&2
+    exit 1
+fi
 (cd "$probe/iosApp" && xcodegen generate)
-for scheme in KotlinProbe SwiftProbe; do
-    build_app "$scheme" Debug
-    save_app "$scheme" off
+for mode in off on; do
+    enabled=false
+    if [[ $mode == on ]]; then enabled=true; fi
+    "${gradle[@]}" -Phopi.enabled=true "-Pprobe.analytics=$enabled" "$debug" "$android:assembleDebug"
+    cp "$apk" "$artifacts/$mode/dispatcher.apk"
+    build_app KotlinProbe Debug
+    save_app KotlinProbe "$mode"
 done
 
-# Each iOS Debug path uses the same framework location. Link each app before switching.
-"${gradle[@]}" -Phopi.enabled=true "$debug" "$android:assembleDebug"
-build_app KotlinProbe Debug
-save_app KotlinProbe on
-cp "$apk" "$artifacts/on/dispatcher.apk"
-"${gradle[@]}" -Phopi.enabled=true -Pprobe.swift=true "$debug"
-build_app SwiftProbe Debug
-save_app SwiftProbe on
-
-# Compile a Release framework on the same simulator target as Debug and one for device.
-"${gradle[@]}" "$shared:linkReleaseFrameworkIosSimulatorArm64" "$shared:linkReleaseFrameworkIosArm64" \
+# Switch to both Release targets without cleaning. Android builds without shrinking.
+"${gradle[@]}" -Phopi.enabled=false "$shared:linkReleaseFrameworkIosSimulatorArm64" "$shared:linkReleaseFrameworkIosArm64" \
     "$android:assembleRelease" "$android:bundleRelease"
-for scheme in KotlinProbe SwiftProbe; do
-    build_app "$scheme" Release CODE_SIGNING_ALLOWED=NO
-done
+build_app KotlinProbe Release CODE_SIGNING_ALLOWED=NO
 python3 compat/verify_artifacts.py dispatcher-android
 python3 compat/verify_artifacts.py dispatcher-ios "$probe/iosApp/build"
 
-# A/B framework builds must stay possible even if the generated Swift source is still a target member.
-"${gradle[@]}" -Phopi.enabled=false -Pprobe.swift=true "$debug"
-cmp "$generated" "$probe/iosApp/NativeCheckout.swift"
-build_app SwiftProbe Debug 'OTHER_SWIFT_FLAGS=$(inherited) -D NO_HOPI'
-"${gradle[@]}" -Phopi.enabled=true -Pprobe.swift=true "$debug"
-build_app SwiftProbe Debug
+# The Debug host must still link when the whole iOS integration is opted out.
+"${gradle[@]}" -Phopi.enabled=false "$debug"
+build_app KotlinProbe Debug
+python3 compat/verify_artifacts.py dispatcher-ios "$probe/iosApp/build" off
+"${gradle[@]}" -Phopi.enabled=true "$debug"
+build_app KotlinProbe Debug
 python3 compat/verify_artifacts.py dispatcher-ios "$probe/iosApp/build"
-echo "Dispatcher probes passed. Installable Debug controls and probes are in $artifacts/off and $artifacts/on."
+echo "Kotlin destination probes passed. Installable Debug controls and probes are in $artifacts/off and $artifacts/on."

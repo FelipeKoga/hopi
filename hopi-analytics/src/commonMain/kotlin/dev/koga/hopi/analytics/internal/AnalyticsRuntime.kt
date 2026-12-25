@@ -1,7 +1,6 @@
 package dev.koga.hopi.analytics.internal
 
 import dev.koga.hopi.analytics.HopiAnalyticsRuntime
-import dev.koga.hopi.analytics.HopiDispatchRuntime
 import dev.koga.hopi.api.HopiInternalApi
 import dev.koga.hopi.core.analytics.AnalyticsPipeline
 import dev.koga.hopi.core.perf.perfWallClockMs
@@ -11,7 +10,7 @@ import dev.koga.hopi.core.perf.perfWallClockMs
  * call's values under the caller bounds ([AnalyticsCopy]) and queues the event for Hopi's thread,
  * which redacts and stores it. Never throws to the app; a full queue counts the event as dropped.
  *
- * It also records `HopiDispatch.capture`, the instrumented dispatcher's calls, through
+ * It also records calls to `HopiAnalytics.destination` through
  * [DispatchProjection]: only the selected scalars are read, credentials ([credentialKeys] and the
  * defaults) are masked before anything is copied, even after `unsafeDisableRedaction()`, and the
  * event is never written to the summary log.
@@ -20,7 +19,7 @@ import dev.koga.hopi.core.perf.perfWallClockMs
 public class AnalyticsRuntime(
     private val pipeline: AnalyticsPipeline,
     credentialKeys: Collection<String>,
-) : HopiAnalyticsRuntime, HopiDispatchRuntime {
+) : HopiAnalyticsRuntime {
     public constructor(pipeline: AnalyticsPipeline) : this(pipeline, emptyList())
 
     private val projection = DispatchProjection(credentialKeys)
@@ -34,8 +33,8 @@ public class AnalyticsRuntime(
         }
     }
 
-    override fun capture(name: String?, params: Map<*, *>?, fields: String) {
-        // Reading the app's map may run app code, which may reach the dispatcher again.
+    override fun capture(name: String, params: Map<String, Any?>, fields: String) {
+        // Reading the app's map may run app code, which may call the destination again.
         if (!enterDispatchCapture()) {
             pipeline.countDropped()
             return

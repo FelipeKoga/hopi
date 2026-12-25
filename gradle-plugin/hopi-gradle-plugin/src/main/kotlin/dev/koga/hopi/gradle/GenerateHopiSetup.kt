@@ -6,12 +6,11 @@ import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Input
-import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
 
 /**
- * Generates the Swift entry point `Hopi.shared.start()` in debug iOS compilations only.
+ * Generates the Kotlin entry point `dev.koga.hopi.setup.Hopi.start()` in debug iOS compilations only.
  * All other builds clear this task's output so a previous debug source cannot enter Release.
  */
 @CacheableTask
@@ -43,9 +42,6 @@ public abstract class GenerateHopiSetup : DefaultTask() {
     /** Opt-in to observing Firebase's public logEvent entry point on iOS. */
     @get:Input public abstract val firebase: Property<Boolean>
 
-    /** Present only in a framework built for an active Swift dispatcher, including name-only capture. */
-    @get:Input @get:Optional public abstract val swiftFields: Property<String>
-
     /** `hopi-logs` declared and `logs { enabled = true }`: `HopiStartConfig.logs`. */
     @get:Input public abstract val logs: Property<Boolean>
 
@@ -76,7 +72,7 @@ public abstract class GenerateHopiSetup : DefaultTask() {
         appendLine("    /**")
         appendLine("     * Starts Hopi with this module's `hopi { }` block: URLSession capture of the whole process, the rules")
         appendLine("     * and performance runtimes, the bridge with `agentBridge`. Call it once, first thing, before any request")
-        appendLine("     * (Swift: `Hopi.shared.start()` inside the matching debug compilation condition).")
+        appendLine("     * from Kotlin in a Debug-only iOS source, or from a Swift Debug host.")
         appendLine("     */")
         appendLine("    public fun start() {")
         appendLine("        dev.koga.hopi.start.Hopi.start {")
@@ -99,15 +95,6 @@ public abstract class GenerateHopiSetup : DefaultTask() {
         if (redactionDisabled.get()) appendLine("            unsafeDisableRedaction()")
         appendLine("        }")
         appendLine("    }")
-        // Expose no hook in the common API. An obsolete Swift copy cannot accidentally keep
-        // capturing after switching to a different source or disabling the observer.
-        swiftFields.orNull?.let { fields ->
-            appendLine()
-            appendLine("    @OptIn(dev.koga.hopi.api.HopiInternalApi::class)")
-            appendLine("    public fun captureDispatch(name: String, params: Map<String, Any>) {")
-            appendLine("        dev.koga.hopi.analytics.HopiDispatch.capture(name, params, ${kotlinStrings(listOf(fields))})")
-            appendLine("    }")
-        }
         appendLine("}")
     }
 

@@ -2,34 +2,66 @@ package dev.koga.hopi.analytics
 
 import dev.koga.hopi.api.HopiInternalApi
 import dev.koga.hopi.api.HopiRuntimes
+import kotlin.experimental.ExperimentalObjCRefinement
+import kotlin.native.HiddenFromObjC
 
 /**
- * Hopi's analytics debugger (docs/design/analytics-debugger.md): shows the events your app sends to
- * its analytics providers, with their parameter values, in the realtime log, the bridge (`hopi
- * events …`) and the macOS viewer's Events section. Hopi reads no traffic. Use [track] for custom events.
+ * Hopi's analytics debugger shows events in the bridge (`hopi events …`) and the macOS viewer's
+ * Events section. Register a [destination] with the app's Kotlin analytics service or call [track]
+ * for individual events. Hopi reads no traffic and sends nothing to providers.
  * With `analytics { firebase.set(true) }`, Android and iOS debug builds also observe Firebase
- * `logEvent` calls. Tracking those manually too would show each event twice.
+ * `logEvent` calls. Recording the same event through two paths shows it twice.
  *
  * Off by default and debug-only. On Android the app adds `debugImplementation` of `hopi-analytics`
- * and sets `hopi { analytics { enabled = true } }`; on iOS and the JVM `hopi-start` brings the
- * runtime and `analytics` turns it on. Keep calls in debug sources or tests. Events sent
- * before registration are dropped. After registration each event is recorded as given,
- * and the value of a key that names a credential (`api_key`, `api_secret`, `token`, `password`,
- * `secret`, `authorization` and the other secret fields HTTP bodies redact, ignoring case, `_` and
- * `-`) is shown as `<redacted>`. Session IDs and every other value are shown in full, in the device log
- * too, so do not pass what you would not want on a shared screen.
- *
- * [track] never throws, returns at once and does its work off the calling thread; the values are
- * copied, bounded by the design's caps, before it returns, so the caller may reuse its maps.
+ * and sets `hopi { analytics { enabled = true } }`. On iOS and the JVM `hopi-start` brings the
+ * runtime and `analytics` turns it on. Keep calls in debug sources or tests. Events sent before
+ * the runtime starts are dropped. Both paths make a bounded copy before returning, so the caller
+ * may reuse its maps.
  */
 public object HopiAnalytics {
-    /** True when a debug build registered the analytics runtime, so [track] records. */
+    /** True when a debug build registered the analytics runtime. */
     public val isActive: Boolean get() = HopiRuntimes.analytics != null
+
+    /**
+     * Returns a Kotlin callback to register once in Debug with
+     * `analytics.add(HopiAnalytics.destination("value", "currency"))`. Invoke it only for events
+     * that pass the app's consent check.
+     *
+     * Records the name under provider `app` and only the scalar parameters named in [fields].
+     * With no fields the callback never reads the map. It always masks credentials, including
+     * configured keys, before queuing the event. It never logs an event summary or throws to the app.
+     *
+     * @throws IllegalArgumentException at creation if [fields] contains more than 32 names,
+     * duplicates or a name outside `[A-Za-z_][A-Za-z0-9_.-]{0,63}`.
+     */
+    @OptIn(ExperimentalObjCRefinement::class)
+    @HiddenFromObjC
+    public fun destination(vararg fields: String): (String, Map<String, Any?>) -> Unit {
+        val field = Regex("[A-Za-z_][A-Za-z0-9_.-]{0,63}")
+        require(fields.size <= 32 && fields.all(field::matches) && fields.distinct().size == fields.size) {
+            "Hopi: use up to 32 distinct parameter keys matching ${field.pattern}."
+        }
+        val selection = fields.joinToString(",")
+        return { name, params ->
+            try {
+                val runtime = HopiRuntimes.analytics
+                if (runtime == null) {
+                    HopiRuntimes.countDroppedDestinationCall()
+                } else {
+                    runtime.capture(name, params, selection)
+                }
+            } catch (_: Throwable) {
+                // Hopi must never interrupt delivery to the app's other destinations.
+            }
+        }
+    }
 
     /**
      * Records one event sent to [provider] (for example `amplitude`, `mixpanel`, `ga4`) named [name],
      * with its [params] and [extras]. Values may be strings, numbers, booleans, null, or nested maps
-     * and lists of those; anything else is shown as its type name in angle brackets, such as `<Uri>`.
+     * and lists of those. Other values are shown as their type name in angle brackets, such as `<Uri>`.
+     * By default credential fields such as `api_key`, `token` and `password` are redacted. Other
+     * values, including session IDs, can appear in full in the device log when summary logging is on.
      */
     public fun track(
         provider: String,
@@ -54,6 +86,11 @@ public object HopiAnalytics {
  */
 @HopiInternalApi
 public interface HopiAnalyticsRuntime {
-    /** Records one event; the maps are read before this returns and not kept. */
+    /** Records one event. The maps are read before this returns and never kept. */
     public fun track(provider: String, name: String, params: Map<String, Any?>, extras: Map<String, Any?>)
+
+    /** Records a destination event using the validated comma-separated [fields]. Older runtimes only support [track]. */
+    public fun capture(name: String, params: Map<String, Any?>, fields: String) {
+        HopiRuntimes.countDroppedDestinationCall()
+    }
 }

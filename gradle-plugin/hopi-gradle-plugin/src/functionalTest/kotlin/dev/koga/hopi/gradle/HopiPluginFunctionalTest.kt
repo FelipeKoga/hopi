@@ -529,6 +529,7 @@ class HopiPluginFunctionalTest {
         assertEquals("", debugReport["link debugFramework"], "a Debug link has no guard")
         assertEquals("hopiReleaseGuardLinkReleaseFrameworkIosSimulatorArm64", debugReport["link releaseFramework"])
         assertEquals("1", debugReport["generated source sets"], "each iOS compilation must see Hopi's source exactly once")
+        assertEquals("iosMain", debugReport["setup source"], "the shared Kotlin entry point needs to see Hopi.start()")
         val debugSetup = setup.readText()
         assertTrue("        dev.koga.hopi.start.Hopi.start {\n" in debugSetup, debugSetup)
         for (line in listOf("agentBridge = true", "persistRules = false", "maxBodyBytes = 1024L", "redactHeaders(\"X-Api-Key\")", "network = true", "perf = true", "rules = true", "analytics = false", "logs = false", "a11y = true")) {
@@ -1148,10 +1149,11 @@ class HopiPluginFunctionalTest {
                 }
                 val common = configurations.getByName(kotlin.sourceSets.getByName("commonMain").apiConfigurationName)
                 facts.add("commonMain API: ${'$'}{common.dependencies.any { it.name == "hopi-api" }}")
-                val generated = target.compilations.getByName("main").allKotlinSourceSets.count { source ->
+                val generated = target.compilations.getByName("main").allKotlinSourceSets.filter { source ->
                     source.kotlin.srcDirs.any { it.invariantSeparatorsPath.endsWith("build/generated/hopi/iosMain/kotlin") }
                 }
-                facts.add("generated source sets: ${'$'}generated")
+                facts.add("generated source sets: ${'$'}{generated.size}")
+                facts.add("setup source: ${'$'}{generated.singleOrNull()?.name}")
             }
         """.trimIndent() + "\n"
         const val GENERATED_CLASS = "dev/koga/hopi/android/generated/HopiGeneratedConfig"

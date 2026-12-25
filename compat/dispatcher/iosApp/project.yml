@@ -28,20 +28,3 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.example.dispatch.kotlin
-  SwiftProbe:
-    type: application
-    platform: iOS
-    sources:
-      - App.swift
-      - NativeCheckout.swift
-      - path: ../shared/build/generated/hopi/swift/ObservedDispatcher.swift
-        optional: true
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.example.dispatch.swift
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) NATIVE"
-      configs:
-        Debug:
-          EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) NativeCheckout.swift"
-        Release:
-          EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) ObservedDispatcher.swift"

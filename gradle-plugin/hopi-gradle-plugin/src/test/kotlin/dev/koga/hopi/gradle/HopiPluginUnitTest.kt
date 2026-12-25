@@ -231,16 +231,6 @@ class HopiPluginUnitTest {
     }
 
     @Test
-    fun onlyAnOptedInSwiftBuildExportsTheDispatcherWithItsOwnFieldPolicy() {
-        val task = setupTask(runtime = true)
-        assertFalse("captureDispatch" in task.render())
-        task.swiftFields.set("value,token")
-        assertTrue("HopiDispatch.capture(name, params, \"value,token\")" in task.render())
-        task.swiftFields.set("")
-        assertTrue("HopiDispatch.capture(name, params, \"\")" in task.render())
-    }
-
-    @Test
     fun theDebugSetupStartsHopiWithTheBlock() {
         val source = setupTask(runtime = true).render()
         assertTrue("package dev.koga.hopi.setup\n" in source, source)

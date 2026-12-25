@@ -13,6 +13,7 @@ and update the plugin and all Hopi dependencies together.
 - **Kotlin Multiplatform.** Remove Hopi dependencies and exports from `commonMain` and unconditional
   platform source sets. Keep the app's regular Ktor client there. Configure Hopi-specific sources
   and dependencies only when [`hopi.iosRuntime`](../../compat/kmp/shared/build.gradle.kts) is true.
+  [Start from Kotlin](../GUIDE.md#start-ios-from-kotlin) to keep the iOS host independent of Hopi.
 - **Swift.** The generated `Hopi.shared.start()` exists only in a Debug framework with Hopi enabled.
   Wrap the call in `#if DEBUG` and make sure the compilation condition matches your framework.
   For custom configurations or a Debug build without Hopi use a matching Swift condition.
@@ -21,7 +22,11 @@ and update the plugin and all Hopi dependencies together.
 An API call inside a runtime `if` still requires the library to compile. Remove the dependency from
 the production build itself. Switching capture off or disabling persistence does not remove code.
 
-For [Firebase Analytics](../GUIDE.md#analytics-events), keep the SDK's `logEvent` calls in
+For a [Kotlin analytics service](../../compat/dispatcher/README.md), add `HopiAnalytics.destination`
+to its list only in Kotlin sources compiled for Debug. Its regular factory builds the same service
+with the production destinations. Release has no Hopi callback, empty implementation or API.
+
+For [Firebase Analytics](../GUIDE.md#firebase-analytics-on-android-and-ios), keep the SDK's `logEvent` calls in
 production sources. With the Debug option enabled, the Android plugin instruments those calls
 and the iOS Debug runtime observes the Firebase method. Neither platform needs a Hopi call
 at the event site or a Release stub. The [probes](../../compat/firebase/README.md) check that

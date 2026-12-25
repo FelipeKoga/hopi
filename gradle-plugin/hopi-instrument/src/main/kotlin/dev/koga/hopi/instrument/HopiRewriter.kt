@@ -28,8 +28,6 @@ import org.objectweb.asm.tree.MethodInsnNode
  *   method the calling class gains, which calls `HopiFirebaseHooks.logEvent(String, Bundle)` and then
  *   the real method with the same arguments. The hook is in `hopi-analytics`, which has no Firebase
  *   dependency; only the generated method names Firebase's type, in a class that named it already.
- * - In the class [Options.dispatch] names: its method starts with a call to a private static method
- *   the class gains, which calls `HopiDispatch.capture` and drops what it throws ([DispatchTarget]).
  *
  * Classes of Hopi's own network runtime (`dev.koga.hopi.android.`) are never rewritten.
  */
@@ -40,8 +38,6 @@ public object HopiRewriter {
         val urlConnection: Boolean = true,
         /** Off by default: its hook is in `hopi-analytics`, which the app may not have. */
         val firebaseAnalytics: Boolean = false,
-        /** The app's analytics dispatcher; its hook is in `hopi-api`, which `hopi-analytics` brings. */
-        val dispatch: DispatchTarget? = null,
     )
 
     /** Called once per rewritten instruction or handle, with the class's internal name. */
@@ -54,7 +50,6 @@ public object HopiRewriter {
         val internal = className.replace('.', '/')
         if (internal.startsWith(HookDescriptors.RUNTIME_PACKAGE)) return false
         if (options.okhttp && internal in HookDescriptors.REAL_CALL_CLASSES) return true
-        if (dispatchIn(internal, options) != null) return true
         // Call sites cannot be seen from the class's name, supertypes or annotations.
         return options.urlConnection || capturesFirebase(internal, options)
     }
@@ -66,14 +61,10 @@ public object HopiRewriter {
     public fun visitor(api: Int, next: ClassVisitor, className: String, options: Options, listener: Listener? = null): ClassVisitor {
         val internal = className.replace('.', '/')
         if (internal.startsWith(HookDescriptors.RUNTIME_PACKAGE)) return next
-        val dispatchStage = dispatchIn(internal, options)?.let { DispatchVisitor(api, next, it, listener) } ?: next
-        val firebaseStage = if (capturesFirebase(internal, options)) FirebaseCallSiteVisitor(api, dispatchStage, listener) else dispatchStage
+        val firebaseStage = if (capturesFirebase(internal, options)) FirebaseCallSiteVisitor(api, next, listener) else next
         val urlStage = if (options.urlConnection) UrlCallSiteVisitor(api, firebaseStage, listener) else firebaseStage
         return if (options.okhttp && internal in HookDescriptors.REAL_CALL_CLASSES) RealCallVisitor(api, urlStage, listener) else urlStage
     }
-
-    private fun dispatchIn(internalName: String, options: Options): DispatchTarget? =
-        options.dispatch?.takeIf { internalName in it.classNames }
 
     private fun capturesFirebase(internalName: String, options: Options): Boolean =
         options.firebaseAnalytics && !HookDescriptors.isFirebaseInternal(internalName)

@@ -40,6 +40,7 @@ kotlin {
         // An app needs compileSdk 34, not this module's: AGP would otherwise write compileSdk into
         // the AAR's minCompileSdk, and an older AGP refuses an AAR that asks for more than it supports.
         aarMetadata { minCompileSdk = libs.versions.android.minCompileSdk.get().toInt() }
+        withHostTest {}
     }
     // JDK 17 bytecode whatever JDK builds it (the floor, README "Requirements").
     jvm { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }

@@ -179,7 +179,7 @@ What you add depends on the app; a KMP app with both platforms does the first tw
 | App | What it names | See |
 | --- | --- | --- |
 | Android (the application module, with or without KMP) | the `io.github.felipekoga.hopi` Gradle plugin, `hopi-network` as `debugImplementation` and, for the performance monitors, `hopi-perf` likewise; `hopi-api` or `hopi-ktor` only if code in `src/debug` calls them, also as `debugImplementation` | [Android](#android-every-okhttp-and-httpurlconnection-request-automatically) |
-| iOS (the framework of a KMP shared module) | the `io.github.felipekoga.hopi` Gradle plugin in the shared module, `hopi-network` (and optionally `hopi-perf`) as `debugImplementation` there, and `Hopi.shared.start()` in Swift, inside `#if DEBUG` | [iOS](#ios-every-urlsession-request-automatically) |
+| iOS (the framework of a KMP shared module) | the `io.github.felipekoga.hopi` Gradle plugin in the shared module, `hopi-network` (and optionally `hopi-perf`) as `debugImplementation` there, and `dev.koga.hopi.setup.Hopi.start()` in Debug Kotlin | [iOS](#start-ios-from-kotlin) |
 | JVM (Compose Desktop) | `hopi-ktor`, and `hopi-start` where recording is wanted | [JVM](#jvm-compose-desktop-the-ktor-plugins-requests) |
 
 The Ktor client plugin, `hopi-ktor`, is optional on Android and unnecessary on iOS, where the platform
@@ -197,7 +197,7 @@ reach release, and the guards would fail it.
 | `hopi-network` | The network runtime: automatic OkHttp and `HttpURLConnection` capture on Android, URLSession capture on iOS, and their rules, plus the Ktor plugin's recorder on Android and the JVM: named by the app as `debugImplementation` (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM |
 | `hopi-perf` | The performance monitors (frames, hangs, CPU, memory) behind `HopiPerf`, each off until started: named by the app as `debugImplementation`, optionally (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM (CPU and memory there) |
 | `hopi-a11y` | [Accessibility audit](#accessibility-audit) and accessibility tree on Android 14+ and iOS. Add it as `debugImplementation` in the Android app module or the shared KMP module for iOS. |
-| `hopi-analytics` | The analytics debugger ([Analytics events](#analytics-events)): shows Firebase Analytics and `HopiAnalytics.track` calls on the log line, the bridge and the macOS viewer, off until enabled: named by the app as `debugImplementation`, optionally (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM |
+| `hopi-analytics` | [Analytics events](#analytics-events) from a Kotlin destination, Firebase Analytics or manual calls to `HopiAnalytics.track`. Off by default. Add as `debugImplementation` in the Android app and the KMP module for iOS. On the JVM, `hopi-start` brings the runtime. |
 | `hopi-logs` | The log viewer ([Logs](#logs)): the app's log lines on the bridge and the macOS viewer, off until enabled: named by the app as `debugImplementation`, optionally (Android, and a KMP module for iOS, where `hopi-start` brings it to Debug frameworks); brought by `hopi-start` on the JVM |
 
 `hopi-core` (shared by the runtimes, and the runtime behind `HopiRules`; it comes with them) and
@@ -366,7 +366,41 @@ dependencies {
 A module without an Android target has no `debugImplementation` of its own: the plugin creates it,
 and only reads which runtimes it declares (it never resolves it).
 
-And one call in Swift, first thing, inside `#if DEBUG`:
+### Start iOS from Kotlin
+
+Start Hopi at the beginning of your existing Kotlin entry point. Compile that file only when
+`hopi.iosRuntime` is true. Keep the regular implementation of the same entry point in the other
+source directory. Your iOS host calls the same app function in every configuration.
+
+```kotlin
+// shared/build.gradle.kts, after declaring the runtimes and configuring hopi
+val inspected = hopi.iosRuntime.get()
+kotlin {
+    sourceSets {
+        iosMain {
+            kotlin.srcDir(if (inspected) "src/iosInspected/kotlin" else "src/regular/kotlin")
+        }
+    }
+}
+```
+
+```kotlin
+// shared/src/iosInspected/kotlin/.../Store.kt
+fun createCheckout(): Checkout {
+    dev.koga.hopi.setup.Hopi.start()
+    return Checkout()
+}
+```
+
+Keep `fun createCheckout(): Checkout = Checkout()` in the regular file. Both files have the same
+package and filename. Keep each out of unconditional source directories. The
+[consumer project](../compat/dispatcher/README.md) also shares the registration code with Android.
+Projects with only one iOS target and no `iosMain` use that target's main source set.
+
+### Optional startup from Swift
+
+If you need to observe requests made in Swift before your first Kotlin call, you can start
+Hopi in the Debug host instead. Use one startup path.
 
 ```swift
 import Shared
@@ -416,7 +450,7 @@ When it is false there is no stub: no dependency, no export, no `Hopi`. Nothing 
 `commonMain` in any build, so shared code cannot import Hopi, and an Android app that depends on the
 module gets no Hopi module from it.
 
-**Keep Swift's condition and Gradle's choice the same.** `#if DEBUG` reads the target's
+**If using Swift startup**, keep Swift's condition and Gradle's choice the same. `#if DEBUG` reads the target's
 `SWIFT_ACTIVE_COMPILATION_CONDITIONS`, which Xcode's project template sets to `DEBUG` for the Debug
 configuration; the plugin reads `CONFIGURATION` or `-Phopi.enabled`. They must agree:
 
@@ -430,8 +464,8 @@ configuration; the plugin reads `CONFIGURATION` or `-Phopi.enabled`. They must a
 With `DEBUG` set and no Hopi in the framework, Swift stops with an unresolved `Hopi`. The other way
 around compiles: the Debug framework carries Hopi and nothing starts it.
 
-**Kotlin that names Hopi** goes in a source folder that only such a build compiles, called from Swift
-inside `#if DEBUG`:
+**Kotlin that names Hopi** belongs in a source folder compiled only for enabled Debug builds.
+Use the same condition for other Debug-only Kotlin files.
 
 ```kotlin
 // shared/build.gradle.kts, after the dependencies { } and hopi { } blocks, which the choice reads
@@ -1137,102 +1171,51 @@ Design and measured cost: [accessibility-audit.md](design/accessibility-audit.md
 
 ## Analytics events
 
-### Observe an app dispatcher
+### Register a Kotlin destination
 
-**Experimental, opt-in.** Test this in a Debug build of your app before adopting it across teams.
-The [consumer tests](../compat/dispatcher/README.md) use local destinations. They verify argument
-capture and Release isolation. They do not exercise a third-party service.
-
-Use this when your app already passes an event name and a map of parameters to one method before
-calling its analytics SDKs. Pick a method that runs **after** permission and consent checks.
-Hopi observes the method on entry, including calls the body will later reject. Permission to
-inspect these events locally is your responsibility. A record proves the app called this method.
-It cannot confirm that a provider received the event.
-
-Apply the plugin in the Android application and in the KMP module building the iOS framework.
-Use matching versions of the plugin and libraries. In each module, configure the method that
-already exists in your app. Leave the business code unchanged.
+Use this when your service already distributes events to multiple analytics providers. Keep the
+app's consent check before that distribution. Add Hopi once in the Debug configuration of the
+service. Existing event calls and production providers stay unchanged.
 
 ```kotlin
+// Android application and iOS framework modules, with the Hopi plugin applied
 dependencies {
     debugImplementation("io.github.felipekoga.hopi:hopi-analytics:<version>")
+    // Android application only. The plugin provides this for iOS Debug.
+    debugImplementation("io.github.felipekoga.hopi:hopi-api:<version>")
 }
-
-hopi {
-    analytics {
-        observe("com.example.Checkout.dispatch", "value", "currency")
-    }
-}
+hopi { analytics { enabled.set(true) } }
 ```
-
-Android starts automatically. On iOS, follow the [Debug framework setup](#ios-every-urlsession-request-automatically)
-and call `Hopi.shared.start()` inside `#if DEBUG` before the first event. Then run `hopi events` or
-open Events in the macOS viewer. The provider is `app`. Two calls to the method produce two
-records even if the arguments are identical. The number of SDKs called inside it has no effect.
-
-- **Android** observes a concrete instance method taking `String` and `java.util.Map` and returning
-  `void`. Name the declaring class in the app or a library. Use its compiled method name.
-  The build rejects missing, excluded, synthetic and bridge targets. Choose a non-inline method
-  declared with both parameters in source. An overload generated by `@JvmOverloads` can miss calls.
-  The plugin rejects detectable Kotlin inline methods, but precompiled libraries can strip the
-  markers and inlined calls never enter the method.
-- **Kotlin on iOS** requires Kotlin 2.2.21 for this option. The module must compile the source of
-  the method. Use a concrete non-generic class or object and an ordinary, non-inline, non-suspending
-  method taking `String` and `Map<String, *>` and returning `Unit`. A precompiled dependency cannot
-  be rewritten. Keep the Debug and Release builds in separate Gradle invocations.
-- **Data**. Omit the keys to record only the event name. Use static event names without personal
-  data. Supply at most 32 distinct keys of up to 64 characters, starting with an ASCII letter or
-  underscore, followed by ASCII letters, digits, dots, underscores or hyphens. Each key names one
-  top-level scalar. The Kotlin runtime scans up to 256 entries, checking a 10 ms budget between
-  entries. Skipped values and interrupted scans mark the event `partial`. A lookup inside a
-  custom collection can still run app code. Credential keys and fields configured with
-  `redactQueryParameters` stay masked even with `unsafeDisableRedaction()`. These events stay out
-  of Hopi's summary log. The app and its SDKs control their own logs.
-- **Opt out** with `analytics { enabled.set(false) }` and rebuild. Select one source per flow.
-  The plugin rejects multiple dispatchers or combining one with automatic Firebase capture in
-  the same module. Manual tracking of the same event can still duplicate it.
-
-If your app calls each SDK directly, use a supported provider integration or manual capture
-in Debug code. A typed event object or an SDK-specific builder has no general name and map lookup.
-
-### Swift dispatcher
-
-For Swift code in an app that imports the KMP framework, use `observeSwift` in place of `observe`.
-The arguments are the path relative to the Gradle module, the Swift framework module, the type
-and method, and the optional list of allowed fields.
 
 ```kotlin
-hopi {
-    analytics {
-        observeSwift("../iosApp/Checkout.swift", "Shared", "Checkout.dispatch", "value", "currency")
-    }
-}
+// Kotlin source shared by the two Debug builds
+import dev.koga.hopi.analytics.HopiAnalytics
+
+analytics.addDestination(HopiAnalytics.destination("value", "currency"))
 ```
 
-1. Build the Debug framework on a Mac with Xcode. The plugin uses Xcode's Swift parser to
-   create `build/generated/hopi/swift/ObservedDispatcher.swift` in the KMP module. The original
-   source remains untouched. Keep the generated file out of version control.
-2. Add the generated file to the app target without copying it. In **Excluded Source File Names**
-   (`EXCLUDED_SOURCE_FILE_NAMES`), exclude the original `Checkout.swift` in Debug and
-   `ObservedDispatcher.swift` in **every other configuration**. Use unique file names.
-   The [example project](../compat/dispatcher/iosApp/project.yml) shows both settings.
-3. Build the framework before compiling Swift. If Xcode runs Gradle in a script phase, declare
-   the original as an input and the generated file as a Debug output, or run the phase on every
-   build. Keep Xcode's `DEBUG` compilation condition aligned with the framework.
+`addDestination` is your service's registration method. The returned callback accepts
+`(String, Map<String, Any?>)`. For a typed service, create the callback once and pass
+the event name and approved fields from your existing event adapter. No new interface is needed.
 
-Use one unconditional instance method in a top-level class or struct, with two named local arguments
-of types `String` and `[String: Any]` or `[String: String]`, returning `Void`. Supported values are
-Swift strings, booleans, integers in the signed 64-bit range, `Float`, `Double` and `CGFloat`.
-The helper also accepts Foundation strings, numbers and nulls, and signed numbers and booleans
-boxed by the selected Kotlin framework. Nested objects, optionals boxed as `Any`, app-defined
-subclasses and `NSDecimalNumber` are omitted and mark the event `partial`.
-If other files use explicit import access levels, include the matching imports in the dispatcher
-file too (for example, `internal import Foundation` and `internal import Shared`).
-Methods in extensions, conditional declarations, async and throwing methods aren't supported.
-With analytics explicitly disabled, Debug compiles an unchanged copy. When removing the
-integration, also remove the generated file reference and the exclusions.
+Android starts Hopi before the app. On iOS [start Hopi from Kotlin](#start-ios-from-kotlin)
+before registration and before the first event. Use `HopiAnalytics.isActive` if the same
+Debug code must also run with analytics disabled. The
+[working example](../compat/dispatcher/README.md) shares a Kotlin file between the Android
+Debug app and the iOS Debug framework. The regular build excludes that file and all Hopi
+dependencies. Do not put the callback or a Hopi import in unconditional `commonMain`.
 
-[Integration fixtures and artifact checks](../compat/dispatcher/README.md)
+Run `hopi events` or open Events in the macOS viewer. Each invocation produces one event with
+provider `app`. Two identical purchases remain separate. An event shows the arguments received
+by this destination and cannot confirm delivery to another SDK. Enabling Firebase capture or
+calling `track` for the same flow can duplicate the event.
+
+Use static event names without personal data. With no keys, the destination records only the
+name. Choose up to 32 distinct, top-level scalar keys matching `[A-Za-z_][A-Za-z0-9_.-]{0,63}`.
+Nested values are omitted. The runtime scans at most 256 entries, checking a 10 ms budget
+between entries. Interrupted scans and unsupported values mark the event `partial`. Credential
+keys and fields configured with `redactHeaders` or `redactQueryParameters` stay masked even with
+`unsafeDisableRedaction()`. These events never go to the device summary log.
 
 ### Firebase Analytics on Android and iOS
 
@@ -1249,8 +1232,8 @@ hopi {
 }
 ```
 
-Android starts automatically. On iOS, use the [Debug framework setup](#ios-every-urlsession-request-automatically)
-and call `Hopi.shared.start()` once inside `#if DEBUG` before the first event. You can keep
+Android starts automatically. On iOS, [start Hopi from Kotlin](#start-ios-from-kotlin)
+before the first event. If the app already starts Hopi in Swift, keep that single startup call. You can keep
 `FirebaseAnalytics.logEvent(name, bundle)` and Swift's `Analytics.logEvent(_:parameters:)`
 in your normal app code. No Hopi import, wrapper or Release stub is needed there.
 
@@ -1273,7 +1256,7 @@ The [integration apps](../compat/firebase/README.md) exercise both SDKs without 
 
 Set `hopi { analytics { enabled.set(true) } }` with the same runtime to enable manual capture
 alone. Add `hopi-api` as a `debugImplementation` on Android. Call the following from
-`src/debug`, a [Debug-only iOS source](#ios-every-urlsession-request-automatically) or a test.
+`src/debug`, a [Debug-only iOS source](#start-ios-from-kotlin) or a test.
 
 ```kotlin
 import dev.koga.hopi.analytics.HopiAnalytics
@@ -1287,19 +1270,22 @@ in `Hopi.start { }`.
 ### Inspect events
 
 ```bash
-hopi events --app <id>                 # the newest events, every value; --json for NDJSON
+hopi timeline --source analytics --app <id>  # event names and providers, no parameters
+hopi events --app <id>                 # the newest events with parameters
 hopi events tail --app <id>            # live
 hopi events get 12 --app <id>          # one event, a param per line
 hopi events clear --app <id>
 ```
 
-The same events are in the macOS viewer (Events, ⌘3) and on the log line (tag `HopiAnalytics`, iOS
-category `analytics`).
+The macOS viewer (Events, ⌘3) and `hopi events` read the same events from the app. With summary
+logging enabled, manual and Firebase events also appear in the device log (tag `HopiAnalytics`, iOS
+category `analytics`). Kotlin destination events skip the log.
 
 > [!WARNING]
-> Values are shown in full, personal data included, on every surface and in the device log. Only
-> credential keys (`api_key`, `token`, `password`, `secret`, `authorization` and the like) show as
-> `<redacted>`.
+> By default Hopi masks recognized credential keys. Other values, including personal data, can
+> reach both the viewer and the CLI. For example, selecting `email` exposes its value to both.
+> Keep personal data out of provider and event names. For agents, start with the timeline and
+> filter any detailed output locally before sharing it.
 
 Limits and measured cost: [analytics-debugger.md](design/analytics-debugger.md).
 

@@ -6,14 +6,7 @@ struct CheckoutProbe: App {
     let text: String
 
     init() {
-        #if DEBUG && !NO_HOPI
-        Hopi.shared.start()
-        #endif
-        #if NATIVE
-        text = "Swift · " + NativeCheckout().exercise()
-        #else
-        text = "Kotlin · " + Checkout().exercise()
-        #endif
+        text = "Kotlin · " + StoreKt.createCheckout().exercise()
     }
 
     var body: some Scene {

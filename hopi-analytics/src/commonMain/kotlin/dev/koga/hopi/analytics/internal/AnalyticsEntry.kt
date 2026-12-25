@@ -1,6 +1,5 @@
 package dev.koga.hopi.analytics.internal
 
-import dev.koga.hopi.analytics.HopiAnalyticsRuntime
 import dev.koga.hopi.api.HopiInternalApi
 import dev.koga.hopi.api.HopiRuntimes
 import dev.koga.hopi.core.analytics.AnalyticsHook
@@ -17,7 +16,7 @@ import dev.koga.hopi.core.start.HopiToolContext
  * (`analytics { enabled = true }`); `hopi-start`'s Hopi.start lists it on iOS and the JVM unless its
  * `analytics` is false. It creates the store and the pipeline with the start's `summaryLog`,
  * registers the pipeline (once per process), starts its thread, and registers the runtime
- * `HopiAnalytics` and `HopiDispatch` delegate to. Nothing else: no note in the start line, no bridge
+ * `HopiAnalytics` delegates to. Nothing else: no note in the start line, no bridge
  * of its own (the start sequence's `agentBridge` serves `events.*`).
  */
 @HopiInternalApi
@@ -30,15 +29,15 @@ public class AnalyticsEntry : HopiTool {
         val pipeline = AnalyticsPipeline(AnalyticsStore(), config.summaryLog, redaction)
         if (!AnalyticsHook.register(pipeline)) return null
         pipeline.start()
-        val runtime: HopiAnalyticsRuntime = AnalyticsRuntime(pipeline, config.redactedQueryParameters)
+        val runtime = AnalyticsRuntime(pipeline, config.redactedQueryParameters + config.redactedHeaders)
         if (!HopiRuntimes.registerAnalytics(runtime)) return null
         val lost = HopiRuntimes.droppedAnalyticsCalls
         if (lost > 0) {
             emitAnalyticsLogLine("{\"hopi\":1,\"notice\":\"analytics: $lost track call(s) before Hopi started are lost\"}")
         }
-        val lostDispatches = HopiRuntimes.droppedDispatchCalls
-        if (lostDispatches > 0) {
-            emitAnalyticsLogLine("{\"hopi\":1,\"notice\":\"analytics: $lostDispatches dispatcher call(s) before Hopi started are lost\"}")
+        val lostDestinations = HopiRuntimes.droppedDestinationCalls
+        if (lostDestinations > 0) {
+            emitAnalyticsLogLine("{\"hopi\":1,\"notice\":\"analytics: $lostDestinations destination call(s) before Hopi started are lost\"}")
         }
         return null
     }
