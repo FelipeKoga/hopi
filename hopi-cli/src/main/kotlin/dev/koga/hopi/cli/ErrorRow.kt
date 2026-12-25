@@ -39,7 +39,7 @@ internal fun errorRow(row: JsonObject, fields: List<String>, fetch: (Long) -> Js
                 writer.field(name, row.str("url")?.let(::route))
                 if (row.bool("urlTruncated") == true) writer.field("urlTruncated", true)
             }
-            "response.error" -> writer.responseError(row, id, fetch)
+            "error" -> writer.responseError(row, id, fetch)
             "rule" -> writer.field(name, rule)
         }
     }

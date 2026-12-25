@@ -11,7 +11,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
 class ErrorRowTest {
-    private val fields = listOf("response.error")
+    private val fields = listOf("error")
 
     private fun summary(extra: String = "") = Json.parseToJsonElement(
         """{"id":1,"state":"complete","code":404,"url":"https://x/path?test=private"$extra}""",
@@ -33,7 +33,7 @@ class ErrorRowTest {
     @Test
     fun selectsOnlyTheRequestedTopLevelCode() {
         val row = summary(""","rule":42,"applied":"mock","urlTruncated":true""")
-        val actual = errorRow(row, listOf("url", "response.error")) {
+        val actual = errorRow(row, listOf("url", "error")) {
             detail("""{"inner":{"error":"private"},"price":1.5,"error":"E_404-Missing","token":"private"}""")
         }
         assertEquals(
@@ -65,7 +65,7 @@ class ErrorRowTest {
     fun masksCredentialsWithoutASchemeAndBoundsResponseNesting() {
         val row = Json.parseToJsonElement("""{"id":1,"url":"//user:private@host/pay?token=private"}""").jsonObject
         val deep = "[".repeat(12_000) + "0" + "]".repeat(12_000)
-        val actual = errorRow(row, listOf("url", "response.error")) { detail("""{"error":"private","data":$deep}""") }
+        val actual = errorRow(row, listOf("url", "error")) { detail("""{"error":"private","data":$deep}""") }
         assertEquals("""{"url":"//<redacted>@host/pay","error":null,"errorUnavailable":"invalidJson"}""", actual)
         val brackets = "[".repeat(100)
         val ok = errorRow(row, fields) { detail("""{"message":"quoted \"$brackets","error":"OK"}""") }

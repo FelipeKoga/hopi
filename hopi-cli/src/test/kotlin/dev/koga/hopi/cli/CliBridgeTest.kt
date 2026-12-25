@@ -272,7 +272,7 @@ class CliBridgeTest {
         }
         getPath("/ok")
         fun errors(since: Long) = cli(
-            "errors", "--bridge-file", bridgeFile, "--since", since.toString(), "--fields", "method,url,status,response.error",
+            "errors", "--bridge-file", bridgeFile, "--since", since.toString(), "--fields", "method,url,status,error",
         )
         val result = errors(before.id)
         assertEquals(ExitCode.OK, result.exitCode, result.toString())

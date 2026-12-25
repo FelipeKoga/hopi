@@ -95,7 +95,7 @@ class CliArgsTest {
         assertTrue(args.json)
         assertEquals(7, args.since)
         assertEquals(3, args.limit)
-        assertEquals(listOf("method", "url", "status", "response.error", "rule"), args.errorFields)
+        assertEquals(listOf("method", "url", "status", "error", "rule"), args.errorFields)
         assertTrue(TransactionFilter.of(args) != null)
         assertEquals(listOf("state", "id"), parse("errors", "--fields=state,id").errorFields)
         val failure = assertFailsWith<CliException> { TransactionFilter.of(parse("errors", "--status=6xx")) }
@@ -104,7 +104,7 @@ class CliArgsTest {
 
     @Test
     fun errorsRejectsEmptyRepeatedOrUnknownFieldsWithoutEchoingThem() {
-        for (value in listOf("", " ", ",id", "id,", "id,,url", "url, url", "error", "response.body", "sensitive-sentinel")) {
+        for (value in listOf("", " ", ",id", "id,", "id,,url", "url, url", "error,response.error", "response.body", "sensitive-sentinel")) {
             val message = usage("errors", "--fields", value)
             assertTrue("--fields" in message && "sensitive-sentinel" !in message)
         }
@@ -119,7 +119,8 @@ class CliArgsTest {
         val help = runCapturing("errors", "--help")
         assertEquals(ExitCode.OK, help.exitCode)
         assertTrue("NDJSON" in help.stdout && "id,method,url,status,state" in help.stdout)
-        assertTrue("hopi errors --fields method,url,status,response.error" in help.stdout)
+        assertTrue("hopi errors --fields method,url,status,error" in help.stdout)
+        assertTrue("alias response.error" in help.stdout)
         assertTrue("null" in help.stdout && "userinfo" in help.stdout)
     }
 

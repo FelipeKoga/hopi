@@ -84,7 +84,7 @@ internal fun usageText(topic: String?): String {
         val errors = topic == Command.Errors.wireName
         option("--json", if (errors) "  Optional. Output is always NDJSON." else "  JSON on stdout, one object per line. Errors are JSON on stderr.")
         option("--brief", "  ID, method, status, URL without query or fragment, and rule. Excludes --json.")
-        option("--fields", "<F,...>   errors only. Default ${DEFAULT_ERROR_FIELDS.joinToString(",")}. Also accepts response.error and rule.")
+        option("--fields", "<F,...>   errors only. Default ${DEFAULT_ERROR_FIELDS.joinToString(",")}. Also accepts error and rule.")
         option("--limit", "<n>    newest n matches, 1..$MAX_LIMIT")
         if ("--url" in flags) {
             option("--url", "<text>   URL contains text, ignoring case")
@@ -110,10 +110,10 @@ internal fun usageText(topic: String?): String {
         appendLine("  -h, --help   show help")
         appendLine()
         if (errors) {
-            appendLine("URLs omit userinfo, query and fragment. Only response.error reads the response body.")
+            appendLine("URLs omit userinfo, query and fragment. Only error (alias response.error) reads the response body.")
             appendLine("The output key error holds a short code from JSON .error, or null if unavailable or unsafe.")
             appendLine("Applied rules and incomplete data can add fields.")
-            appendLine("  hopi errors --fields method,url,status,response.error")
+            appendLine("  hopi errors --fields method,url,status,error")
             appendLine()
         }
         append("Exit codes: 0 ok, 1 usage, 2 not reachable, 3 not found, 4 unsupported, 5 rejected by the app")

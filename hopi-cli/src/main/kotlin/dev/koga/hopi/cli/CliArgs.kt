@@ -122,10 +122,15 @@ private val LOG_FILTER_FLAGS: Set<String> get() = setOf("--level", "--tag", "--g
 private val FILTER_FLAGS: Set<String> get() = setOf("--url", "--method", "--status")
 
 internal val DEFAULT_ERROR_FIELDS = listOf("id", "method", "url", "status", "state")
-private val ERROR_FIELDS = DEFAULT_ERROR_FIELDS + listOf("response.error", "rule")
+private val ERROR_FIELDS = DEFAULT_ERROR_FIELDS + listOf("error", "rule")
 
 private fun parseErrorFields(value: String): List<String> {
-    val fields = value.split(',').map { it.trim() }
+    val fields = value.split(',').map {
+        when (val name = it.trim()) {
+            "response.error" -> "error"
+            else -> name
+        }
+    }
     if (fields.any { it !in ERROR_FIELDS }) throw usageError("--fields takes a comma-separated list of ${ERROR_FIELDS.joinToString()}")
     if (fields.distinct().size != fields.size) throw usageError("--fields cannot repeat a field")
     return fields
