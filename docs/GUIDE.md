@@ -1804,8 +1804,14 @@ iOS simulator tests), the ABI dump checks (`checkLegacyAbi` on `hopi-api`, `hopi
 the publication check. The base check, one Gradle invocation, is in
 [`AGENTS.md`, "Verify a change"](../AGENTS.md#verify-a-change).
 
-GitHub Actions runs it on macOS for pull requests, pushes to main and tags, and manual runs (`.github/workflows/`), and a
-`v<version>` tag runs the Maven Central release ([`docs/RELEASING.md`](RELEASING.md)).
+GitHub Actions runs the base check and consumer matrix on macOS for pull requests and pushes
+to main. When every change is outside the Gradle build, the Linux `scope` job reports
+`external` and the workflow skips both jobs. The [allowlist](../scripts/ci-scope.sh) covers
+documentation, skills, standalone benchmarks and the native viewer. The viewer still has its
+own macOS workflow on main. Shared benchmark fixtures, mixed changes, an unknown diff,
+tags and manual runs get the full build. Dispatch CI manually to produce `publication-repos`
+for an otherwise skipped commit. A `v<version>` tag also runs the
+[Maven Central release](RELEASING.md).
 
 `:checkPublication` publishes every artifact into `build/publication-check` (the plugin, its marker
 and `hopi-instrument` into `gradle-plugin/build/functional-repo`), never `~/.m2`, and fails unless
