@@ -68,10 +68,66 @@ final class CompareTests: XCTestCase {
 
     // MARK: Bodies
 
-    private func body(_ text: String?, truncated: Bool = false, skipped: String? = nil) -> WireBody {
+    private func body(_ text: String?, truncated: Bool = false, skipped: String? = nil,
+                      contentType: String? = "application/json") -> WireBody {
         WireBody(encoding: text == nil ? "base64" : "utf8", text: text, data: nil, truncated: truncated,
                  capturedBytes: Int64(text?.utf8.count ?? 0), totalBytes: nil,
-                 contentType: "application/json", skippedReason: skipped)
+                 contentType: contentType, skippedReason: skipped)
+    }
+
+    func testIdenticalJSONKeepsTruncationNotice() {
+        let text = #"{"name":"café 🍎"}"#
+        let copy = String(decoding: Array(text.utf8), as: UTF8.self)
+        let comparison = Compare.body(body(text), body(copy, truncated: true))
+        XCTAssertEqual(comparison.result, .identical)
+        XCTAssertEqual(comparison.truncationNotice, "Body truncated on B. Compared as captured.")
+    }
+
+    func testIdenticalTextCanFormatDifferentlyByContentType() {
+        let comparison = Compare.body(body(" true "), body(" true ", contentType: "text/plain"))
+        guard case .diff(let lines) = comparison.result else { return XCTFail("expected a diff") }
+        XCTAssertEqual(render(lines), ["-true", "+ true "])
+    }
+
+    func testCanonicallyEquivalentUnicodeStillComparesEqual() {
+        let a = body("\"caf\u{e9} cafe\u{301}\"")
+        let b = body("\"cafe\u{301} caf\u{e9}\"")
+        XCTAssertEqual(Compare.body(a, b).result, .identical)
+    }
+
+    func testEmptyTextWithoutContentTypeIsComparable() {
+        let empty = body("", contentType: nil)
+        XCTAssertEqual(Compare.body(empty, empty).result, .identical)
+    }
+
+    func testSameUTF16LengthWithDifferentUTF8Lengths() {
+        let a = body("a", contentType: "text/plain")
+        let b = body("á", contentType: "text/plain")
+        guard case .diff(let lines) = Compare.body(a, b).result else { return XCTFail("expected a diff") }
+        XCTAssertEqual(render(lines), ["-a", "+á"])
+    }
+
+    func testLastByteDifferenceAfterLongPrefix() {
+        let prefix = String(repeating: "x", count: 64_000) + "\n"
+        let a = body(prefix + "é", contentType: "text/plain")
+        let b = body(prefix + "ê", contentType: "text/plain")
+        guard case .diff(let lines) = Compare.body(a, b).result else { return XCTFail("expected a diff") }
+        XCTAssertEqual(render(lines.filter { $0.kind != .same }), ["-é", "+ê"])
+    }
+
+    func testSkippedTextIsUnavailableEvenWhenIdentical() {
+        let comparison = Compare.body(body("{}", skipped: "stream"), body("{}"))
+        XCTAssertEqual(comparison.result, .unavailable("Not compared. A: not captured (stream)"))
+    }
+
+    func testIdenticalBodiesRespectUTF16Limit() {
+        let limit = Compare.bodyLimit
+        let text = String(repeating: "🍎", count: limit / 2)
+        XCTAssertEqual(Compare.body(body(text), body(text)).result, .identical)
+        let over = body(text + "x", truncated: true)
+        let comparison = Compare.body(over, over)
+        XCTAssertEqual(comparison.result, .tooLarge(a: limit + 1, b: limit + 1))
+        XCTAssertEqual(comparison.truncationNotice, "Body truncated on A and B.")
     }
 
     func testSameJSONWithOtherIndentationIsIdentical() {
