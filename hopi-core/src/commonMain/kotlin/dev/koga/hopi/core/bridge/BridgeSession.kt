@@ -300,12 +300,15 @@ public class BridgeSession(
                     if (transaction == null) {
                         reply(error(BridgeError.NOT_FOUND, "no transaction ${command.id}"))
                     } else {
-                        // Encoded by the writer as it sends: a queued reply holds the snapshot, not
-                        // a string several times its body.
-                        enqueue(Outgoing.Detail(transaction))
-                        // The reply holds this snapshot, so the store's copy can go back to the cap.
-                        // Only an ended one: a pending entry's end replaces it with uncut bodies.
-                        if (command.trim && transaction.state.isTerminal) store.trimBodies(command.id, FullBodies.trimTo)
+                        // Drop the unused body before queueing so a slow writer cannot pin its bytes.
+                        val detail = if (command.omitResponseBody && transaction.responseBody != null) {
+                            transaction.copy(responseBody = null)
+                        } else {
+                            transaction
+                        }
+                        enqueue(Outgoing.Detail(detail))
+                        // Only trim ended entries. A pending entry's end replaces it with uncut bodies.
+                        if (command.trim && detail.state.isTerminal) store.trimBodies(command.id, FullBodies.trimTo)
                     }
                 }
                 is BridgeCommand.Tail -> {

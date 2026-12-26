@@ -1158,7 +1158,13 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         out.line(shown)
     }
 
-    private fun fetch(): Reply = withBridge(BridgeClient.request("get").field("id", args.id).endObject().toString()) { client ->
+    private fun getRequest(): String {
+        val request = BridgeClient.request("get").field("id", args.id)
+        if (args.command == Command.Curl) request.field("omitResponseBody", true)
+        return request.endObject().toString()
+    }
+
+    private fun fetch(): Reply = withBridge(getRequest()) { client ->
         val reply = try {
             client.reply()
         } catch (e: CliException) {
