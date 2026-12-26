@@ -1,16 +1,53 @@
 package dev.koga.hopi.network.internal.ktor
 
+import dev.koga.hopi.core.model.HttpTransaction
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.get
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
 class ExchangeRetentionTest {
+    @Test
+    fun retainedCallAttributesDoNotPinCapturedUploads() = runBlocking {
+        val payload = ByteArray(256 * 1024 + 1) { 65 }
+        TestStore().use { t ->
+            mockClient(t.store) { respond("ok") }.use { client ->
+                val exchanges = List(4) {
+                    val response = client.post("https://example.org/$it") { setBody(payload) }
+                    response.bodyAsText()
+                    response.call.attributes[ExchangeKey]
+                }
+                val rows = t.awaitTerminal(exchanges.size)
+                val prefix = payload.copyOf(256 * 1024)
+                for (exchange in exchanges) {
+                    exchange.fail(IllegalStateException("late failure"))
+                    assertEquals("POST", exchange.method)
+                }
+                for (row in rows) {
+                    assertEquals(200, row.responseCode)
+                    val body = checkNotNull(row.requestBody)
+                    assertContentEquals(prefix, body.bytes)
+                    assertTrue(body.truncated)
+                    assertEquals(payload.size.toLong(), body.totalBytes)
+                }
+                // Count the bytes reachable through the calls, independently of GC and store retention.
+                val field = Exchange::class.java.getDeclaredField("pending").apply { isAccessible = true }
+                val pending = exchanges.map { field.get(it) as HttpTransaction? }
+                assertEquals(0, pending.sumOf { it?.requestBody?.bytes?.size ?: 0 })
+                pending.forEach { assertNull(it) }
+            }
+        }
+    }
+
     @Test
     fun savedResponsesReleaseTheStagingReferenceAndKeepSeparateBytes() = runBlocking {
         val payload = ByteArray(128 * 1024) { 65 }
