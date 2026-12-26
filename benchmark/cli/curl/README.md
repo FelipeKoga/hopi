@@ -1,6 +1,6 @@
 # Memory used by `hopi curl`
 
-Use a HotSpot JDK 17 (`java` and `javac` on PATH) and two CLI installations, one from
+Use a HotSpot JDK 17 (`java` on PATH) and two CLI installations, one from
 `4bd0cd593f281e841dda1b711f380257253cdc49` and one from this change. Each installation
 includes the matching JVM runtime. In separate checkouts the `:hopi-cli:installDist`
 task produces `hopi-cli/build/install/hopi-cli`. From the candidate repository root,
@@ -12,7 +12,12 @@ candidate=hopi-cli/build/install/hopi-cli
 sh benchmark/cli/curl/run.sh "$base/lib/*" "$candidate/lib/*"
 ```
 
-The runner compiles [CurlMemory.java](CurlMemory.java) in a temporary directory.
+The runner uses the Kotlin 2.2.21 compiler JARs from the Gradle cache under
+`GRADLE_USER_HOME` (default `~/.gradle`). It compiles [CurlMemory.kt](CurlMemory.kt)
+and the CLI's [loopback test adapter](../../../hopi-cli/src/test/kotlin/dev/koga/hopi/cli/TestSupport.kt)
+against the base installation in a temporary directory. It runs offline and needs no
+system `kotlinc` or Gradle invocation once the installations and cache are ready.
+
 Each row starts a fresh 128 MiB runtime and a separate CLI JVM on IPv4 loopback.
 A synthetic JSON POST has a small request and a full response in `HopiStore`.
 The client runs `hopi curl 1 --bridge-file …` through `runCli`. Every successful invocation
@@ -29,20 +34,21 @@ with socket buffering and the JVM. They do not measure peak heap or retained mem
 
 ## Recorded run
 
-2026-12-26, macOS arm64, Corretto 17.0.13, two active processors per JVM. The candidate
-used the base installation with the three changed Kotlin sources compiled directly with
-Kotlin 2.2.21 and their classes placed in the corresponding CLI and core JARs.
+The Kotlin benchmark ran on 2026-12-26 on macOS arm64 with Corretto 17.0.13 and two
+active processors per JVM. The candidate used the base installation with the three
+production sources from `f59b8ebe` compiled directly with Kotlin 2.2.21 and their classes
+placed in the corresponding CLI and core JARs.
 
 ```text
 cli/runtime response_KiB cli_heap_MiB get_B reply_B writer_alloc_B cli_alloc_B stdout_B
-base/base 1 192 21 1957 58216 315000 174
-candidate/candidate 1 192 45 578 42056 306752 174
-base/base 256 192 21 319851 2657992 2087584 174
-candidate/candidate 256 192 45 578 42056 306752 174
-base/base 8192 192 21 10212937 77916040 58489472 174
-candidate/candidate 8192 192 45 578 42056 308064 174
-base/candidate 8192 192 21 10212937 77916040 58489848 174
-candidate/base 8192 192 45 10212937 77916040 58489952 174
+base/base 1 192 21 1957 58120 312392 174
+candidate/candidate 1 192 45 578 42032 308048 174
+base/base 256 192 21 319851 2657960 2468568 174
+candidate/candidate 256 192 45 578 42032 306736 174
+base/base 8192 192 21 10212937 77916008 58489680 174
+candidate/candidate 8192 192 45 578 42032 306736 174
+base/candidate 8192 192 21 10212937 77916008 58489624 174
+candidate/base 8192 192 45 10212937 77916008 58489824 174
 base/base 8192 32 OOM
-candidate/candidate 8192 32 45 578 42056 306752 174
+candidate/candidate 8192 32 45 578 42032 306736 174
 ```
