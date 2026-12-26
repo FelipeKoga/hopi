@@ -1808,7 +1808,8 @@ GitHub Actions runs the base check and consumer matrix on macOS for pull request
 to main. When every change is outside the Gradle build, the Linux `scope` job reports
 `external` and the workflow skips both jobs. The [allowlist](../scripts/ci-scope.sh) covers
 documentation, skills, standalone benchmarks and the native viewer. The viewer still has its
-own macOS workflow on main. Shared benchmark fixtures, mixed changes, an unknown diff,
+own macOS workflow on main. A push to main can skip the build only if CI already passed
+on the preceding main revision. Shared benchmark fixtures, mixed changes, an unknown diff,
 tags and manual runs get the full build. Dispatch CI manually to produce `publication-repos`
 for an otherwise skipped commit. A `v<version>` tag also runs the
 [Maven Central release](RELEASING.md).

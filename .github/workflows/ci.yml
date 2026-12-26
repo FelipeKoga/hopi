@@ -9,9 +9,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # A docs-only push must not cancel a build of the preceding code change.
-  # Supersede main builds only once another build reaches the same job.
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -32,6 +30,9 @@ jobs:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       changes: ${{ steps.diff.outputs.changes }}
     steps:
@@ -43,8 +44,16 @@ jobs:
         id: diff
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           changes=$(bash scripts/ci-scope.sh "$BASE")
+          # A docs push can cancel the preceding code push. Only inherit green CI
+          # from the exact previous main revision, never a PR, tag or manual run.
+          if [[ "$GITHUB_EVENT_NAME" == push && "$changes" == external ]]; then
+            previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=$BASE&per_page=1" \
+              --jq '.workflow_runs[0].conclusion') || previous=unknown
+            [[ "$previous" == success ]] || changes=full
+          fi
           echo "changes=$changes" >> "$GITHUB_OUTPUT"
           echo "Gradle scope: $changes"
 
@@ -52,9 +61,6 @@ jobs:
     needs: scope
     # Keep the required check on every PR. Only a positive classification skips it.
     if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.changes != 'external') }}
-    concurrency:
-      group: ${{ github.workflow }}-check-${{ github.ref }}
-      cancel-in-progress: true
     # xcode-27: macOS 27 with Xcode 27.1 and the iOS 27 simulators, the development Mac's toolchain
     # (3 M1 cores, 7 GB). A preview image whose label actionlint does not know yet, hence the expression.
     runs-on: ${{ vars.HOPI_RUNNER || 'xcode-27' }}
@@ -126,9 +132,6 @@ jobs:
   compat-matrix:
     needs: check
     if: ${{ !cancelled() && needs.check.result == 'success' }}
-    concurrency:
-      group: ${{ github.workflow }}-compat-${{ matrix.stack }}-${{ github.ref }}
-      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
