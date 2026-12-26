@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import kotlin.coroutines.resume
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -192,10 +191,13 @@ internal class PerfLabRun(
             delay(GAP_MS)
             val nativeFrom = labWallMs()
             val native = labAllocNative(ALLOC_BYTES)
-            delay(HOLD_MS)
-            // Logged while still held, as the heap step's line is, so the host's reference sees it.
-            line("{\"perfLab\":\"alloc\",\"kind\":\"native\",\"mb\":${ALLOC_BYTES shr 20},\"from\":$nativeFrom,\"to\":${labWallMs()}}")
-            labFreeNative(native)
+            try {
+                delay(HOLD_MS)
+                // Logged while still held, as the heap step's line is, so the host's reference sees it.
+                line("{\"perfLab\":\"alloc\",\"kind\":\"native\",\"mb\":${ALLOC_BYTES shr 20},\"from\":$nativeFrom,\"to\":${labWallMs()}}")
+            } finally {
+                labFreeNative(native)
+            }
             delay(GAP_MS)
         }
         if (wants("memory")) {
@@ -265,8 +267,6 @@ internal fun PerfLabScreen(verify: Set<String>?, onVerifyStarted: () -> Unit, on
         scope.launch {
             try {
                 PerfLabRun(tick, dialog, only) { lines.add(it) }.run()
-            } catch (e: CancellationException) {
-                throw e
             } finally {
                 busy = false
             }

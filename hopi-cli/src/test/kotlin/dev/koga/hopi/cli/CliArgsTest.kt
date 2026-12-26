@@ -12,14 +12,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CliArgsTest {
-    private fun parse(vararg argv: String): CliArgs = assertIs<Invocation.Run>(parseInvocation(argv.toList())).args
-
-    private fun usage(vararg argv: String): String {
-        val failure = assertFailsWith<CliException> { parseInvocation(argv.toList()) }
-        assertEquals(ExitCode.USAGE, failure.exitCode)
-        return failure.message.orEmpty()
-    }
-
     @Test
     fun helpForms() {
         fun topic(vararg argv: String) = assertIs<Invocation.Help>(parseInvocation(argv.toList())).topic

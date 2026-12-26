@@ -18,7 +18,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
-import java.util.zip.ZipFile
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -34,10 +33,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.objectweb.asm.ClassReader
-import org.objectweb.asm.Opcodes
 import org.objectweb.asm.Type
-import org.objectweb.asm.tree.ClassNode
 
 class AndroidCaptureTest {
     private lateinit var server: TestServer
@@ -598,22 +594,9 @@ class AndroidCaptureTest {
 
     @Test
     fun theWrappersOverrideEveryMethodOfTheCompileSdksUrlConnections() {
-        val androidJar = System.getProperty("hopi.androidJar")
-        val expected = mutableMapOf<String, MutableSet<String>>()
-        ZipFile(androidJar).use { zip ->
-            for (name in listOf("java/net/URLConnection", "java/net/HttpURLConnection", "javax/net/ssl/HttpsURLConnection")) {
-                val node = ClassNode().also { ClassReader(zip.getInputStream(zip.getEntry("$name.class")).readAllBytes()).accept(it, ClassReader.SKIP_CODE) }
-                expected[name] = node.methods.filter { m ->
-                    m.name != "<init>" && m.name != "<clinit>" &&
-                        m.access and (Opcodes.ACC_STATIC or Opcodes.ACC_FINAL or Opcodes.ACC_PRIVATE) == 0 &&
-                        m.access and (Opcodes.ACC_PUBLIC or Opcodes.ACC_PROTECTED) != 0
-                }.mapTo(mutableSetOf()) { it.name + it.desc.substringBeforeLast(')') + ")" }
-            }
-        }
-        fun declared(type: Class<*>) = type.declaredMethods.filter { !it.isSynthetic && !java.lang.reflect.Modifier.isStatic(it.modifiers) }
-            .mapTo(mutableSetOf()) { it.name + Type.getMethodDescriptor(it).substringBeforeLast(')') + ")" }
-        val http = declared(HopiHttpURLConnection::class.java)
-        val https = declared(HopiHttpsURLConnection::class.java)
+        val expected = androidConnectionMethods()
+        val http = declaredInstanceMethods(HopiHttpURLConnection::class.java)
+        val https = declaredInstanceMethods(HopiHttpsURLConnection::class.java)
         val httpExpected = expected.getValue("java/net/URLConnection") + expected.getValue("java/net/HttpURLConnection")
         assertEquals(emptySet(), httpExpected - http, "HopiHttpURLConnection does not override")
         assertEquals(emptySet(), httpExpected + expected.getValue("javax/net/ssl/HttpsURLConnection") - https, "HopiHttpsURLConnection does not override")

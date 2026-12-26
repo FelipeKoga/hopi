@@ -889,6 +889,7 @@ public class BridgeSession(
         }
         highestSent = highest
         sentPending = pending
+        var lastRuleRevision = 0L
         while (true) {
             val next = live.tryReceive()
             val item = next.getOrNull()
@@ -899,7 +900,11 @@ public class BridgeSession(
             }
             when (item) {
                 is Live.Dropped -> send(droppedNotice(item.total))
-                is Live.Rules -> send(rulesNotice(item.revision))
+                is Live.Rules -> {
+                    // Concurrent callbacks may enqueue out of order. Never send an older revision.
+                    lastRuleRevision = maxOf(lastRuleRevision, item.revision)
+                    send(rulesNotice(lastRuleRevision))
+                }
                 is Live.Perf, is Live.Analytics -> Unit
                 is Live.Event -> if (isNew(item.transaction, since, shown)) {
                     liveLine.setLength(0)

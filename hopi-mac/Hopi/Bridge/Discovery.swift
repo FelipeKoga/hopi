@@ -111,28 +111,28 @@ nonisolated enum Discovery {
     }
 
     /// Connects, reads `hello`, and closes: the app's id, and proof the bridge is alive.
-    static func probe(_ endpoint: BridgeEndpoint) async -> Hello? {
-        await withCheckedContinuation { continuation in
-            Task { @MainActor in
-                let connection = LineConnection(endpoint: endpoint)
-                var resumed = false
-                let resume = { (hello: Hello?) in
-                    guard !resumed else { return }
-                    resumed = true
-                    connection.close()
-                    continuation.resume(returning: hello)
-                }
-                connection.start { event in
-                    switch event {
-                    case .line(let data):
-                        let hello = try? JSONDecoder().decode(Hello.self, from: data)
-                        resume(hello.flatMap { endpoint.accepts($0) ? $0 : nil })
-                    case .closed: resume(nil)
-                    }
-                }
-                connection.send(["cmd": "hello"])
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { resume(nil) }
+    @MainActor
+    static func probe(_ endpoint: BridgeEndpoint, timeout: TimeInterval = 2,
+                      makeConnection: (BridgeEndpoint) -> LineConnection = { LineConnection(endpoint: $0) }) async -> Hello? {
+        let connection = makeConnection(endpoint)
+        // Keep the connection alive across the await without capturing it in its own callback.
+        defer { connection.close() }
+        return await withCheckedContinuation { continuation in
+            var waiting: CheckedContinuation<Hello?, Never>? = continuation
+            let resume = { (hello: Hello?) in
+                waiting?.resume(returning: hello)
+                waiting = nil
             }
+            connection.start { event in
+                switch event {
+                case .line(let data):
+                    let hello = try? JSONDecoder().decode(Hello.self, from: data)
+                    resume(hello.flatMap { endpoint.accepts($0) ? $0 : nil })
+                case .closed: resume(nil)
+                }
+            }
+            connection.send(["cmd": "hello"])
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { resume(nil) }
         }
     }
 }

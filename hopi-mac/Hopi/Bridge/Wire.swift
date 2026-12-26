@@ -167,7 +167,16 @@ nonisolated struct CaptureReply: Decodable, Sendable {
 }
 
 nonisolated struct ClearReply: Decodable, Sendable {
-    let through: Int64?
+    let type: String
+    let through: Int64
+}
+
+/// Both `events.clear` and `logs.clear` return a count.
+nonisolated struct ClearedCount: Decodable, Sendable {
+    let type: String
+    let cleared: Int64
+
+    var confirmed: Bool { type == "ok" && cleared >= 0 }
 }
 
 // MARK: - Rules
@@ -299,6 +308,20 @@ nonisolated struct PerfFrames: Decodable, Sendable, Hashable {
 
 /// `perf.event`: a hang, a janky frame, a stall, a memory signal or an earlier ANR.
 nonisolated struct PerfEvent: Decodable, Sendable, Hashable, Identifiable {
+    /// Android sends an integer for trim. Also accept levels supplied as text.
+    struct MemoryLevel: Decodable, Sendable, Hashable {
+        let text: String
+
+        init(from decoder: any Decoder) throws {
+            let value = try decoder.singleValueContainer()
+            if let number = try? value.decode(Int.self) {
+                text = String(number)
+            } else {
+                text = try value.decode(String.self)
+            }
+        }
+    }
+
     let kind: String
     let seq: Int64
     let at: Int64
@@ -307,7 +330,7 @@ nonisolated struct PerfEvent: Decodable, Sendable, Hashable, Identifiable {
     let screen: String?
     let stacks: [[String]]?
     let event: String?
-    let level: String?
+    let level: MemoryLevel?
     let detail: String?
     let description: String?
     let trace: String?
@@ -408,11 +431,6 @@ nonisolated struct AnalyticsEvent: Decodable, Sendable, Hashable, Identifiable {
     }
 }
 
-/// The reply to `events.clear`.
-nonisolated struct EventsCleared: Decodable, Sendable {
-    let cleared: Int64?
-}
-
 // MARK: - Logs
 
 /// How severe a log line is, least first: the wire's `level`.
@@ -446,11 +464,6 @@ nonisolated struct LogLine: Codable, Sendable, Hashable, Identifiable {
 /// `{"type":"gap",…}`: lines that left the app's ring before this viewer read them.
 nonisolated struct LogGap: Decodable, Sendable {
     let skipped: Int64
-}
-
-/// The reply to `logs.clear`.
-nonisolated struct LogsCleared: Decodable, Sendable {
-    let cleared: Int64?
 }
 
 extension WireError: LocalizedError {

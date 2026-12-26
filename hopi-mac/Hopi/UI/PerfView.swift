@@ -251,7 +251,7 @@ private struct EventDetail: View {
                     if let ms = event.ms { row("Duration", Format.duration(Int64(ms))) }
                     if let state = event.state { row("State", state) }
                     if let screen = event.screen { row("Screen", screen) }
-                    if let level = event.level { row("Level", level) }
+                    if let level = event.level { row("Level", level.text) }
                 }
                 .font(.callout)
                 if let detail = event.detail ?? event.description {
@@ -296,7 +296,7 @@ private struct EventDetail: View {
         case "hang": return (event.state == "ongoing" ? "Hang (ongoing)" : "Hang") + duration
         case "jank": return "Janky frame" + duration
         case "stall": return "Stall" + duration
-        case "memory": return "Memory: " + (event.event ?? event.level ?? "signal")
+        case "memory": return "Memory: " + (event.event ?? event.level?.text ?? "signal")
         case "anr": return "Earlier ANR"
         default: return event.kind.capitalized + duration
         }

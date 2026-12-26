@@ -207,8 +207,10 @@ private struct RequestTable: View {
             TableColumn("Path") { summary in
                 HStack(spacing: 6) {
                     PathText(url: summary.url)
+                        .accessibilityIdentifier("request-path:\(summary.state.rawValue):\(summary.id)")
                     if let applied = summary.applied {
                         RuleTag(text: applied.replacingOccurrences(of: ",", with: " + "))
+                            .accessibilityIdentifier("request-rule:\(summary.rule ?? 0)")
                     }
                 }
             }

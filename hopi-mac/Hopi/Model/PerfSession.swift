@@ -105,7 +105,8 @@ final class PerfSession {
         connection.send(["cmd": "hello"])
     }
 
-    private func line(_ data: Data) {
+    /// Applies one line of the verified perf.tail stream.
+    func line(_ data: Data) {
         let decoder = JSONDecoder()
         guard let type = (try? decoder.decode(WireType.self, from: data))?.type else { return }
         switch type {
@@ -123,7 +124,8 @@ final class PerfSession {
             guard let second = try? decoder.decode(PerfFrames.self, from: data) else { return }
             let date = Date(timeIntervalSince1970: Double(second.sec))
             append(&fps, Point(date: date, value: Double(second.frames)))
-            append(&janky, Point(date: date, value: Double(second.janky + second.frozen)))
+            // The bridge already includes frozen frames in janky.
+            append(&janky, Point(date: date, value: Double(second.janky)))
             if let screen = second.screen { self.screen = screen }
         case "perf.event":
             guard let event = try? decoder.decode(PerfEvent.self, from: data) else { return }

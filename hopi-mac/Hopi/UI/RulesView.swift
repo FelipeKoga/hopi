@@ -102,6 +102,7 @@ struct RulesView: View {
                         .lineLimit(1).truncationMode(.middle)
                     if let label = rule.label {
                         Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .accessibilityIdentifier("rule-label:\(label)")
                     }
                 }
                 .opacity(rule.enabled && !rule.exhausted ? 1 : 0.5)
@@ -127,6 +128,7 @@ struct RulesView: View {
             .width(min: 120, ideal: 220)
             TableColumn("Hits") { rule in
                 Text(rule.times.map { "\(rule.hits) of \($0)" } ?? "\(rule.hits)")
+                    .accessibilityIdentifier("rule-hits:\(rule.label ?? ""):\(rule.id)")
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(rule.exhausted ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -157,13 +159,14 @@ struct RulesView: View {
                 }
                 Divider()
                 Button("Remove", role: .destructive) {
-                    run { try await session.removeRule(id) }
+                    run { try await session.removeRule(rule) }
                 }
+                .accessibilityIdentifier("remove-rule:\(rule.label ?? "")")
             }
         }
         .onDeleteCommand {
-            guard let id = selection else { return }
-            run { try await session.removeRule(id) }
+            guard let rule = rules.first(where: { $0.id == selection }) else { return }
+            run { try await session.removeRule(rule) }
         }
         .overlay {
             if loaded && rules.isEmpty {

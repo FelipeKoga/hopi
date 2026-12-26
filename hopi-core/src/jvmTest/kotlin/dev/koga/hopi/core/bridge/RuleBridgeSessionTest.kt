@@ -236,10 +236,13 @@ class RuleBridgeSessionTest {
         store.submit(complete(store.nextId()))
         assertEquals("transaction", fields(plain.nextLine())["type"])
         assertEquals("transaction", fields(opted.nextLine())["type"])
-        RuleEngine.clear()
-        val notice = fields(opted.nextLine())
-        assertEquals("rules", notice["type"])
-        assertEquals(RuleEngine.revision.value, notice["rev"])
+        val initial = RuleEngine.revision.value
+        repeat(2) { RuleEngine.clear() }
+        for (offset in 1..2) {
+            val notice = fields(opted.nextLine())
+            assertEquals("rules", notice["type"])
+            assertEquals(initial + offset, notice["rev"])
+        }
         store.submit(complete(store.nextId()))
         assertEquals("transaction", fields(plain.nextLine())["type"], "no rules line on a tail that did not ask")
     }

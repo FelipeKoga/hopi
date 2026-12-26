@@ -17,9 +17,14 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
+import java.util.zip.ZipFile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.Opcodes
+import org.objectweb.asm.Type
+import org.objectweb.asm.tree.ClassNode
 
 /**
  * Loads OkHttp, Okio, Ktor's OkHttp and Android engines, Hopi's Android runtime and the Ktor
@@ -311,3 +316,20 @@ class TlsServer : AutoCloseable {
         directory.deleteRecursively()
     }
 }
+
+internal fun androidConnectionMethods(): Map<String, Set<String>> =
+    ZipFile(System.getProperty("hopi.androidJar")).use { zip ->
+        listOf("java/net/URLConnection", "java/net/HttpURLConnection", "javax/net/ssl/HttpsURLConnection").associateWith { name ->
+            val node = ClassNode()
+            zip.getInputStream(zip.getEntry("$name.class")).use { ClassReader(it).accept(node, ClassReader.SKIP_CODE) }
+            node.methods.filter { m ->
+                m.name != "<init>" && m.name != "<clinit>" &&
+                    m.access and (Opcodes.ACC_STATIC or Opcodes.ACC_FINAL or Opcodes.ACC_PRIVATE) == 0 &&
+                    m.access and (Opcodes.ACC_PUBLIC or Opcodes.ACC_PROTECTED) != 0
+            }.mapTo(mutableSetOf()) { it.name + it.desc.substringBeforeLast(')') + ")" }
+        }
+    }
+
+internal fun declaredInstanceMethods(type: Class<*>): Set<String> =
+    type.declaredMethods.filter { !it.isSynthetic && !java.lang.reflect.Modifier.isStatic(it.modifiers) }
+        .mapTo(mutableSetOf()) { it.name + Type.getMethodDescriptor(it).substringBeforeLast(')') + ")" }

@@ -1,6 +1,5 @@
 package dev.koga.hopi.cli
 
-import dev.koga.hopi.connect.CliException
 import dev.koga.hopi.connect.ExitCode
 import dev.koga.hopi.core.a11y.A11yController
 import dev.koga.hopi.core.a11y.A11yHook
@@ -15,8 +14,6 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /** `hopi a11y` and `hopi a11y tree`: parsing, and end to end against the real JVM bridge. */
@@ -33,8 +30,6 @@ class A11yCliTest {
         bridge.close()
         root.toFile().deleteRecursively()
     }
-
-    private fun parse(vararg argv: String): CliArgs = assertIs<Invocation.Run>(parseInvocation(argv.toList())).args
 
     private fun cli(vararg argv: String): CliRun {
         val stdout = ByteArrayOutputStream()
@@ -54,9 +49,9 @@ class A11yCliTest {
         assertEquals(Command.A11yAudit, parse("a11y", "--app", "a.b").command)
         assertEquals(Command.A11yTree, parse("a11y", "tree", "--app", "a.b", "--json").command)
         assertTrue(!parse("a11y", "--app", "a.b").command.isPerfCommand)
-        for (argv in listOf(listOf("a11y", "trees"), listOf("a11y", "--limit", "3"), listOf("a11y", "tree", "x"))) {
-            assertEquals(ExitCode.USAGE, assertFailsWith<CliException> { parseInvocation(argv) }.exitCode)
-        }
+        usage("a11y", "trees")
+        usage("a11y", "--limit", "3")
+        usage("a11y", "tree", "x")
     }
 
     @Test

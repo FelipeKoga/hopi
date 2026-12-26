@@ -138,23 +138,23 @@ final class Session {
     /// Clears the app's store, then this list through what the app cleared.
     func clear() async {
         guard let data = await request(["cmd": "clear"]),
-              let reply = try? JSONDecoder().decode(ClearReply.self, from: data) else { return }
-        let through = reply.through ?? Int64.max
-        clearedThrough = max(clearedThrough, through)
-        transactions.removeAll { $0.id <= through }
+              let reply = try? JSONDecoder().decode(ClearReply.self, from: data),
+              reply.type == "ok", reply.through >= 0 else { return }
+        clearedThrough = max(clearedThrough, reply.through)
+        transactions.removeAll { $0.id <= reply.through }
         reindex()
     }
 
     /// `events.clear`: drops the app's analytics events; false when it did not say it did.
     func clearEvents() async -> Bool {
         guard let data = await request(["cmd": "events.clear"]) else { return false }
-        return (try? JSONDecoder().decode(EventsCleared.self, from: data))?.cleared != nil
+        return (try? JSONDecoder().decode(ClearedCount.self, from: data))?.confirmed == true
     }
 
     /// `logs.clear`: drops the app's log lines; false when it did not say it did.
     func clearLogs() async -> Bool {
         guard let data = await request(["cmd": "logs.clear"]) else { return false }
-        return (try? JSONDecoder().decode(LogsCleared.self, from: data))?.cleared != nil
+        return (try? JSONDecoder().decode(ClearedCount.self, from: data))?.confirmed == true
     }
 
     // MARK: Rules
@@ -187,8 +187,18 @@ final class Session {
         return try Self.rule(line)
     }
 
-    func removeRule(_ id: Int64) async throws {
-        guard let line = await request(["cmd": "rules.remove", "id": id]) else { throw Self.gone }
+    func removeRule(_ rule: Rule) async throws {
+        // IDs are unique within a process only. Recheck the selected rule and remove it on
+        // that same command connection, even if the app restarted while the menu was open.
+        guard let connection = commandConnection() else { throw Self.gone }
+        let current = try await rules()
+        guard commands === connection else { throw Self.gone }
+        guard let found = current.first(where: { $0.id == rule.id }),
+              found.label == rule.label, found.match == rule.match, found.fail == rule.fail,
+              found.mock == rule.mock, found.delay == rule.delay, found.edit == rule.edit else {
+            throw WireError(code: "NOT_FOUND", message: "The selected rule is no longer available.")
+        }
+        guard let line = await request(["cmd": "rules.remove", "id": rule.id]) else { throw Self.gone }
         try Self.check(line)
     }
 

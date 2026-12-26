@@ -58,17 +58,13 @@ class HopiPluginFunctionalTest {
     /** Lines of every fixture's gradle.properties beyond its own (functionalTestFloor's AGP 8.0 flag). */
     private val fixtureProperties: List<String> = System.getProperty("hopi.fixtureProperties")?.split('|').orEmpty()
 
-    /** The fixtures' Gradle as (major, minor); null when it is the one running these tests (9.7.1). */
-    private val fixtureGradle: Pair<Int, Int>? = gradleVersion?.split('.')?.map { it.toInt() }?.let { (major, minor) -> major to minor }
-
-    /** Gradle 8.2 added `=` for lazy properties in Kotlin build scripts; 8.0 and 8.1 need `set`. */
-    private val lazyAssignment: Boolean = fixtureGradle?.let { (major, minor) -> major > 8 || major == 8 && minor >= 2 } ?: true
+    private val fixtureGradleMajor = gradleVersion?.substringBefore('.')?.toInt() ?: 9
 
     /**
      * A project as the fixtures' Gradle displays it in the release guards' failures, which name what
      * the resolution result names: `project ':app'` on Gradle 9.7.1, `project :app` on Gradle 8.0.
      */
-    private fun projectComponent(path: String): String = if ((fixtureGradle?.first ?: 9) >= 9) "project '$path'" else "project $path"
+    private fun projectComponent(path: String): String = if (fixtureGradleMajor >= 9) "project '$path'" else "project $path"
 
     /** One instance per test: a fixture daemon this test started logs after this. */
     private val started = System.currentTimeMillis()
@@ -1130,9 +1126,6 @@ class HopiPluginFunctionalTest {
             """.trimIndent() + fixtureProperties.joinToString("") { "\n$it" } + "\n",
         )
     }
-
-    /** `property = value` in a fixture's build script, or `property.set(value)` before Gradle 8.2. */
-    private fun assign(property: String, value: String): String = if (lazyAssignment) "$property = $value" else "$property.set($value)"
 
     private fun File.write(path: String, text: String) {
         resolve(path).apply { parentFile.mkdirs() }.writeText(text)

@@ -75,9 +75,6 @@ internal class JvmBackend : MonitorBackend {
 
     override fun measurePss(): PerfPss = PerfPss(null, 0, "not available on the JVM")
 
-    /** Thread names of the samplers alive now (tests: none while nothing runs). */
-    val samplerAlive: Boolean get() = sampler?.thread?.isAlive == true
-
     private inner class Sampler {
         @Volatile private var running = true
         private val wake = Semaphore(0)
