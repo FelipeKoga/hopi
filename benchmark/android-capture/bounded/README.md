@@ -1,7 +1,7 @@
 # Fragmented OkHttp response capture
 
 On an 8 MiB response delivered 128 bytes at a time with Full Bodies enabled, the median
-`ResponseBody.bytes()` call fell from 118.56 to 10.47 ms (11.3×) on the host JVM.
+`ResponseBody.bytes()` call fell from 117.05 to 10.37 ms (11.3×) on the host JVM.
 The gain depends on both fragmentation and retaining the earlier bytes in the same sink.
 Draining the sink on every read or keeping the default 256 KiB cap leaves little to gain.
 
@@ -22,11 +22,15 @@ prepare the Android classes, Kotlin dependencies and JVM store once, then run th
 benchmark/android-capture/bounded/run.sh > /tmp/hopi-bounded.csv
 ```
 
-The script recompiles only `BoundedCapture.kt` from the base (optional first argument, default
-`4bd0cd593f281e841dda1b711f380257253cdc49`) and the working tree against identical dependencies.
-It puts each build first on its JVM classpath. `HOPI_BUILD_ROOT` can point at another checkout
-with compatible prepared outputs. The compiler and Okio/OkHttp jars come from the Gradle
-cache. No device, running sample or server is needed.
+The script compiles [CaptureBench.kt](CaptureBench.kt) once, then builds two versions of
+`BoundedCapture.kt` against identical dependencies. The first comes from the base commit
+(optional first argument, default `4bd0cd593f281e841dda1b711f380257253cdc49`), the second
+from the working tree. Each version goes first on its own JVM classpath.
+
+`HOPI_BUILD_ROOT` can point at another checkout with compatible prepared outputs. The runner
+uses `JAVA_HOME` or the `java` on `PATH`, and loads the Kotlin 2.2.21 compiler, Okio and
+OkHttp from the Gradle cache under `GRADLE_USER_HOME` (default `~/.gradle`). It requires
+no global `kotlinc`, device, running sample or server.
 
 The [recorded CSV](results.csv) used an Apple M2, macOS 27.0.1, Corretto 17.0.13, Kotlin 2.2.21,
 OkHttp 4.12.0 and Okio 3.6.0. The candidate source blob was
@@ -46,20 +50,18 @@ times for 16 passes at 64 KiB, four at 256 KiB and one for larger bodies.
 
 | Sink | Body | Fragment | Base ms | Candidate ms | Base / candidate |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Retained | 64 KiB | 8 KiB | 0.0047 | 0.0044 | 1.07× |
-| Retained | 256 KiB | 128 B | 0.0931 | 0.0936 | 0.99× |
-| Retained | 2 MiB | 128 B | 4.7504 | 0.4932 | 9.63× |
-| Retained | 8 MiB | 8 KiB | 2.5173 | 0.7393 | 3.40× |
-| Retained | 8 MiB | 1 KiB | 13.8458 | 0.7873 | 17.59× |
-| Retained | 8 MiB | 128 B | 106.4372 | 2.0980 | 50.73× |
-| Drained | 2 MiB | 1 KiB | 0.1323 | 0.1278 | 1.04× |
-| Drained | 8 MiB | 128 B | 1.6595 | 1.6425 | 1.01× |
+| Retained | 64 KiB | 8 KiB | 0.0045 | 0.0044 | 1.02× |
+| Retained | 256 KiB | 128 B | 0.0935 | 0.0937 | 1.00× |
+| Retained | 2 MiB | 128 B | 4.7391 | 0.4985 | 9.51× |
+| Retained | 8 MiB | 8 KiB | 2.4983 | 0.7629 | 3.27× |
+| Retained | 8 MiB | 1 KiB | 13.7265 | 0.7850 | 17.49× |
+| Retained | 8 MiB | 128 B | 106.1252 | 1.9201 | 55.27× |
+| Drained | 2 MiB | 1 KiB | 0.1280 | 0.1385 | 0.92× |
+| Drained | 8 MiB | 128 B | 1.6439 | 1.6375 | 1.00× |
 
-The initial reproduction warmed only the default prefix (100 passes per sink, 256 KiB in
-1 KiB reads). Before any product edit the retained 8 MiB / 128 B median was 113.9267 ms,
-then 2.1120 ms with the candidate. JIT logs showed recompilation during the first large cases.
-The checked-in comparison also warms 24 passes per sink at 2 MiB / 128 B before collecting
-results. It preserves the seed (4901), fragment sizes, pass counts and seven-sample median.
+Warm-up covers 100 passes per sink at 256 KiB / 1 KiB and 24 more at 2 MiB / 128 B.
+This exercises both copy paths before measurement. Both benchmarks repeat a fragment
+generated with `java.util.Random(4901L)` and check the length and sampled bytes after timing.
 
 ## OkHttp read
 
@@ -72,19 +74,22 @@ Warm-up covers 64 default-cap reads at 256 KiB / 1 KiB and 24 full reads at 2 Mi
 
 | Body | Fragment | Cap | Base ms | Candidate ms | Base / candidate |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 64 KiB | 8 KiB | 256 KiB | 0.0162 | 0.0162 | 1.00× |
-| 256 KiB | 8 KiB | 256 KiB | 0.0403 | 0.0395 | 1.02× |
-| 256 KiB | 128 B | 256 KiB | 0.1485 | 0.1938 | 0.77× |
-| 256 KiB | 128 B | Off | 0.0741 | 0.1164 | 0.64× |
-| 2 MiB | 128 B | 8 MiB | 6.1775 | 0.9639 | 6.41× |
-| 8 MiB | 8 KiB | 8 MiB | 6.2248 | 3.5705 | 1.74× |
-| 8 MiB | 1 KiB | 8 MiB | 22.8742 | 8.4678 | 2.70× |
-| 8 MiB | 128 B | 8 MiB | 118.5578 | 10.4660 | 11.33× |
-| 8 MiB | 128 B | 256 KiB | 4.0101 | 3.5579 | 1.13× |
-| 8 MiB | 128 B | Off | 2.4356 | 2.2398 | 1.09× |
+| 64 KiB | 8 KiB | 256 KiB | 0.0158 | 0.0162 | 0.98× |
+| 256 KiB | 8 KiB | 256 KiB | 0.0398 | 0.0398 | 1.00× |
+| 256 KiB | 128 B | 256 KiB | 0.1563 | 0.1934 | 0.81× |
+| 256 KiB | 128 B | Off | 0.0771 | 0.1168 | 0.66× |
+| 2 MiB | 128 B | 8 MiB | 6.0616 | 1.0095 | 6.00× |
+| 2 MiB | 128 B | 256 KiB | 0.8641 | 0.7493 | 1.15× |
+| 2 MiB | 128 B | Off | 0.3446 | 0.6450 | 0.53× |
+| 8 MiB | 8 KiB | 8 MiB | 5.8687 | 3.3198 | 1.77× |
+| 8 MiB | 1 KiB | 8 MiB | 21.8363 | 8.2719 | 2.64× |
+| 8 MiB | 128 B | 8 MiB | 117.0457 | 10.3743 | 11.28× |
+| 8 MiB | 128 B | 256 KiB | 3.5153 | 3.4912 | 1.01× |
+| 8 MiB | 128 B | Off | 2.2345 | 2.2327 | 1.00× |
 
 These are synthetic host timings. They exclude sockets, TLS, server delays, parsing and Android
 ART. In particular the 128 B stress case forces 65,536 reads for 8 MiB. A slow connection alone
-does not imply that read pattern. At 256 KiB / 128 B the candidate took 45 µs longer with
-capture enabled. The unwrapped control also took 42 µs longer across the same JVMs. The
-cursor never runs at that size, and this comparison cannot resolve such small differences.
+does not imply that read pattern. At 256 KiB / 128 B the candidate took 37 µs longer with
+capture enabled, while the unwrapped control took 40 µs longer. The cursor never runs at
+that size. The unwrapped control at 2 MiB / 128 B also varied substantially between JVMs.
+Treat small differences and individual ratios as specific to this run.
