@@ -23,6 +23,18 @@ class BridgeCommandTest {
     }
 
     @Test
+    fun getOnlyOmitsTheResponseBodyOnExplicitTrue() {
+        assertEquals(BridgeCommand.Get(1), ok("""{"cmd":"get","id":1,"omitResponseBody":false}"""))
+        assertEquals(
+            BridgeCommand.Get(1, trim = true, omitResponseBody = true),
+            ok("""{"cmd":"get","id":1,"trim":true,"omitResponseBody":true}"""),
+        )
+        for (value in listOf("null", "1", "\"true\"")) {
+            invalid("""{"cmd":"get","id":1,"omitResponseBody":$value}""")
+        }
+    }
+
+    @Test
     fun rejectsBadCommands() {
         invalid("")
         invalid("hello")

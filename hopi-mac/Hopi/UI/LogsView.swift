@@ -140,10 +140,10 @@ struct LogsView: View {
             .alternatingRowBackgrounds(.disabled)
             .accessibilityIdentifier("logs-table")
             .contextMenu(forSelectionType: TimelineRow.ID.self) { ids in
-                let chosen = rows.filter { ids.contains($0.id) }
+                let (chosen, hasLogs) = Timeline.menuSelection(rows, ids: ids)
                 Button("Copy") { copy(Timeline.text(chosen)) }
                 Button("Copy Logs as JSON") { copy(Timeline.ndjson(chosen)) }
-                    .disabled(Timeline.ndjson(chosen).isEmpty)
+                    .disabled(!hasLogs)
                 if chosen.count == 1, case .log(let line) = chosen[0] {
                     Divider()
                     Button("Show Only “\(line.tag)”") { filter.tag = line.tag }

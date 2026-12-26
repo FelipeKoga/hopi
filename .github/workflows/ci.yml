@@ -1,8 +1,10 @@
 name: CI
 
 on:
-  # Every branch and every tag.
+  # Pull requests cover feature updates. Run pushes for the integrated branch and tags.
   push:
+    branches: [main]
+    tags: ["**"]
   pull_request:
   workflow_dispatch:
 

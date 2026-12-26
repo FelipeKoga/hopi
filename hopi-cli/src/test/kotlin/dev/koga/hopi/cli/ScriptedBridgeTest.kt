@@ -76,6 +76,30 @@ class ScriptedBridgeTest {
         """{"type":"hello","protocol":1,"app":"$app","platform":"jvm","count":0,"dropped":$dropped}"""
 
     @Test
+    fun onlyCurlAsksToOmitTheResponseBodyAndStillAcceptsFullDetail() {
+        val requests = CopyOnWriteArrayList<String>()
+        fun olderBridge() = bridge(hello(), requests = 1) { request ->
+            requests += request
+            """{"type":"transaction","id":1,"method":"POST","url":"https://x/cart",""" +
+                """"request":{"headers":[],"body":{"encoding":"utf8","text":"tea","truncated":true,"totalBytes":8}},""" +
+                """"response":{"headers":[],"body":{"encoding":"utf8","text":"receipt"}}}"""
+        }
+        val curl = runCapturing("curl", "1", "--bridge-file", olderBridge())
+        assertEquals(ExitCode.OK, curl.exitCode, curl.toString())
+        assertEquals(
+            listOf(
+                "# warning: request body truncated to 3 of 8 bytes; this command sends the truncated body",
+                "curl -X POST 'https://x/cart' --data-raw 'tea'",
+            ),
+            curl.lines,
+        )
+        val get = runCapturing("get", "1", "--json", "--bridge-file", olderBridge())
+        assertEquals(ExitCode.OK, get.exitCode, get.toString())
+        assertTrue("receipt" in get.stdout)
+        assertEquals(listOf("""{"cmd":"get","id":1,"omitResponseBody":true}""", """{"cmd":"get","id":1}"""), requests.toList())
+    }
+
+    @Test
     fun errorsDefaultsToRedactedFailureSummariesWithoutFetchingBodies() {
         val file = bridge(
             hello(),
@@ -184,9 +208,11 @@ class ScriptedBridgeTest {
                 assertEquals("previous", Files.readString(output))
             }
         }
-        val get = runCapturing("get", "1", "--bridge-file", bridge(hello(), wrong))
-        assertEquals(ExitCode.NOT_REACHABLE, get.exitCode)
-        assertEquals("", get.stdout)
+        for (command in listOf("get", "curl")) {
+            val run = runCapturing(command, "1", "--bridge-file", bridge(hello(), wrong))
+            assertEquals(ExitCode.NOT_REACHABLE, run.exitCode)
+            assertEquals("", run.stdout)
+        }
     }
 
     @Test
@@ -210,6 +236,40 @@ class ScriptedBridgeTest {
                 "run hopi tail --since 41 to resume without losing a transaction\n",
             human.stderr,
         )
+    }
+
+    @Test
+    fun eventsTailWithACursorRequestsOnlyStatusBeforeReplayingFromThatCursor() {
+        val status = """{"type":"analytics","held":2,"evicted":40,"dropped":1,"limit":2}"""
+        for (since in listOf(0, 41)) {
+            val requests = CopyOnWriteArrayList<String>()
+            val event = """{"type":"event","seq":${if (since == 0) 41 else 42},"time":1,"provider":"app","name":"view"}"""
+            val file = bridge(
+                """{"type":"hello","protocol":1,"app":"$APP","platform":"jvm","analytics":true}""",
+                requests = 1,
+            ) { request ->
+                requests += request
+                if (requests.size == 1) status + "\n" + """{"type":"end"}""" else event
+            }
+            val run = runCapturing(
+                "events", "tail", "--since", "$since", "--max", "1", "--duration", "5s",
+                "--provider", "app", "--name", "view", "--json", "--bridge-file", file,
+            )
+            assertEquals(ExitCode.OK, run.exitCode, run.toString())
+            assertEquals(
+                listOf(
+                    """{"cmd":"events.list","since":${Long.MAX_VALUE},"limit":1}""",
+                    """{"cmd":"events.tail","since":$since,"provider":"app","name":"view"}""",
+                ),
+                requests.toList(),
+            )
+            assertEquals("$event\n", run.stdout)
+            assertEquals(
+                "hopi: 40 older events left the ring (it keeps the newest 2)\n" +
+                    "hopi: 1 event dropped before it was stored (the queue was full)\n",
+                run.stderr,
+            )
+        }
     }
 
     @Test
