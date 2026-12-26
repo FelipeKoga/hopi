@@ -76,6 +76,30 @@ class ScriptedBridgeTest {
         """{"type":"hello","protocol":1,"app":"$app","platform":"jvm","count":0,"dropped":$dropped}"""
 
     @Test
+    fun onlyCurlAsksToOmitTheResponseBodyAndStillAcceptsFullDetail() {
+        val requests = CopyOnWriteArrayList<String>()
+        fun olderBridge() = bridge(hello(), requests = 1) { request ->
+            requests += request
+            """{"type":"transaction","id":1,"method":"POST","url":"https://x/cart",""" +
+                """"request":{"headers":[],"body":{"encoding":"utf8","text":"tea","truncated":true,"totalBytes":8}},""" +
+                """"response":{"headers":[],"body":{"encoding":"utf8","text":"receipt"}}}"""
+        }
+        val curl = runCapturing("curl", "1", "--bridge-file", olderBridge())
+        assertEquals(ExitCode.OK, curl.exitCode, curl.toString())
+        assertEquals(
+            listOf(
+                "# warning: request body truncated to 3 of 8 bytes; this command sends the truncated body",
+                "curl -X POST 'https://x/cart' --data-raw 'tea'",
+            ),
+            curl.lines,
+        )
+        val get = runCapturing("get", "1", "--json", "--bridge-file", olderBridge())
+        assertEquals(ExitCode.OK, get.exitCode, get.toString())
+        assertTrue("receipt" in get.stdout)
+        assertEquals(listOf("""{"cmd":"get","id":1,"omitResponseBody":true}""", """{"cmd":"get","id":1}"""), requests.toList())
+    }
+
+    @Test
     fun errorsDefaultsToRedactedFailureSummariesWithoutFetchingBodies() {
         val file = bridge(
             hello(),
@@ -184,9 +208,11 @@ class ScriptedBridgeTest {
                 assertEquals("previous", Files.readString(output))
             }
         }
-        val get = runCapturing("get", "1", "--bridge-file", bridge(hello(), wrong))
-        assertEquals(ExitCode.NOT_REACHABLE, get.exitCode)
-        assertEquals("", get.stdout)
+        for (command in listOf("get", "curl")) {
+            val run = runCapturing(command, "1", "--bridge-file", bridge(hello(), wrong))
+            assertEquals(ExitCode.NOT_REACHABLE, run.exitCode)
+            assertEquals("", run.stdout)
+        }
     }
 
     @Test

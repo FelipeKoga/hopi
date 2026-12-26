@@ -1,5 +1,6 @@
 package dev.koga.hopi.core.bridge
 
+import dev.koga.hopi.core.bytesBody
 import dev.koga.hopi.core.capture.FullBodies
 import dev.koga.hopi.core.complete
 import dev.koga.hopi.core.json.TransactionJson
@@ -8,6 +9,7 @@ import dev.koga.hopi.core.model.CapturedBody
 import dev.koga.hopi.core.pending
 import dev.koga.hopi.core.redact.Redactor
 import dev.koga.hopi.core.store.HopiStore
+import dev.koga.hopi.core.textBody
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -180,6 +182,48 @@ class BridgeSessionTest {
         assertFalse("secret" in detail, detail)
 
         assertError(BridgeError.NOT_FOUND, client.request("{\"cmd\":\"get\",\"id\":99}"))
+    }
+
+    @Test
+    fun getCanOmitOnlyTheResponseBodyAndLeaveTheStoredDetailIntact() {
+        val store = store()
+        store.includeRedaction(Redactor.create(queryParameters = listOf("coupon")))
+        val id = store.nextId()
+        val transaction = pending(
+            id, method = "POST", url = "https://api.example.com/cart?coupon=secret",
+            headers = listOf("Authorization" to "Bearer secret"),
+            body = textBody("""{"password":"secret","coupon":"secret","item":"tea"}"""),
+        ).failedAfterResponse(
+            "read failed", 12, 200, listOf("Set-Cookie" to "secret", "X-Trace" to "t1"),
+            textBody("partial response", "text/plain"), "HTTP/1.1",
+        )
+        store.submit(transaction)
+        store.awaitIds(id)
+        val client = serve(store)
+        val detail = client.request("""{"cmd":"get","id":$id,"omitResponseBody":true}""")
+        assertEquals(TransactionJson.bridgeDetail(transaction.copy(responseBody = null), store.redactor), detail)
+        assertFalse("secret" in detail)
+        assertTrue("tea" in detail)
+        assertError(BridgeError.NOT_FOUND, client.request("""{"cmd":"get","id":99,"omitResponseBody":true}"""))
+        assertError(BridgeError.BAD_REQUEST, client.request("""{"cmd":"get","id":$id,"omitResponseBody":1}"""))
+        assertEquals(TransactionJson.bridgeDetail(transaction, store.redactor), client.request("""{"cmd":"get","id":$id}"""))
+        assertEquals(transaction, store.get(id))
+    }
+
+    @Test
+    fun omittingTheResponseBodyStillHonoursAnExplicitTrim() {
+        val store = store()
+        val id = store.nextId()
+        val cap = FullBodies.trimTo
+        val transaction = complete(id, responseBody = bytesBody(cap + 1))
+        store.submit(transaction)
+        store.awaitIds(id)
+        val detail = serve(store).request("""{"cmd":"get","id":$id,"omitResponseBody":true,"trim":true}""")
+        assertEquals(TransactionJson.bridgeDetail(transaction.copy(responseBody = null), store.redactor), detail)
+        runBlocking {
+            withTimeout(10_000) { store.transactions.first { it.single().responseBody?.truncated == true } }
+        }
+        assertEquals(cap, store.get(id)?.responseBody?.capturedBytes)
     }
 
     @Test

@@ -2029,10 +2029,18 @@ Client to app:
 {"cmd":"hello"}                       // → {"type":"hello","protocol":1,"app":"<id>","platform":"android|ios|jvm","count":N,"dropped":N[,"proof":"…"]}
 {"cmd":"list","since":0,"limit":100}  // → {"type":"transaction",...summary...}* then {"type":"end"}
 {"cmd":"get","id":42}                 // → {"type":"transaction",...full detail, bodies as text or base64...}
+{"cmd":"get","id":42,"omitResponseBody":true} // → same detail with response.body set to null
 {"cmd":"tail","since":0}              // → summaries since `since`, then live events until disconnect
 {"cmd":"clear"}                       // → {"type":"ok","through":N}; a write: after hello, as the rule commands
 {"cmd":"capture.set","fullBodies":true} // → {"type":"capture","fullBodies":true,"maxBodyBytes":N}; after hello; held until this connection ends ("fullBodies":true in hello)
 ```
+
+`get` accepts an optional boolean `omitResponseBody` (default `false`). When true, the bridge
+queues a copy without the response body. The writer still redacts the request, both sets of
+headers and all other fields as usual. The stored snapshot stays intact. The independent
+`trim` flag still asks the store to trim both bodies of a terminal transaction after queueing.
+Older clients receive full detail by default. Older bridges ignore the new field and return
+both bodies, which `hopi curl` also accepts.
 
 Perf commands (docs/design/perf-monitors.md, "Bridge"; see "Performance monitors" above), after
 `hello`, never pipelined:
@@ -2304,7 +2312,8 @@ closes a wrong token (a stale `bridge.json`) without a byte, so both read the sa
 above `--since` (default 0), oldest first; it pages through the bridge's `list` (which returns the
 oldest first) with `limit` 10000. `tail` sends `tail` with `--since` and runs until interrupted
 (SIGINT; the JVM exits 130) or until the app closes the connection (exit 2). `get` and `curl` read
-the `get` detail; `curl` rebuilds the request from it as a `HttpTransaction` (text bodies re-encoded
+the `get` detail. Only `curl` asks for `"omitResponseBody":true`. It rebuilds the request
+from the reply as a `HttpTransaction` (text bodies re-encoded
 as UTF-8, base64 bodies decoded, truncation and skip reasons kept) and prints core's `toCurl` with
 redaction disabled, because the bridge already redacted it with the app's redactor and redacting
 again would hide what the app chose to show.
