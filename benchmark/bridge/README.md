@@ -3,25 +3,41 @@
 Does a client that disconnects from `events.tail` leave a writer and a subscription behind
 until the next analytics event?
 
-Use JDK 17 from the repository root. The CLI distribution supplies the JVM runtime jars.
-Run each measurement in a fresh JVM.
+Use JDK 17 and Bash. The runner uses `JAVA_HOME` when set, otherwise `java` on `PATH`.
+From the repository root, build the CLI distribution once to supply the runtime JARs and
+populate the Gradle cache. Skip the build if both are available.
 
 ```sh
 ./gradlew :hopi-cli:installDist
-lib="$PWD/hopi-cli/build/install/hopi-cli/lib"
-java -cp "$lib/*" benchmark/bridge/TailLifecycle.java
-java -Xmx64m -XX:ActiveProcessorCount=1 -cp "$lib/*" benchmark/bridge/TailLifecycle.java
+benchmark/bridge/run.sh
 ```
 
-For the baseline, build the distribution at `4bd0cd593f281e841dda1b711f380257253cdc49`
-in a separate checkout. Point `lib` at that checkout's installation and run the same two
-`java` commands here, keeping the probe unchanged.
+The script compiles [TailLifecycle.kt](TailLifecycle.kt) once in a temporary directory with
+the Kotlin 2.2.21 compiler from `GRADLE_USER_HOME` (default `~/.gradle`). It runs the same
+probe in two fresh JVMs, first with default settings and then with
+`-Xmx64m -XX:ActiveProcessorCount=1`. It needs no global `kotlinc` and runs no Gradle tasks.
+
+To compare with `4bd0cd593f281e841dda1b711f380257253cdc49`, build the CLI distribution
+at that revision in a separate checkout. Run this checkout's script against both classpaths.
+Quote the wildcard so the script receives the whole classpath as one argument.
+
+```sh
+baseline=/path/to/baseline/hopi-cli/build/install/hopi-cli/lib
+candidate="$PWD/hopi-cli/build/install/hopi-cli/lib"
+benchmark/bridge/run.sh "$baseline/*"
+benchmark/bridge/run.sh "$candidate/*"
+```
+
+The argument can also be a `lib` directory or a colon-separated classpath such as
+`"$classes:$baseline/*"` for an isolated build. With no argument, the script uses
+`HOPI_CLI_LIB` or the local CLI installation.
 
 The probe runs 12 sequential `BridgeSession` readers per command over in-memory connections.
 Each sends `hello` and a tail request against an empty store. The transport returns EOF after
 the reader has handled both commands and the writer has sent `hello`. Further writes fail.
 The probe joins the actual writer threads with a shared two-second observation window per
-group and counts the stores' listeners by reflection so it can inspect both versions.
+group. It reads each store's private `listeners` list by reflection under the store's
+`lock` so it can count subscriptions consistently on both versions.
 It then adds one analytics event and counts attempts to write to the disconnected clients.
 These are resource counts. They do not estimate heap bytes or idle CPU time.
 
