@@ -181,15 +181,17 @@ public class BridgeSession(
             // A viewer that went away no longer fetches the bodies: the caps go back at once.
             fullBodiesRelease?.invoke()
             fullBodiesRelease = null
+            // Claim cleanup once. An analytics overflow can take it first (see offer).
+            val readerEndsTail = tailing.exchange(false)
             if (!writerStarted) {
                 tailJob.cancel()
                 connection.shutdown()
-            } else if (tailing.load() && !inputEnded) {
+            } else if (readerEndsTail && !inputEnded) {
                 // The writer ended the stream, or reading failed: stop everything now.
                 tailJob.cancel()
                 live.cancel()
                 replies.cancel()
-            } else if (tailing.load()) {
+            } else if (readerEndsTail) {
                 // The client half-closed (or went away) after `tail`: no new events, but the writer
                 // still sends the backlog and the events already queued, then shuts down.
                 tailJob.cancel()
@@ -643,6 +645,8 @@ public class BridgeSession(
             reply(error(BridgeError.UNSUPPORTED, NO_ANALYTICS))
             return false
         }
+        // The live queue can overflow during the backlog, so set this before subscribing.
+        tailing.store(true)
         val store = pipeline.store
         val subscription = store.subscribe { event ->
             if (matchesEvent(event, command.provider, command.name)) offer(Live.Analytics(event))
@@ -775,6 +779,9 @@ public class BridgeSession(
             if (writerState.load() == FINAL && eventsAfterFinal.incrementAndFetch() > liveCapacity) connection.shutdown()
             return
         }
+        // A blocked analytics writer needs this listener to cut the connection even if cancelling
+        // the replies ends the reader. If EOF already claimed cleanup, let it drain the queue.
+        if (item is Live.Analytics && !tailing.exchange(false)) return
         fellBehind()
     }
 

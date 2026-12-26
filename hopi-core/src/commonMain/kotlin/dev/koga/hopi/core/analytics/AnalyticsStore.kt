@@ -23,6 +23,9 @@ public class AnalyticsStore(
     private var evicted = 0L
     private val listeners = ArrayList<Listener>()
 
+    /** Active subscriptions (tests). */
+    internal val listenerCount: Int get() = lock.locked { listeners.size }
+
     /** Called with each stored event, live. */
     public fun interface Listener {
         public fun onEvent(event: AnalyticsEvent)
