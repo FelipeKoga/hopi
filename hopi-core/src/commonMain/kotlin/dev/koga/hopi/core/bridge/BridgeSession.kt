@@ -290,7 +290,15 @@ public class BridgeSession(
                 }
                 is BridgeCommand.List -> {
                     val redactor = store.redactor
-                    for (transaction in store.since(command.since, command.limit)) {
+                    val newest = command.newest
+                    val rows = if (newest == null) {
+                        store.since(command.since, command.limit)
+                    } else {
+                        // Select from the entire snapshot, even when it spans multiple pages.
+                        val retained = store.since(command.since)
+                        retained.subList(maxOf(0, retained.size - newest), retained.size)
+                    }
+                    for (transaction in rows) {
                         reply(TransactionJson.bridgeSummary(transaction, redactor))
                     }
                     reply(END_LINE)

@@ -2029,6 +2029,7 @@ Client to app:
 ```json
 {"cmd":"hello"}                       // → {"type":"hello","protocol":1,"app":"<id>","platform":"android|ios|jvm","count":N,"dropped":N[,"proof":"…"]}
 {"cmd":"list","since":0,"limit":100}  // → {"type":"transaction",...summary...}* then {"type":"end"}
+{"cmd":"list","since":0,"limit":10000,"newest":20} // → last 20 above since, oldest first, then end
 {"cmd":"get","id":42}                 // → {"type":"transaction",...full detail, bodies as text or base64...}
 {"cmd":"get","id":42,"omitResponseBody":true} // → same detail with response.body set to null
 {"cmd":"tail","since":0}              // → summaries since `since`, then live events until disconnect
@@ -2315,9 +2316,14 @@ means nothing serves the app, which is "not reachable" with "app not running or 
 false": adb accepts the forwarded host connection even when nothing listens in the app, and a bridge
 closes a wrong token (a stale `bridge.json`) without a byte, so both read the same.
 
-**Commands.** `list` prints the newest `--limit` transactions (default 100, 1..10000) with an id
-above `--since` (default 0), oldest first; it pages through the bridge's `list` (which returns the
-oldest first) with `limit` 10000. `tail` sends `tail` with `--since` and runs until interrupted
+**Commands.** `list` prints the newest `--limit` transactions (default 20, 1..10000) with an id
+above `--since` (default 0), oldest first. An unfiltered list asks for this many via the optional
+`newest` field (integer, 1 through the bridge page limit). The bridge selects the suffix of
+the retained snapshot after applying `since`, before serializing summaries. `mark` and `tail`
+without an explicit cursor ask for the newest one, including a pending request. All three
+keep the page limit of 10000 and page through a full reply from older bridges that ignore
+`newest`. Filtered lists and implicit `wait` need the full history.
+`tail` sends `tail` with `--since` and runs until interrupted
 (SIGINT; the JVM exits 130) or until the app closes the connection (exit 2). `get` and `curl` read
 the `get` detail. Only `curl` asks for `"omitResponseBody":true`. It rebuilds the request
 from the reply as a `HttpTransaction` (text bodies re-encoded

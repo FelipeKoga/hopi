@@ -100,6 +100,49 @@ class ScriptedBridgeTest {
     }
 
     @Test
+    fun newestIsAHintForOlderBridgesAndImplicitTailStartsAfterTheLastId() {
+        val requests = CopyOnWriteArrayList<String>()
+        val page = (1..MAX_LIMIT).joinToString("\n") { """{"type":"transaction","id":$it}""" }
+        val end = """{"type":"end"}"""
+        val older = bridge(hello(), requests = 1) { request ->
+            requests += request
+            if (requests.size == 1) "$page\n$end" else """{"type":"transaction","id":10002}""" + "\n$end"
+        }
+        assertEquals("10002\n", runCapturing("mark", "--bridge-file", older).stdout)
+
+        val current = bridge(hello(), requests = 1) { request ->
+            requests += request
+            if (requests.size == 3) """{"type":"transaction","id":7,"state":"pending"}""" + "\n$end"
+            else """{"type":"transaction","id":8}"""
+        }
+        val tail = runCapturing("tail", "--json", "--max", "1", "--duration", "5s", "--bridge-file", current)
+        assertEquals(listOf("""{"type":"transaction","id":8}"""), tail.lines)
+        val newest = """{"cmd":"list","since":0,"limit":10000,"newest":1}"""
+        assertEquals(
+            listOf(newest, """{"cmd":"list","since":10000,"limit":10000}""", newest, """{"cmd":"tail","since":7}"""),
+            requests.toList(),
+        )
+    }
+
+    @Test
+    fun implicitWaitStillReadsOlderPendingTransactions() {
+        val requests = CopyOnWriteArrayList<String>()
+        val pending = """{"type":"transaction","id":3,"state":"pending"}"""
+        val completed = """{"type":"transaction","id":4,"state":"complete"}"""
+        val file = bridge(hello(), requests = 1) { request ->
+            requests += request
+            if (requests.size == 1) listOf(pending, completed, """{"type":"end"}""").joinToString("\n")
+            else "$completed\n" + pending.replace("pending", "complete")
+        }
+        val wait = runCapturing("wait", "--json", "--timeout", "5s", "--bridge-file", file)
+        assertEquals(listOf(pending.replace("pending", "complete")), wait.lines)
+        assertEquals(
+            listOf("""{"cmd":"list","since":0,"limit":10000}""", """{"cmd":"tail","since":2}"""),
+            requests.toList(),
+        )
+    }
+
+    @Test
     fun errorsDefaultsToRedactedFailureSummariesWithoutFetchingBodies() {
         val file = bridge(
             hello(),

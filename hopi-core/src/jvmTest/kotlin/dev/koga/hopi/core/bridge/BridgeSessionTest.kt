@@ -133,6 +133,27 @@ class BridgeSessionTest {
     }
 
     @Test
+    fun newestSelectsFromTheWholeSnapshotAndHonorsSince() {
+        val store = store()
+        for (id in 1L..5L) {
+            val next = store.nextId()
+            if (id != 2L) store.submit(if (id == 5L) pending(next) else complete(next))
+        }
+        store.awaitIds(1, 3, 4, 5)
+        val client = serve(store)
+        client.send("""{"cmd":"list","limit":2,"newest":2}""")
+        assertEquals(4L, fields(client.nextLine())["id"])
+        val last = fields(client.nextLine())
+        assertEquals(5L, last["id"])
+        assertEquals("pending", last["state"])
+        assertEquals("end", fields(client.nextLine())["type"])
+        client.send("""{"cmd":"list","since":4,"newest":2}""")
+        assertEquals(last, fields(client.nextLine()))
+        assertEquals("end", fields(client.nextLine())["type"])
+        assertEquals("end", fields(client.request("""{"cmd":"list","since":5,"newest":1}"""))["type"])
+    }
+
+    @Test
     fun aListAndGetSentWithHelloSeeARequestThatEndedInTheStoresBatchWindow() {
         // The store's own thread, dozing after a pass: an end with no viewer only marks the work.
         val store = HopiStore(batchWindowMillis = 60_000)
@@ -257,6 +278,7 @@ class BridgeSessionTest {
         // `through`: the last id it covers, which a host viewer clears up to.
         assertEquals(mapOf("type" to "ok", "through" to 2L), fields(client.request("{\"cmd\":\"clear\"}")))
         assertEquals(mapOf("type" to "end"), fields(client.request("{\"cmd\":\"list\"}")))
+        assertEquals(mapOf("type" to "end"), fields(client.request("""{"cmd":"list","newest":1}""")))
         assertError(BridgeError.NOT_FOUND, client.request("{\"cmd\":\"get\",\"id\":1}"))
         assertEquals(0L, fields(client.request("{\"cmd\":\"hello\"}"))["count"])
         gate.countDown()
