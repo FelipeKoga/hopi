@@ -87,6 +87,9 @@ scripts/central-release.sh --dry-run   # builds and lists the bundle; no network
 
 ## The unsigned Maven repository for GitHub Releases
 
+If a push skipped the Gradle build, run CI manually on that revision to create the full
+`publication-repos` artifact.
+
 The [GitHub installation](GUIDE.md#from-github-releases) uses `hopi-maven-<hopi.version>.zip`.
 From the matching checkout, use Python 3 with either the outputs of a successful macOS
 `:checkPublication` or the extracted `publication-repos` artifact from CI for the same commit.

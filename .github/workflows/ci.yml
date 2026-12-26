@@ -27,7 +27,9 @@ defaults:
 
 jobs:
   scope:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # Retargeting a stacked PR can change its diff without another push.
+    # Always build PRs against intermediate branches in full.
+    if: (github.event_name == 'pull_request' && github.base_ref == 'main') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -40,6 +42,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Test the scope rules
+        run: bash scripts/ci-scope-test.sh
       - name: Identify changes outside the Gradle build
         id: diff
         env:

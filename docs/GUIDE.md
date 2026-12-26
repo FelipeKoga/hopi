@@ -1805,8 +1805,10 @@ the publication check. The base check, one Gradle invocation, is in
 [`AGENTS.md`, "Verify a change"](../AGENTS.md#verify-a-change).
 
 GitHub Actions runs the base check and consumer matrix on macOS for pull requests and pushes
-to main. When every change is outside the Gradle build, the Linux `scope` job reports
-`external` and the workflow skips both jobs. The [allowlist](../scripts/ci-scope.sh) covers
+to main. PRs targeting other branches always run the full build, even for documentation,
+because retargeting a PR can change its diff without a push. For PRs targeting main and
+pushes to main, the Linux `scope` job can report `external` and skip both jobs when every
+change is outside the Gradle build. The [allowlist](../scripts/ci-scope.sh) covers
 documentation, skills, standalone benchmarks and the native viewer. The viewer still has its
 own macOS workflow on main. A push to main can skip the build only if CI already passed
 on the preceding main revision. Shared benchmark fixtures, mixed changes, an unknown diff,
