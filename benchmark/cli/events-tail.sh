@@ -4,14 +4,14 @@ set -euo pipefail
 lib=$(cd "${HOPI_CLI_LIB:-hopi-cli/build/install/hopi-cli/lib}" && pwd)
 cache="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
 cached_jar() {
-    local jars=("$cache/$1"/*/*.jar)
-    [[ -f "${jars[0]}" ]] || { echo "Missing cached JAR for $1" >&2; exit 1; }
-    printf '%s' "${jars[0]}"
+    local matches=("$cache/$1/$2/$3"/*/"$2-$3.jar")
+    [[ -f "${matches[0]}" ]] || { echo "Missing cached JAR for $1:$2:$3" >&2; exit 1; }
+    printf '%s' "${matches[0]}"
 }
-compiler="$(cached_jar org.jetbrains.kotlin/kotlin-compiler-embeddable/2.2.21)"
-compiler+=":$(cached_jar org.jetbrains.kotlin/kotlin-script-runtime/2.2.21)"
-compiler+=":$(cached_jar org.jetbrains.kotlin/kotlin-reflect/1.6.10)"
-compiler+=":$(cached_jar org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/1.8.0)"
+compiler="$(cached_jar org.jetbrains.kotlin kotlin-compiler-embeddable 2.2.21)"
+compiler+=":$(cached_jar org.jetbrains.kotlin kotlin-script-runtime 2.2.21)"
+compiler+=":$(cached_jar org.jetbrains.kotlin kotlin-reflect 1.6.10)"
+compiler+=":$(cached_jar org.jetbrains.kotlinx kotlinx-coroutines-core-jvm 1.8.0)"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
