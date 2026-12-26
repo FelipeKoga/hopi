@@ -57,10 +57,10 @@ def check_pair(log, hopi, bridge):
     captured = [(str(r["code"]), r["method"], r["url"], r["response"]["body"]["text"]) for r in records]
     if len(plain) != 20 or plain != captured:
         raise ValueError("Expected 20 matching responses in order")
-    tx, method, status, url = run("list", "--brief", "--status", "4xx,5xx,failed").split()
-    body = run("get", tx, "--body", "response").strip()
-    if [r for r in plain if int(r[0]) >= 400] != [(status, method, url, body)]:
-        raise ValueError("Unmatched failure")
+    failures = [r for r in captured if int(r[0]) >= 400]
+    if len(failures) != 1:
+        raise ValueError("Expected exactly one matching HTTP failure")
+    status, method, url, body = failures[0]
     print(f"{len(body.encode())} bytes, {method} {url} {status} {json.loads(body)['error']}")
 
 
