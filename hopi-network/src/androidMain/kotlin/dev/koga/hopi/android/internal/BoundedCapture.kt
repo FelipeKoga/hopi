@@ -2,6 +2,7 @@ package dev.koga.hopi.android.internal
 
 import dev.koga.hopi.api.HopiInternalApi
 import dev.koga.hopi.network.internal.CaptureBudget
+import java.io.Closeable
 import java.io.OutputStream
 import okio.Buffer
 
@@ -40,6 +41,9 @@ public class BoundedCapture(private var cap: Int, sizeHint: Long = -1) : OutputS
     // Guarded by this: set once by [freeze]; [replayed] by [replay].
     private var frozen = false
     private var replayed = false
+
+    // Field inspection must work in URLConnection-only apps without Okio.
+    private var readCursor: Closeable? = null
 
     /** Bytes kept, at most the cap. */
     public var kept: Int = 0
@@ -84,13 +88,34 @@ public class BoundedCapture(private var cap: Int, sizeHint: Long = -1) : OutputS
     public fun take(buffer: Buffer, offset: Long, byteCount: Long) {
         if (byteCount <= 0 || frozen || replayed) return
         val copy = minOf((cap - kept).coerceAtLeast(0).toLong(), byteCount)
-        // copyTo hands the kept part to write(), which counts it.
+        // Both paths hand the kept part to write(), which counts it.
         if (copy > 0) {
-            // copyTo writes one segment at a time, even when the entire capture is here.
+            // Okio supplies one segment at a time, even when the entire capture is here.
             if (kept == 0 && initialSize > CaptureBudget.BASE && copy >= initialSize) room(copy.toInt())
-            buffer.copyTo(this, offset, copy)
+            // ResponseBody.bytes() can accumulate the entire response in one sink. Beyond the
+            // default prefix, avoid walking from the head again for every newly appended chunk.
+            if (offset >= CaptureBudget.BASE && byteCount == buffer.size - offset) {
+                copyTail(buffer, offset, copy.toInt())
+            } else {
+                buffer.copyTo(this, offset, copy)
+            }
         }
         total += byteCount - copy
+    }
+
+    private fun copyTail(buffer: Buffer, offset: Long, count: Int) {
+        // Pass the cursor explicitly. Okio 1.x has no Kotlin default-argument helper.
+        val cursor = readCursor as Buffer.UnsafeCursor? ?: Buffer.UnsafeCursor().also { readCursor = it }
+        buffer.readUnsafe(cursor).use {
+            cursor.seek(offset) // Okio starts from the nearer end.
+            var left = count
+            while (left > 0) {
+                val n = minOf(left, cursor.end - cursor.start)
+                write(cursor.data!!, cursor.start, n)
+                left -= n
+                if (left > 0) cursor.next()
+            }
+        }
     }
 
     /** Counts [length] bytes of [bytes] from [offset], and copies those below the cap. */
