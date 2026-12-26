@@ -10,19 +10,19 @@ here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 lib=$(CDPATH='' cd "${1%/\*}" && pwd)
 cache="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
 cached_jar() {
-    for jar in "$cache/$1"/*/*.jar; do
+    for jar in "$cache/$1/$2/$3"/*/"$2-$3.jar"; do
         if [ -f "$jar" ]; then
             printf '%s' "$jar"
             return
         fi
     done
-    echo "Missing cached JAR for $1" >&2
+    echo "Missing cached JAR for $1:$2:$3" >&2
     exit 1
 }
-compiler=$(cached_jar org.jetbrains.kotlin/kotlin-compiler-embeddable/2.2.21)
-compiler="$compiler:$(cached_jar org.jetbrains.kotlin/kotlin-script-runtime/2.2.21)"
-compiler="$compiler:$(cached_jar org.jetbrains.kotlin/kotlin-reflect/1.6.10)"
-compiler="$compiler:$(cached_jar org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/1.8.0)"
+compiler=$(cached_jar org.jetbrains.kotlin kotlin-compiler-embeddable 2.2.21)
+compiler="$compiler:$(cached_jar org.jetbrains.kotlin kotlin-script-runtime 2.2.21)"
+compiler="$compiler:$(cached_jar org.jetbrains.kotlin kotlin-reflect 1.6.10)"
+compiler="$compiler:$(cached_jar org.jetbrains.kotlinx kotlinx-coroutines-core-jvm 1.8.0)"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/hopi-curl.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
