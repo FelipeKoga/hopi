@@ -146,6 +146,18 @@ nonisolated enum Timeline {
         return nil
     }
 
+    /// Keep visible rows in table order and defer encoding until the user chooses Copy Logs as JSON.
+    static func menuSelection(_ rows: [TimelineRow], ids: Set<TimelineRow.ID>) -> (rows: [TimelineRow], hasLogs: Bool) {
+        var chosen: [TimelineRow] = []
+        chosen.reserveCapacity(min(rows.count, ids.count))
+        var hasLogs = false
+        for row in rows where ids.contains(row.id) {
+            chosen.append(row)
+            if case .log = row { hasLogs = true }
+        }
+        return (chosen, hasLogs)
+    }
+
     /// The log lines among [rows], one JSON object per line.
     static func ndjson(_ rows: [TimelineRow]) -> String {
         let encoder = JSONEncoder()

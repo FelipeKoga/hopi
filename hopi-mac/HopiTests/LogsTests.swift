@@ -107,6 +107,31 @@ final class LogsTests: XCTestCase {
         XCTAssertNil(Timeline.embeddedJSON("empty {}"))
     }
 
+    func testMenuKeepsVisibleRowsInOrderAndEnablesJSONOnlyForSelectedLogs() {
+        let http = TimelineRow.request(request(1, at: 10))
+        let event = TimelineRow.event(AnalyticsEvent(seq: 1, time: 30, provider: "p", name: "n",
+                                                     params: [:], extras: [:], partial: nil))
+        let first = TimelineRow.log(line(2, 20, .warn, "two\nlines"))
+        let last = TimelineRow.log(line(1, 40, tag: "Net", "done"))
+        let rows = [http, first, event, last]
+        let cases: [(Set<TimelineRow.ID>, [TimelineRow])] = [
+            ([], []),
+            (["l99"], []),
+            (["r1", "e1", "l99"], [http, event]),
+            (["l1", "l99"], [last]),
+            (["l1", "l2"], [first, last]),
+            (["e1", "l1", "r1"], [http, event, last]),
+        ]
+        for (ids, expected) in cases {
+            let menu = Timeline.menuSelection(rows, ids: ids)
+            XCTAssertEqual(menu.rows, expected)
+            XCTAssertEqual(menu.hasLogs, !Timeline.ndjson(expected).isEmpty)
+        }
+        let all = Timeline.menuSelection(rows, ids: Set(rows.map(\.id)))
+        XCTAssertEqual(Timeline.ndjson(all.rows), Timeline.ndjson([first, last]))
+        XCTAssertEqual(Timeline.text(all.rows), Timeline.text(rows))
+    }
+
     func testExportsTheLinesAsNDJSONAndEveryRowAsText() throws {
         let rows: [TimelineRow] = [.log(line(1, 0, .warn, "two\nlines")), .request(request(7, at: 1))]
         let ndjson = Timeline.ndjson(rows)
