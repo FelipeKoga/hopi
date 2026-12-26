@@ -2081,6 +2081,12 @@ read as false). An event line holds every value; credentials are already `<redac
 {"cmd":"events.clear"}                       // → {"type":"ok","cleared":N}
 ```
 
+On normal input EOF, `events.tail` unsubscribes immediately. The writer drains the backlog and
+queued live events, then closes the connection even if no further event arrives. If the live
+queue overflows first, the subscription stays active until the writer exits so further events
+can interrupt a blocked write as described under **Slow clients**. See the
+[disconnect benchmark](../benchmark/bridge/README.md).
+
 Log commands (docs/design/logs-viewer.md), accepted only after `hello`; `UNSUPPORTED` when no logs
 runtime started. `hello` carries `"logs":true|false` (absent on an older app, read as false). A tail
 pulls from the ring, so a slow client gets `{"type":"gap","skipped":N}` and is not disconnected:
