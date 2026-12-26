@@ -222,12 +222,35 @@ final class AccessibilitySession {
     /// The tree node each finding points at: its own `node` when that node has the same class and
     /// bounds, else the first node with both. Nil when none matches (the screen changed between the reads).
     nonisolated static func nodes(for findings: [A11yFinding], in nodes: [A11yNode]) -> [Int?] {
-        findings.map { finding in
+        var stale = 0
+        var ids = findings.map { finding -> Int? in
             if let id = finding.node, nodes.indices.contains(id), nodes[id].matches(finding) {
                 return id
             }
-            return nodes.first(where: { $0.matches(finding) })?.id
+            stale += 1
+            return nil
         }
+        guard stale > 0 else { return ids }
+
+        // A few scans cost less than hashing the whole tree. Bound the scans when the screen changed.
+        if stale <= 16 {
+            for i in ids.indices where ids[i] == nil {
+                ids[i] = nodes.first(where: { $0.matches(findings[i]) })?.id
+            }
+            return ids
+        }
+
+        struct Key: Hashable {
+            let className: String
+            let bounds: [Int]
+        }
+        let firstID = Dictionary(nodes.lazy.map { (Key(className: $0.className, bounds: $0.bounds), $0.id) },
+                                 uniquingKeysWith: { first, _ in first })
+        for i in ids.indices where ids[i] == nil {
+            let finding = findings[i]
+            ids[i] = firstID[Key(className: finding.className, bounds: finding.bounds)]
+        }
+        return ids
     }
 
     /// Opens the folded nodes above a node, so that the node is one of the rows.
