@@ -27,6 +27,28 @@ enum Export {
         }
     }
 
+    // Exports require an explicit transaction type, even for a line the inspector could display.
+    private nonisolated enum Reply: Decodable, Sendable {
+        case detail(Detail)
+        case gone
+        case invalid
+
+        init(from decoder: any Decoder) throws {
+            switch try WireType(from: decoder).type {
+            case "error":
+                self = try WireError(from: decoder).code == "NOT_FOUND" ? .gone : .invalid
+            case "transaction":
+                self = (try? Detail(from: decoder)).map(Self.detail) ?? .invalid
+            default:
+                self = .invalid
+            }
+        }
+
+        @concurrent static func decode(_ raw: Data) async throws -> Self {
+            try JSONDecoder().decode(Self.self, from: raw)
+        }
+    }
+
     /// Writes [ids] to [url]; [progress] gets the count done so far.
     static func write(_ format: Format, ids: [Int64], session: Session, to url: URL,
                       progress: (Int) -> Void) async throws -> Result {
@@ -38,18 +60,16 @@ enum Export {
         var gone = 0
         var entries: [[String: Any]] = []
         var lines = Data()
-        let decoder = JSONDecoder()
         for (index, id) in ids.enumerated() {
             try Task.checkCancellation()
             progress(index)
             guard let raw = await fetch(id) else { throw Failure.unavailable(id) }
-            let type = try decoder.decode(WireType.self, from: raw).type
-            if type == "error", try decoder.decode(WireError.self, from: raw).code == "NOT_FOUND" {
+            let reply = try await Reply.decode(raw)
+            if case .gone = reply {
                 gone += 1
                 continue
             }
-            guard type == "transaction", let detail = try? decoder.decode(Detail.self, from: raw),
-                  detail.id == id else { throw Failure.unavailable(id) }
+            guard case .detail(let detail) = reply, detail.id == id else { throw Failure.unavailable(id) }
             switch format {
             case .ndjson:
                 lines.append(raw)
