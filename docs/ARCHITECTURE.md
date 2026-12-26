@@ -2041,7 +2041,8 @@ queues a copy without the response body. The writer still redacts the request, b
 headers and all other fields as usual. The stored snapshot stays intact. The independent
 `trim` flag still asks the store to trim both bodies of a terminal transaction after queueing.
 Older clients receive full detail by default. Older bridges ignore the new field and return
-both bodies, which `hopi curl` and `hopi get ID --body request` both accept.
+both bodies. The CLI accepts either reply for `curl`, `get ID --body request` and the
+method and URL lookup in `mock add --from ID`. The app copies the mock from its own store.
 
 Perf commands (docs/design/perf-monitors.md, "Bridge"; see "Performance monitors" above), after
 `hello`, never pipelined:

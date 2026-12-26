@@ -76,6 +76,26 @@ class ScriptedBridgeTest {
         """{"type":"hello","protocol":1,"app":"$app","platform":"jvm","count":0,"dropped":$dropped}"""
 
     @Test
+    fun mockFromOnlyNeedsTheMethodAndUrlBeforeTheAppCopiesTheBody() {
+        val requests = CopyOnWriteArrayList<String>()
+        val rulesHello = hello().dropLast(1) + ""","rules":true}"""
+        val file = bridge(rulesHello, requests = 1) { request ->
+            requests += request
+            if (requests.size == 1) {
+                """{"type":"transaction","id":7,"method":"GET","url":"https://x/items","response":{"body":null}}"""
+            } else {
+                """{"type":"rule","id":1,"enabled":true,"match":{"shorthand":"GET x/items"}}"""
+            }
+        }
+        val run = runCapturing("mock", "add", "--from", "7", "--json", "--bridge-file", file)
+        assertEquals(ExitCode.OK, run.exitCode, run.toString())
+        assertEquals("""{"cmd":"get","id":7,"omitResponseBody":true}""", requests.first())
+        val add = Json.parseToJsonElement(requests.last()).jsonObject
+        assertEquals("rules.add", add["cmd"]?.jsonPrimitive?.content)
+        assertEquals("""{"fromTransaction":7}""", add["rule"]!!.jsonObject["mock"].toString())
+    }
+
+    @Test
     fun requestOnlyCommandsAskToOmitTheResponseBodyAndStillAcceptFullDetail() {
         val requests = CopyOnWriteArrayList<String>()
         fun olderBridge() = bridge(hello(), requests = 1) { request ->

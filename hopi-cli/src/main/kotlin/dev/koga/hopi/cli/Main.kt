@@ -574,7 +574,7 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
             val draft = if (parsed.needsMatch) {
                 // --from alone: match that request exactly, as the viewers' "Mock This Response".
                 val from = args.values.getValue("--from").toLong()
-                client.send(BridgeClient.request("get").field("id", from).endObject().toString())
+                client.send(getRequest(from, omitResponseBody = true))
                 val detail = try {
                     client.reply().json
                 } catch (e: CliException) {
@@ -1050,7 +1050,7 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
             part != null -> null
             else -> DEFAULT_MAX_BODY
         }
-        val detail = fetch()
+        val detail = fetch(omitResponseBody = part == "request")
         if (part == null) {
             if (args.json) {
                 val json = if (maxBody == null) detail.json else CliJson.cutBodies(detail.json, maxBody)
@@ -1134,21 +1134,19 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
 
     private fun curl() {
         // The bridge redacted the detail already; redacting again would hide what the app chose to show.
-        val command = toCurl(Render.requestOf(fetch().json), Redactor.Disabled)
+        val command = toCurl(Render.requestOf(fetch(omitResponseBody = true).json), Redactor.Disabled)
         val shown = visible(command, multiline = true)
         if (shown != command) out.line(CONTROL_CHARACTERS_WARNING)
         out.line(shown)
     }
 
-    private fun getRequest(): String {
-        val request = BridgeClient.request("get").field("id", args.id)
-        if (args.command == Command.Curl || args.values["--body"] == "request") {
-            request.field("omitResponseBody", true)
-        }
+    private fun getRequest(id: Long, omitResponseBody: Boolean): String {
+        val request = BridgeClient.request("get").field("id", id)
+        if (omitResponseBody) request.field("omitResponseBody", true)
         return request.endObject().toString()
     }
 
-    private fun fetch(): Reply = withBridge(getRequest()) { client ->
+    private fun fetch(omitResponseBody: Boolean): Reply = withBridge(getRequest(args.id, omitResponseBody)) { client ->
         val reply = try {
             client.reply()
         } catch (e: CliException) {
