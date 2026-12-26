@@ -1804,7 +1804,7 @@ iOS simulator tests), the ABI dump checks (`checkLegacyAbi` on `hopi-api`, `hopi
 the publication check. The base check, one Gradle invocation, is in
 [`AGENTS.md`, "Verify a change"](../AGENTS.md#verify-a-change).
 
-GitHub Actions runs it on macOS for every push and pull request (`.github/workflows/`), and a
+GitHub Actions runs it on macOS for pull requests, pushes to main and tags, and manual runs (`.github/workflows/`), and a
 `v<version>` tag runs the Maven Central release ([`docs/RELEASING.md`](RELEASING.md)).
 
 `:checkPublication` publishes every artifact into `build/publication-check` (the plugin, its marker
