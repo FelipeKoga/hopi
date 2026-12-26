@@ -3,7 +3,6 @@ import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
-    alias(libs.plugins.android.kotlin.multiplatform.library)
 }
 
 description = "Empty HopiAnalytics.track methods for shared Kotlin code. No capture or runtime dependencies."
@@ -14,18 +13,7 @@ kotlin {
     @OptIn(ExperimentalAbiValidation::class)
     abiValidation { enabled.set(true) }
 
-    android {
-        namespace = "dev.koga.hopi.track"
-        compileSdk = libs.versions.android.compileSdk.get().toInt()
-        minSdk = libs.versions.android.minSdk.get().toInt()
-        compilerOptions {
-            jvmTarget.set(JvmTarget.JVM_17)
-            // The two empty methods should compile to RETURN, even before shrinking.
-            freeCompilerArgs.add("-Xno-param-assertions")
-        }
-        aarMetadata { minCompileSdk = libs.versions.android.minCompileSdk.get().toInt() }
-        withHostTest {}
-    }
+    // Android uses the same JAR. Publishing an empty AAR also adds a generated R class to apps.
     jvm {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)

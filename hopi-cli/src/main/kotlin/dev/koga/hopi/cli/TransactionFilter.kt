@@ -6,7 +6,7 @@ import dev.koga.hopi.connect.usageError
 import kotlinx.serialization.json.JsonObject
 
 /**
- * `list` and `tail`'s `--url`, `--method` and `--status`, applied to the bridge's summary lines on
+ * Network `--url`, `--method` and `--status` filters, applied to the bridge's summary lines on
  * the host: an agent asks for the failures of one endpoint instead of paging through all of them.
  * Every flag given must match.
  */
@@ -17,8 +17,16 @@ internal class TransactionFilter(
     private val methods: Set<String>?,
     /** Any of them: an exact code, a class (`4xx`), `failed` or `pending`. */
     private val statuses: List<String>?,
+    private val errorsOnly: Boolean = false,
 ) {
     fun matches(summary: JsonObject): Boolean {
+        if (errorsOnly) {
+            when (summary.str("state")) {
+                "complete" -> if (summary.long("code") !in 400L..599L) return false
+                "failed" -> Unit
+                else -> return false
+            }
+        }
         if (url != null && !summary.str("url").orEmpty().contains(url, ignoreCase = true)) return false
         if (methods != null && summary.str("method")?.uppercase() !in methods) return false
         if (statuses != null && statuses.none { statusMatches(it, summary) }) return false
@@ -53,8 +61,9 @@ internal class TransactionFilter(
                     if (!STATUS.matches(it)) throw usageError("--status takes codes, classes, failed or pending separated by commas (404,5xx,failed), not '$value'")
                 }
             }
-            if (url == null && methods == null && statuses == null) return null
-            return TransactionFilter(url, methods, statuses)
+            val errorsOnly = args.command == Command.Errors
+            if (!errorsOnly && url == null && methods == null && statuses == null) return null
+            return TransactionFilter(url, methods, statuses, errorsOnly)
         }
     }
 }

@@ -404,7 +404,8 @@ class UrlSessionRulesTest {
                 ),
             ),
         )
-        val original = "http://127.0.0.1:1/headers?t=edit"
+        val original = "http://127.0.0.1:1/headers?t=edit&accessToken=a&api-key=b&auth%5Ftoken=c&sessionToken%5B%5D=d&page=1;otp=e" +
+            "&user%5Bpassword%5D%5B%5D=f&card%5Bcvc%5D=g&rows%5B0%5D%5Bapi-Key%5D=h&token%5B0%5D=i"
         val request = NSMutableURLRequest(uRL = nsUrl(original)).apply {
             setValue("Bearer secret", forHTTPHeaderField = "Authorization")
             setValue("drop me", forHTTPHeaderField = "X-Remove")

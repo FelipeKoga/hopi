@@ -107,6 +107,31 @@ final class LogsTests: XCTestCase {
         XCTAssertNil(Timeline.embeddedJSON("empty {}"))
     }
 
+    func testMenuKeepsVisibleRowsInOrderAndEnablesJSONOnlyForSelectedLogs() {
+        let http = TimelineRow.request(request(1, at: 10))
+        let event = TimelineRow.event(AnalyticsEvent(seq: 1, time: 30, provider: "p", name: "n",
+                                                     params: [:], extras: [:], partial: nil))
+        let first = TimelineRow.log(line(2, 20, .warn, "two\nlines"))
+        let last = TimelineRow.log(line(1, 40, tag: "Net", "done"))
+        let rows = [http, first, event, last]
+        let cases: [(Set<TimelineRow.ID>, [TimelineRow])] = [
+            ([], []),
+            (["l99"], []),
+            (["r1", "e1", "l99"], [http, event]),
+            (["l1", "l99"], [last]),
+            (["l1", "l2"], [first, last]),
+            (["e1", "l1", "r1"], [http, event, last]),
+        ]
+        for (ids, expected) in cases {
+            let menu = Timeline.menuSelection(rows, ids: ids)
+            XCTAssertEqual(menu.rows, expected)
+            XCTAssertEqual(menu.hasLogs, !Timeline.ndjson(expected).isEmpty)
+        }
+        let all = Timeline.menuSelection(rows, ids: Set(rows.map(\.id)))
+        XCTAssertEqual(Timeline.ndjson(all.rows), Timeline.ndjson([first, last]))
+        XCTAssertEqual(Timeline.text(all.rows), Timeline.text(rows))
+    }
+
     func testExportsTheLinesAsNDJSONAndEveryRowAsText() throws {
         let rows: [TimelineRow] = [.log(line(1, 0, .warn, "two\nlines")), .request(request(7, at: 1))]
         let ndjson = Timeline.ndjson(rows)
@@ -227,6 +252,27 @@ final class LogsTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testHarDistinguishesOmittedAndTruncatedUploadsFromEmptyOnes() throws {
+        func request(reason: String?, truncated: Bool) throws -> [String: Any] {
+            let body = WireBody(encoding: "utf8", text: truncated ? "abc" : "", data: nil,
+                                truncated: truncated, capturedBytes: truncated ? 3 : 0, totalBytes: 8,
+                                contentType: "text/plain", skippedReason: reason)
+            let detail = Detail(id: 1, startedAt: nil, method: "POST", url: "https://example.test",
+                                state: .complete, code: 200, ms: 1, protocol: nil, error: nil,
+                                request: Exchange(headers: [], body: body), response: nil, rule: nil, applied: nil)
+            return try XCTUnwrap(Export.entry(detail)["request"] as? [String: Any])
+        }
+        let skipped = try request(reason: "text could not be redacted", truncated: false)
+        XCTAssertNil(skipped["postData"])
+        XCTAssertEqual(skipped["comment"] as? String, "not captured: text could not be redacted")
+        let cut = try XCTUnwrap(try request(reason: nil, truncated: true)["postData"] as? [String: String])
+        XCTAssertEqual(cut["text"], "abc")
+        XCTAssertEqual(cut["comment"], "cut at 3 bytes by Hopi")
+        let empty = try XCTUnwrap(try request(reason: nil, truncated: false)["postData"] as? [String: String])
+        XCTAssertEqual(empty["text"], "")
+        XCTAssertNil(empty["comment"])
     }
 
     @MainActor

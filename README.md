@@ -3,7 +3,7 @@
 Hopi lets you inspect HTTP traffic, analytics events, logs and performance in Android,
 iOS (Kotlin Multiplatform) and JVM apps. Connect the macOS viewer or the CLI to a running debug build.
 
-[0.4.0 release](https://github.com/FelipeKoga/hopi/releases/tag/v0.4.0) · [Setup](#setup) · [Guide](docs/GUIDE.md) · [Changelog](CHANGELOG.md)
+[0.4.1 release](https://github.com/FelipeKoga/hopi/releases/tag/v0.4.1) · [Setup](#setup) · [Guide](docs/GUIDE.md) · [Changelog](CHANGELOG.md)
 
 ## Features
 
@@ -20,9 +20,13 @@ iOS (Kotlin Multiplatform) and JVM apps. Connect the macOS viewer or the CLI to 
 
 ## Setup
 
-Use **0.4.0** for the plugin and libraries. In `settings.gradle.kts`, include `mavenCentral()`
-in both [plugin and dependency repositories](docs/GUIDE.md#from-maven-central).
-If Gradle cannot resolve 0.4.0, [install the tag locally](docs/GUIDE.md#from-source).
+Use **0.4.1** for the Gradle plugin and libraries.
+
+1. Download [hopi-maven-0.4.1.zip](https://github.com/FelipeKoga/hopi/releases/download/v0.4.1/hopi-maven-0.4.1.zip) and extract it next to your app's `settings.gradle.kts`.
+2. [Add the extracted repository](docs/GUIDE.md#from-github-releases) to both `pluginManagement` and `dependencyResolutionManagement`.
+
+For [versions available on Maven Central](https://repo.maven.apache.org/maven2/io/github/felipekoga/hopi/hopi-gradle-plugin/),
+use [`mavenCentral()`](docs/GUIDE.md#from-maven-central) in both blocks instead. You can also [build from source](docs/GUIDE.md#from-source).
 
 ### Android and iOS
 
@@ -35,11 +39,11 @@ For HTTP inspection and network rules, add the following to each target's `build
 
 ```kotlin
 plugins {
-    id("io.github.felipekoga.hopi") version "0.4.0"
+    id("io.github.felipekoga.hopi") version "0.4.1"
 }
 
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.1")
 }
 ```
 
@@ -56,14 +60,14 @@ With the plugin applied, enable analytics in both modules. HTTP inspection is op
 
 ```kotlin
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.1")
 }
 hopi { analytics { enabled.set(true) } }
 
 // Shared KMP module only
 kotlin {
     sourceSets.commonMain.dependencies {
-        implementation("io.github.felipekoga.hopi:hopi-track:0.4.0")
+        implementation("io.github.felipekoga.hopi:hopi-track:0.4.1")
     }
 }
 ```
@@ -91,7 +95,7 @@ Run the debug build and make an HTTP request.
 
 ### CLI
 
-Download [hopi-cli.tar.gz](https://github.com/FelipeKoga/hopi/releases/download/v0.4.0/hopi-cli.tar.gz).
+Download [hopi-cli.tar.gz](https://github.com/FelipeKoga/hopi/releases/download/v0.4.1/hopi-cli.tar.gz).
 Use JDK 17+ and either `adb` for Android or Xcode for iOS.
 
 ```sh
@@ -101,12 +105,36 @@ hopi list --brief --limit 5
 ```
 
 Use `--app <id>` to select an app or `--bridge-file <path>` for JVM apps.
-The [agent skill](skills/hopi/SKILL.md) shows how to retrieve one response field by transaction ID.
-See the [token usage comparison](benchmark/cli/README.md) with filtered and unfiltered logs.
+
+Use [`hopi errors`](docs/GUIDE.md#http-failures) to list failures. If your API returns a
+non-sensitive JSON `error` code, include it with `--fields`.
+
+```sh
+hopi errors --fields method,url,status,error
+```
+
+### Coding agent benchmark
+
+We compared the CLI built from source with filtered Ktor logs and equivalent analytics
+events across five synthetic debugging tasks, with two cases per task. Both agents
+diagnosed every case correctly with each source (40/40).
+
+| Change with Hopi vs. logs | Claude Opus 5.6 | Codex GPT-6.3 Astra |
+| --- | ---: | ---: |
+| Mean incremental tokens | −54.3% | −50.2% |
+| Mean total tokens | −40.1% | −38.1% |
+| Median session time | −26.0% | −16.4% |
+| Mean estimated API cost | −11.3% | −15.2% |
+
+Incremental tokens exclude only the first model call's input. Savings were largest
+when agents made fewer model calls. Matching analytics events to HTTP requests
+used about the same number of tokens with either source.
+
+[Method and raw data](benchmark/cli/agents/incremental/README.md) · [Single HTTP failure](benchmark/cli/agents/errors.md) · [Agent skill](skills/hopi/SKILL.md)
 
 ### macOS viewer
 
-On macOS 26+, [download the DMG](https://github.com/FelipeKoga/hopi/releases/download/v0.4.0/Hopi-0.4.0.dmg)
+On macOS 26+, [download the DMG](https://github.com/FelipeKoga/hopi/releases/download/v0.4.1/Hopi-0.4.1.dmg)
 or [build from source](hopi-mac/README.md#build). The DMG has no Developer ID signature or Apple notarization.
 Select your app and open **Requests**.
 

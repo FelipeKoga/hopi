@@ -37,18 +37,23 @@ public object RequestEdits {
     ): EditedRequest? {
         val parts = UrlParts.parse(url) ?: return null
         val originChanged = changesOrigin(parts, edit)
+        // Disabling display masks must not forward the app's credentials to a new origin.
+        val crossOrigin = if (originChanged) redactor.union(Redactor.Default) else null
         val editedUrl = if (edit.host == null && edit.port == null && edit.path == null && edit.setQuery.isEmpty() && edit.removeQuery.isEmpty()) {
             url
         } else {
             val host = edit.host?.removePrefix("[")?.removeSuffix("]") ?: parts.host
             val port = edit.port?.let { if (it == parts.defaultPort && parts.port == null) null else it } ?: parts.port
-            val query = editQuery(parts.query, edit, if (originChanged) redactor else null)
-            parts.copy(host = host, port = port, path = edit.path ?: parts.path, query = query).toString()
+            val query = editQuery(parts.query, edit, crossOrigin)
+            UrlParts(
+                parts.scheme, parts.userInfo.takeUnless { originChanged }, host, port,
+                edit.path ?: parts.path, query, parts.fragment.takeUnless { originChanged },
+            ).toString()
         }
         return EditedRequest(
             method = edit.method ?: method,
             url = editedUrl,
-            headers = editHeaders(headers, edit, if (originChanged) redactor else null),
+            headers = editHeaders(headers, edit, crossOrigin),
             body = edit.body,
             originChanged = originChanged,
         )
@@ -111,10 +116,17 @@ public object RequestEdits {
         val drop = (edit.removeQuery + edit.setQuery.map { it.first }).toSet()
         val kept = query?.split('&')?.filter { part ->
             val name = UrlParts.percentDecode(part.substringBefore('='))
-            part.isNotEmpty() && name !in drop && crossOrigin?.isRedactedQueryParameter(name) != true
+            part.isNotEmpty() && name !in drop && (crossOrigin == null || !containsCredential(part, name, crossOrigin))
         }.orEmpty()
         val added = edit.setQuery.map { (name, value) -> UrlParts.percentEncode(name) + "=" + UrlParts.percentEncode(value) }
         val all = kept + added
         return if (all.isEmpty()) null else all.joinToString("&")
+    }
+
+    // Some servers parse ';' as a separator. Drop an ambiguous raw part as a unit.
+    private fun containsCredential(part: String, name: String, policy: Redactor): Boolean {
+        if (policy.isRedactedQueryParameter(name)) return true
+        if (';' !in part) return false
+        return part.splitToSequence(';').any { policy.isRedactedQueryParameter(UrlParts.percentDecode(it.substringBefore('='))) }
     }
 }

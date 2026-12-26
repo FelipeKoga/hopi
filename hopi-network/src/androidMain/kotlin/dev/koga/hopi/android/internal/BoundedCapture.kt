@@ -1,6 +1,8 @@
 package dev.koga.hopi.android.internal
 
 import dev.koga.hopi.api.HopiInternalApi
+import dev.koga.hopi.network.internal.CaptureBudget
+import java.io.Closeable
 import java.io.OutputStream
 import okio.Buffer
 
@@ -8,9 +10,9 @@ import okio.Buffer
  * The first [cap] bytes of a body, copied as the app's reader moves them, and the exact count of
  * all of them. Past the cap nothing is copied. The copies go into blocks, so growing never copies a
  * kept byte. The first is allocated by the first copy, so a body closed unread costs none, at the
- * body's size when that is known (at most the cap), else at 8 KB; each next one is as large as what
+ * hinted size up to 256 KB or when already available, else at 8 KB. Each next one is as large as what
  * is kept, from 8 KB up to 64 KB, as in the Ktor plugin's capture. [bytes] joins the blocks once, on
- * the store's thread; a body of its known size is one block, which needs no join.
+ * the store's thread. A single full block needs no join.
  *
  * Written by the app's reader or writer, ended by [freeze], which may run on another thread (a
  * `disconnect()` or `close()` from a second thread while the first is blocked in a read): every
@@ -20,9 +22,9 @@ import okio.Buffer
  * by the thread that froze or, after its post, by the store's thread.
  */
 @HopiInternalApi
-public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputStream() {
+public class BoundedCapture(private var cap: Int, sizeHint: Long = -1) : OutputStream() {
+    private val budget = if (cap > CaptureBudget.BASE) CaptureBudget(this) else null
     private val initialSize: Int = when {
-        // A body known to reach the cap fills it: one block, no growth on the reader, no join.
         sizeHint > cap -> cap
         sizeHint > 0 -> sizeHint.toInt()
         // Unknown, or 0 and bytes come anyway: the first block must hold at least one.
@@ -39,6 +41,9 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
     // Guarded by this: set once by [freeze]; [replayed] by [replay].
     private var frozen = false
     private var replayed = false
+
+    // Field inspection must work in URLConnection-only apps without Okio.
+    private var readCursor: Closeable? = null
 
     /** Bytes kept, at most the cap. */
     public var kept: Int = 0
@@ -67,6 +72,8 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
     public fun freeze(): Boolean {
         if (frozen) return false
         frozen = true
+        // The store's queue accounts for held bytes after handoff.
+        budget?.release()
         return true
     }
 
@@ -81,9 +88,34 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
     public fun take(buffer: Buffer, offset: Long, byteCount: Long) {
         if (byteCount <= 0 || frozen || replayed) return
         val copy = minOf((cap - kept).coerceAtLeast(0).toLong(), byteCount)
-        // copyTo hands the kept part to write(), which counts it.
-        if (copy > 0) buffer.copyTo(this, offset, copy)
+        // Both paths hand the kept part to write(), which counts it.
+        if (copy > 0) {
+            // Okio supplies one segment at a time, even when the entire capture is here.
+            if (kept == 0 && initialSize > CaptureBudget.BASE && copy >= initialSize) room(copy.toInt())
+            // ResponseBody.bytes() can accumulate the entire response in one sink. Beyond the
+            // default prefix, avoid walking from the head again for every newly appended chunk.
+            if (offset >= CaptureBudget.BASE && byteCount == buffer.size - offset) {
+                copyTail(buffer, offset, copy.toInt())
+            } else {
+                buffer.copyTo(this, offset, copy)
+            }
+        }
         total += byteCount - copy
+    }
+
+    private fun copyTail(buffer: Buffer, offset: Long, count: Int) {
+        // Pass the cursor explicitly. Okio 1.x has no Kotlin default-argument helper.
+        val cursor = readCursor as Buffer.UnsafeCursor? ?: Buffer.UnsafeCursor().also { readCursor = it }
+        buffer.readUnsafe(cursor).use {
+            cursor.seek(offset) // Okio starts from the nearer end.
+            var left = count
+            while (left > 0) {
+                val n = minOf(left, cursor.end - cursor.start)
+                write(cursor.data!!, cursor.start, n)
+                left -= n
+                if (left > 0) cursor.next()
+            }
+        }
     }
 
     /** Counts [length] bytes of [bytes] from [offset], and copies those below the cap. */
@@ -110,9 +142,10 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
     }
 
     override fun write(b: Int) {
-        room()
-        block[used++] = b.toByte()
-        kept++
+        if (room(1) > 0) {
+            block[used++] = b.toByte()
+            kept++
+        }
         total++
     }
 
@@ -121,7 +154,8 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
         var left = minOf(len, cap - kept)
         var at = off
         while (left > 0) {
-            val n = minOf(left, room())
+            val n = minOf(left, room(left))
+            if (n == 0) break
             System.arraycopy(b, at, block, used, n)
             used += n
             kept += n
@@ -133,6 +167,8 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
 
     /** The kept bytes, as one array of exactly [kept] bytes: the only block when it is full, else one join. */
     public fun bytes(): ByteArray {
+        // A completed OkHttp request can hand off its capture without a freeze.
+        budget?.release()
         val blocks = full ?: return if (used == block.size) block else block.copyOf(used)
         val out = ByteArray(kept)
         var at = 0
@@ -145,10 +181,18 @@ public class BoundedCapture(private val cap: Int, sizeHint: Long = -1) : OutputS
     }
 
     /** Free bytes in [block], opening the next block when it is full (the first at the first copy); called below the cap. */
-    private fun room(): Int {
+    private fun room(available: Int): Int {
         if (used == block.size) {
+            val wanted = when {
+                kept > 0 -> minOf(cap - kept, kept.coerceIn(GROW_STEP, MAX_BLOCK))
+                initialSize > CaptureBudget.BASE && available < initialSize -> GROW_STEP
+                else -> initialSize
+            }
+            val size = budget?.allow(kept, wanted) ?: wanted
+            if (size < wanted) cap = kept + size
+            if (size == 0) return 0
             if (kept > 0) (full ?: ArrayList<ByteArray>().also { full = it }).add(block)
-            block = ByteArray(if (kept == 0) initialSize else minOf(cap - kept, kept.coerceIn(GROW_STEP, MAX_BLOCK)))
+            block = ByteArray(size)
             used = 0
             held += block.size
         }

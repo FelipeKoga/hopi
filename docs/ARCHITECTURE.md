@@ -30,9 +30,14 @@ This document is the contract every module is built against. Change it before ch
    bytes. Bodies are capped per transaction and marked truncated. While a host viewer holds
    *full bodies* (`capture.set`, below), the caps are higher, still bounded: a body up to an
    eighth of the heap (8 to 64 MiB; on iOS a sixteenth of the device's memory, read as a heap),
-   the store raised to fit two of them, and the viewer fetches each body as its request ends, so
-   the bytes live on the host, as with a proxy: its `get` carries `"trim":true`, after which the
-   app cuts its own copy back to the installation's cap. The last viewer to leave puts the caps back.
+   with room in the store for a request and a response at the higher cap. The macOS viewer
+   starts with the app's limits and fetches details on demand. Full Bodies requires an explicit
+   choice on each connection. The last client to release the mode restores the app's limits.
+   In-flight captures have a separate budget. Android and Ktor share one eighth of the heap
+   (up to 64 MiB) for the portion above each body’s first 256 KiB. URLSession shares the
+   larger of 16 MiB and one body cap across native upload snapshots and response chunks.
+   A short grant cuts the prefix and counting continues. These limits exclude the app’s own
+   buffers, the temporary join of blocks, and the bytes already handed to the store.
 4. **No network exposure.** Nothing listens on a routable interface. The agent channel uses
    device-local transports only (details below) and authenticates every connection.
 5. **Secrets are redacted by default** in every outward channel (UI copy, cURL, logs, agent
@@ -47,8 +52,11 @@ This document is the contract every module is built against. Change it before ch
    text, the values of a body's secret fields (`Redactor.DEFAULT_BODY_FIELDS` in JSON, matched
    ignoring case, `_` and `-`, so `accessToken`, `password`, `client_secret`…; a form body's fields
    as a query's) in the bridge's `get` and in cURL, plus user-configured headers and query
-   parameters (a configured parameter is a body field too). Opting out is explicit
-   (`unsafeDisableRedaction()`, which turns all of it off) and logs a notice.
+   parameters (a configured parameter is a body field too). The query mask includes the body
+   keys and matches the same aliases. Sensitive JSON keys mask entire subtrees. With masking
+   enabled the bridge and exports omit multipart forms and undecodable declared text.
+   `unsafeDisableRedaction()` logs a notice. Shared analytics calls still mask credentials.
+   Cross-origin edits always remove the original URL credentials and default secret fields.
 6. English everywhere: code, comments, docs, commits.
 
 ## Modules
@@ -456,7 +464,9 @@ does not compile. The condition and the plugin's selection are two switches that
 `hopi { enabled = false }` or with no runtime declared must leave `DEBUG` out. A disagreement stops the
 Swift compile or leaves the start out. Release frameworks never include Hopi startup code.
 CocoaPods' `kotlin.native.cocoapods.configuration` is not
-read (a pod's Xcode build still sets `CONFIGURATION`), and JVM targets get nothing from the plugin.
+read (a pod's Xcode build still sets `CONFIGURATION`). The plugin adds no JVM dependencies.
+In KMP projects with a JVM target the plugin resolves a conflict between `hopi-api` and
+`hopi-track` in favor of the API. The noop remains when the API is absent.
 
 *Android.* Declare the runtimes, `hopi-api` and `hopi-ktor` only for debuggable build types
 (`debugImplementation` or `<buildType>Implementation` for a custom build type). Keep calls to those
@@ -517,7 +527,8 @@ runtime-split plan) and let `hopi-api` and `hopi-ktor` pass. Both now run the sa
 
 The `hopi-track` exception requires the matching coordinates, plugin version and a dependency
 graph limited to the platform publication and Kotlin stdlib. The guard checks this module's
-artifacts separately. On Android, both `track` methods must contain just a return instruction.
+artifacts separately. Android consumes the JVM JAR, so the Android build does not generate a
+resource class for `hopi-track`. Both `track` methods must contain just a return instruction.
 On iOS the check covers the KLIB manifest and package structure. It does not verify arbitrary
 Kotlin/Native IR. A local archive with the same class name receives no exception.
 
@@ -1010,7 +1021,9 @@ How the plugin implements this (Ktor 3.5.2):
   headers are what that phase sees, plus the content's `Content-Type`/`Content-Length` when the
   headers lack them. Headers that the engine adds itself are not seen.
 - Request bodies: `ByteArrayContent` (which includes `TextContent`) keeps a copy of at most
-  `maxBodyBytes`. A `ContentWrapper` is unwrapped and rebuilt with `copy()`. `ReadChannelContent` and
+  `maxBodyBytes`. Copies over 256 KiB and streamed uploads appear on the terminal record only.
+  The in-flight budget covers their extra bytes until the response, failure or cancellation.
+  A `ContentWrapper` is unwrapped and rebuilt with `copy()`. `ReadChannelContent` and
   `WriteChannelContent` are replaced by a pass-through `WriteChannelContent` that copies every chunk to
   the wire and the first `maxBodyBytes` into the capture, flushing the wire whenever the original has
   nothing more available (engines' channels do not auto-flush, so a live body would otherwise reach
@@ -2016,10 +2029,18 @@ Client to app:
 {"cmd":"hello"}                       // → {"type":"hello","protocol":1,"app":"<id>","platform":"android|ios|jvm","count":N,"dropped":N[,"proof":"…"]}
 {"cmd":"list","since":0,"limit":100}  // → {"type":"transaction",...summary...}* then {"type":"end"}
 {"cmd":"get","id":42}                 // → {"type":"transaction",...full detail, bodies as text or base64...}
+{"cmd":"get","id":42,"omitResponseBody":true} // → same detail with response.body set to null
 {"cmd":"tail","since":0}              // → summaries since `since`, then live events until disconnect
 {"cmd":"clear"}                       // → {"type":"ok","through":N}; a write: after hello, as the rule commands
 {"cmd":"capture.set","fullBodies":true} // → {"type":"capture","fullBodies":true,"maxBodyBytes":N}; after hello; held until this connection ends ("fullBodies":true in hello)
 ```
+
+`get` accepts an optional boolean `omitResponseBody` (default `false`). When true, the bridge
+queues a copy without the response body. The writer still redacts the request, both sets of
+headers and all other fields as usual. The stored snapshot stays intact. The independent
+`trim` flag still asks the store to trim both bodies of a terminal transaction after queueing.
+Older clients receive full detail by default. Older bridges ignore the new field and return
+both bodies, which `hopi curl` also accepts.
 
 Perf commands (docs/design/perf-monitors.md, "Bridge"; see "Performance monitors" above), after
 `hello`, never pipelined:
@@ -2063,10 +2084,16 @@ read as false). An event line holds every value; credentials are already `<redac
 
 ```json
 {"cmd":"events.list","since":0,"limit":100}  // → {"type":"analytics","held","evicted","dropped","limit"}, {"type":"event",...}*, {"type":"end"}
-{"cmd":"events.tail","since":0}              // → status, held events after `since`, then live events
+{"cmd":"events.tail","since":0}              // → held events after `since`, then live events
 {"cmd":"events.get","seq":7}                 // → {"type":"event","seq":7,"time","provider","name","params":{…},"extras":{…}[,"partial":true]} | NOT_FOUND
 {"cmd":"events.clear"}                       // → {"type":"ok","cleared":N}
 ```
+
+On normal input EOF, `events.tail` unsubscribes immediately. The writer drains the backlog and
+queued live events, then closes the connection even if no further event arrives. If the live
+queue overflows first, the subscription stays active until the writer exits so further events
+can interrupt a blocked write as described under **Slow clients**. See the
+[disconnect benchmark](../benchmark/bridge/README.md).
 
 Log commands (docs/design/logs-viewer.md), accepted only after `hello`; `UNSUPPORTED` when no logs
 runtime started. `hello` carries `"logs":true|false` (absent on an older app, read as false). A tail
@@ -2119,9 +2146,11 @@ and the writer still sends the backlog and the events already queued, then close
 cannot tell a half-close from a close; a client that went away makes those writes fail, which
 bounds the work.)
 
-Full detail encodes bodies as `{"encoding":"utf8","text":"…"}` when decodable as UTF-8 text,
-otherwise `{"encoding":"base64","data":"…"}`, plus `truncated`, `totalBytes`, `contentType`,
-`skippedReason`. The bridge masks configured headers, URL credentials and query parameters.
+Full detail uses `{"encoding":"utf8","text":"…"}` for text and
+`{"encoding":"base64","data":"…"}` for binary bodies. Each includes `truncated`, `totalBytes`,
+`contentType` and `skippedReason`. With masking on, multipart bodies and declared text that
+cannot be safely decoded are omitted with a reason. The bridge masks configured headers,
+URL credentials and query parameters.
 For text bodies the redactor handles recognized JSON fields and URL-encoded form parameters.
 Free text, binary payloads and unrecognized fields can still contain identifying information.
 The app retains captured bytes for local operations such as creating a mock from a response.
@@ -2289,10 +2318,18 @@ closes a wrong token (a stale `bridge.json`) without a byte, so both read the sa
 above `--since` (default 0), oldest first; it pages through the bridge's `list` (which returns the
 oldest first) with `limit` 10000. `tail` sends `tail` with `--since` and runs until interrupted
 (SIGINT; the JVM exits 130) or until the app closes the connection (exit 2). `get` and `curl` read
-the `get` detail; `curl` rebuilds the request from it as a `HttpTransaction` (text bodies re-encoded
+the `get` detail. Only `curl` asks for `"omitResponseBody":true`. It rebuilds the request
+from the reply as a `HttpTransaction` (text bodies re-encoded
 as UTF-8, base64 bodies decoded, truncation and skip reasons kept) and prints core's `toCurl` with
 redaction disabled, because the bridge already redacted it with the app's redactor and redacting
 again would hide what the app chose to show.
+
+`hopi events tail` reads the loss counts from `events.list` before opening the stream. With
+`--since N` (including zero), it asks for events after `Long.MAX_VALUE` with the minimum limit
+of 1, so only the status and `end` come back. The stream uses the original N. Without a cursor
+the CLI reads the full ring to find its newest sequence number, since the list is oldest first.
+The [tail benchmark](../benchmark/cli/events-tail.md) measures both the list reply and the
+complete exchange.
 
 **`--json` output** is NDJSON and stable: it is the contract for AI agents. What an agent reads
 leaves the machine with its context, which is why redaction is on by default; and the captured

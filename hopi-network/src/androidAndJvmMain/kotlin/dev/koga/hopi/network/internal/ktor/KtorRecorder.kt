@@ -8,7 +8,6 @@ import dev.koga.hopi.core.model.HttpTransaction
 import dev.koga.hopi.core.model.TransactionSource
 import dev.koga.hopi.core.start.StartConfig
 import dev.koga.hopi.core.store.HopiStore
-import dev.koga.hopi.core.rules.CompiledRule
 import dev.koga.hopi.core.rules.FailKind
 import dev.koga.hopi.core.rules.RequestEdits
 import dev.koga.hopi.core.rules.RuleEngine
@@ -152,7 +151,7 @@ private class Recorder(
         }
         // Uncovered here: the coverage is read again when the engine answers or fails, in case a
         // platform recorder started meanwhile (Exchange.withdrawnForPlatform).
-        val exchange = Exchange(store, pending, started, capture.streamed, uncoveredEngine = if (covered) null else engineClassName)
+        val exchange = Exchange(store, pending, started, capture.upload, uncoveredEngine = if (covered) null else engineClassName)
         request.attributes.put(ExchangeKey, exchange)
         store.submit(pending)
         try {
@@ -173,13 +172,16 @@ private class Recorder(
     @OptIn(InternalAPI::class)
     private suspend fun sendRuled(context: MonitoringHook.Context, request: HttpRequestBuilder, content: OutgoingContent, covered: Boolean, state: RuleState) {
         val started = TimeSource.Monotonic.markNow()
-        // Ktor's Auth plugin answers a 401 by sending the request again with a fresh token, to
-        // whatever host it went: an edit to another origin is refused on such a client.
-        val refused: ((CompiledRule) -> Boolean)? = if (!client.hasAuthPlugin()) null else { rule ->
-            rule.requestEdit?.let { RequestEdits.changesOrigin(request.url.buildString(), it) } == true
+        val credentials = store.editCredentials
+        // Auth can retry a 401 with fresh credentials. Engines also merge OutgoingContent.headers
+        // after we edit the builder. Refuse either case before firstMatch claims the rule.
+        val rule = state.firstMatch(RuleSource.KTOR, KtorRuleRequest(request, content)) { candidate ->
+            val edit = candidate.requestEdit
+            edit != null && (edit.host != null || edit.port != null) &&
+                RequestEdits.changesOrigin(request.url.buildString(), edit) &&
+                (client.hasAuthPlugin() || content.headers.names().any(credentials::isRedactedHeader))
         }
-        val rule = state.firstMatch(RuleSource.KTOR, KtorRuleRequest(request, content), refused)
-        val sent = rule?.requestEdit?.let { applyRequestEdit(request, content, it, store.redactor) } ?: content
+        val sent = rule?.requestEdit?.let { applyRequestEdit(request, content, it, credentials) } ?: content
         val capture = captureRequest(sent, maxBodyBytes)
         val pending = HttpTransaction.pending(
             id = store.nextId(),
@@ -199,7 +201,7 @@ private class Recorder(
         val application = rule?.let { RuleApplication(it, mocked = it.mock != null, request.executionContext) }
         // A mock or a fail never reaches the engine, so no platform recorder can see it.
         val engine = if (covered || rule?.mock != null || rule?.fail != null) null else engineClassName
-        val exchange = Exchange(store, pending, started, capture.streamed, application, uncoveredEngine = engine)
+        val exchange = Exchange(store, pending, started, capture.upload, application, uncoveredEngine = engine)
         request.attributes.put(ExchangeKey, exchange)
         store.submit(pending)
         try {

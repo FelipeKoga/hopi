@@ -3,7 +3,7 @@ import Foundation
 /// The diff between two transactions, as pure values: no SwiftUI, no actor. A is the older
 /// transaction (smaller id), B the newer.
 nonisolated enum Compare {
-    /// Past this many characters on either side a body is not compared (it would stall the diff).
+    /// Past this many UTF-16 code units on either side a body is not compared (it would stall the diff).
     static let bodyLimit = 1_000_000
 
     // MARK: Fields
@@ -128,7 +128,7 @@ nonisolated enum Compare {
         /// Not comparable as text: why, per side.
         case unavailable(String)
         case identical
-        /// Bigger than `bodyLimit` on a side: the sizes only (characters).
+        /// Bigger than `bodyLimit` on a side: the sizes only (UTF-16 code units).
         case tooLarge(a: Int, b: Int)
         case diff([Line])
     }
@@ -160,7 +160,20 @@ nonisolated enum Compare {
         return nil
     }
 
-    /// Compares two bodies as text after `Format.prettyBody`, so the same JSON with another
+    /// Only identical input bytes can bypass formatting. Swift String equality also accepts
+    /// canonically equivalent Unicode, which we still compare after formatting.
+    private static func sameUTF8(_ a: String, _ b: String) -> Bool {
+        var a = a, b = b
+        return a.withUTF8 { left in
+            b.withUTF8 { right in
+                guard left.count == right.count else { return false }
+                guard let lhs = left.baseAddress, let rhs = right.baseAddress else { return left.isEmpty }
+                return memcmp(lhs, rhs, left.count) == 0
+            }
+        }
+    }
+
+    /// Compares the text that `Format.prettyBody` would display, so the same JSON with another
     /// indentation is equal.
     static func body(_ a: WireBody?, _ b: WireBody?, noun: String = "body") -> BodyComparison {
         let truncated = [(a, "A"), (b, "B")].compactMap { $0.0?.truncated == true ? $0.1 : nil }
@@ -185,6 +198,9 @@ nonisolated enum Compare {
         let ca = ta.utf16.count, cb = tb.utf16.count
         if ca > bodyLimit || cb > bodyLimit {
             return BodyComparison(result: .tooLarge(a: ca, b: cb), truncated: truncated)
+        }
+        if ca == cb, a?.contentType == b?.contentType, sameUTF8(ta, tb) {
+            return BodyComparison(result: .identical, truncated: truncated)
         }
         let pa = Format.prettyBody(ta, contentType: a?.contentType)
         let pb = Format.prettyBody(tb, contentType: b?.contentType)

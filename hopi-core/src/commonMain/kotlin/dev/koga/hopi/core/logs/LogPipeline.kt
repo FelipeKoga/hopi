@@ -86,7 +86,16 @@ public class LogPipeline(
     /** Redacts and stores [entry] on the calling thread, one of Hopi's. */
     public fun ingest(entry: LogEntry) {
         try {
-            val stored = store.add(entry.copy(message = redaction.redact(entry.message)))
+            val tag = redaction.redact(entry.tag, truncated = entry.tag.length == LogLimits.MAX_TAG_CHARS)
+            val message = redaction.redact(entry.message, entry.truncated)
+            // A marker can be longer than the credential it replaces.
+            val stored = store.add(
+                entry.copy(
+                    tag = tag.take(LogLimits.MAX_TAG_CHARS),
+                    message = message.take(LogLimits.MAX_MESSAGE_CHARS),
+                    truncated = entry.truncated || message.length > LogLimits.MAX_MESSAGE_CHARS,
+                ),
+            )
             // The other sources' lines are in the platform's log already; only the app's calls are not.
             if (summaryLog && stored.source == LogSource.APP) emitLogsLine(LogJson.logLine(stored, logsLineBudget))
         } catch (e: Throwable) {

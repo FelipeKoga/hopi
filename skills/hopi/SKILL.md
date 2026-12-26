@@ -31,6 +31,11 @@ If a command fails, check its exit code. 1 means usage or ambiguous target, 2 un
 
 ## Find the cause
 
+- For HTTP failures, check `hopi errors --help` once if the CLI version is unknown. On 0.4.1+, run
+  `hopi errors --fields method,url,status,error` once if the API uses a safe, top-level
+  JSON `error` code. Read `.error` directly from each line. Check `rule`, `state` and
+  `errorUnavailable`. Omit `--fields` to skip bodies. Narrow by route or add `id`
+  for follow-up. With CLI 0.4.0, use `list` and `get` below.
 - Known endpoint or failure: start with `hopi list --url /checkout --limit 5` or
   `hopi list --status 4xx,5xx,failed,pending --limit 5`. Check the rule marker before
   attributing a response to a server. Follow the matching ID, even if newer traffic arrives.

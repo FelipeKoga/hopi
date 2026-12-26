@@ -1,7 +1,7 @@
 package dev.koga.hopi.core.json
 
 import dev.koga.hopi.api.HopiInternalApi
-import dev.koga.hopi.core.body.textOrNull
+import dev.koga.hopi.core.body.BodyForOutput
 import dev.koga.hopi.core.model.CapturedBody
 import dev.koga.hopi.core.model.HttpTransaction
 import dev.koga.hopi.core.model.TransactionState
@@ -256,9 +256,6 @@ public object TransactionJson {
         }
     }
 
-    private fun List<Pair<String, String>>.contentType(): String? =
-        firstOrNull { it.first.equals("Content-Type", ignoreCase = true) }?.second
-
     private fun heldBytes(body: CapturedBody?): Long? = body?.heldBytes?.takeIf { it != body.reportedBytes }
 
     private fun writeExchange(
@@ -279,7 +276,8 @@ public object TransactionJson {
             w.nullValue()
         } else {
             w.beginObject()
-            val text = body.textOrNull()?.let { redactor.body(it, body.contentType ?: headers.contentType()) }
+            val output = BodyForOutput(body, headers, redactor)
+            val text = output.text
             if (text != null) {
                 w.field("encoding", "utf8").name("text").chunkedValue(text, chunkChars, flush)
             } else {
@@ -287,10 +285,10 @@ public object TransactionJson {
                 w.field("encoding", "base64").name("data").chunkedBase64Value(body.bytes, chunkChars / 4 * 3, flush)
             }
             w.field("truncated", body.truncated)
-                .field("capturedBytes", body.bytes.size)
+                .field("capturedBytes", if (output.skippedReason == null) body.bytes.size else 0)
                 .field("totalBytes", body.totalBytes)
                 .field("contentType", body.contentType)
-                .field("skippedReason", body.skippedReason)
+                .field("skippedReason", output.skippedReason)
                 .endObject()
         }
         w.endObject()

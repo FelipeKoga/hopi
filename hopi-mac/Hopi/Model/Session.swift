@@ -1,6 +1,14 @@
 import Foundation
 import Observation
 
+protocol SessionConnection: AnyObject {
+    func start(_ onEvent: @escaping (LineConnection.Event) -> Void)
+    func send(_ command: [String: Any])
+    func close()
+}
+
+extension LineConnection: SessionConnection {}
+
 /// The viewer attached to one app: a live list over `tail`, details over a second connection.
 ///
 /// `tail` owns its connection (input after it is read only to notice a disconnect), so `get` and
@@ -16,14 +24,20 @@ final class Session {
     let target: Target
     private(set) var status: Status = .connecting
     private(set) var hello: Hello?
+    /// Only this session's acknowledged hold. Another client can independently raise the app's caps.
+    private(set) var fullBodies = false
+    private(set) var changingFullBodies = false
+    var fullBodiesError: String?
     /// Oldest first, as the app sends them: the backlog and live events append.
     private(set) var transactions: [Summary] = []
     /// Bumped when the app's rule set changes (`{"type":"rules"}` on the tail), so lists fetch again.
     private(set) var rulesRevision = 0
 
     @ObservationIgnored private var index: [Int64: Int] = [:]
-    @ObservationIgnored private var stream: LineConnection?
+    @ObservationIgnored private let makeConnection: (BridgeEndpoint) -> any SessionConnection
+    @ObservationIgnored private var stream: (any SessionConnection)?
     @ObservationIgnored private var commands: CommandLine?
+    @ObservationIgnored private var captureTimeout: Task<Void, Never>?
     /// One per command sent, in order: each takes reply lines until it returns true (done).
     @ObservationIgnored private var waiting: [(Data?) -> Bool] = []
     @ObservationIgnored private var nextBlob: Int64 = 0
@@ -36,32 +50,63 @@ final class Session {
     /// The last `clear`'s `through`: a tail line for a cleared id that arrives after it is dropped.
     @ObservationIgnored private var clearedThrough: Int64 = 0
 
-    init(target: Target) {
+    init(target: Target, makeConnection: @escaping (BridgeEndpoint) -> any SessionConnection = { LineConnection(endpoint: $0) }) {
         self.target = target
+        self.makeConnection = makeConnection
     }
 
     func start() {
-        let stream = LineConnection(endpoint: target.endpoint)
+        let stream = makeConnection(target.endpoint)
         self.stream = stream
         stream.start { [weak self] event in
-            guard let self else { return }
+            guard let self, !self.stopped else { return }
             switch event {
             case .line(let data): self.streamLine(data)
             case .closed(let reason):
                 // A reason set when this side closed it (a bad hello) is kept.
                 if case .closed = self.status { return }
                 self.status = .closed(reason)
+                self.stop()
             }
         }
-        // capture.set is a write and tail takes the connection over: both wait for a verified hello.
         stream.send(["cmd": "hello"])
     }
 
     func stop() {
         stopped = true
+        fullBodies = false
         stream?.close()
         commands?.close()
         failWaiting()
+    }
+
+    /// Tail ignores later commands. Keep the hold on the verified command connection instead,
+    /// so the user can give it back without restarting the request list.
+    func setFullBodies(_ enabled: Bool) {
+        guard status == .live, hello?.fullBodies == true, !changingFullBodies, enabled != fullBodies,
+              let line = commandConnection() else { return }
+        changingFullBodies = true
+        fullBodiesError = nil
+        // A lost acknowledgement must not leave an invisible hold in the app.
+        captureTimeout = Task { [weak line] in
+            try? await Task.sleep(for: .seconds(LineConnection.answerTimeout))
+            if !Task.isCancelled { line?.close() }
+        }
+        waiting.append { [weak self] data in
+            guard let self else { return true }
+            self.captureTimeout?.cancel()
+            self.changingFullBodies = false
+            if let data, let reply = try? JSONDecoder().decode(CaptureReply.self, from: data),
+               reply.type == "capture", reply.fullBodies == enabled {
+                self.fullBodies = enabled
+            } else if !self.stopped {
+                self.fullBodies = false
+                self.fullBodiesError = "The app did not confirm the change. Full Bodies is off for this session."
+                self.commands?.close()
+            }
+            return true
+        }
+        line.send(["cmd": "capture.set", "fullBodies": enabled])
     }
 
     enum Fetched {
@@ -206,7 +251,7 @@ final class Session {
             guard let summary = try? JSONDecoder().decode(Summary.self, from: data) else { return }
             upsert(summary)
         case "hello":
-            // One hello per connection: a second would send capture.set and tail again.
+            // One hello per connection: a second would send tail again.
             guard status == .connecting else { return }
             guard let hello = try? JSONDecoder().decode(Hello.self, from: data), target.endpoint.accepts(hello) else {
                 status = .closed("This is not \(target.app)'s bridge: its hello lacks the app's proof.")
@@ -215,8 +260,6 @@ final class Session {
             }
             self.hello = hello
             status = .live
-            // Whole bodies, as a proxy shows them, for as long as this connection lasts.
-            if hello.fullBodies == true { stream?.send(["cmd": "capture.set", "fullBodies": true]) }
             stream?.send(["cmd": "tail", "since": 0, "rules": true])
         case "rules":
             rulesRevision += 1
@@ -288,29 +331,33 @@ final class Session {
     private func commandConnection() -> CommandLine? {
         if stopped { return nil }
         if let commands { return commands }
-        let connection = LineConnection(endpoint: target.endpoint)
+        let connection = makeConnection(target.endpoint)
         let line = CommandLine(connection: connection)
-        connection.start { [weak self] event in
-            guard let self else { return }
+        commands = line
+        connection.start { [weak self, weak line] event in
+            guard let self, let line, self.commands === line, !self.stopped else { return }
             switch event {
             case .line(let data):
-                if !line.verified {
+                if line.hello == nil {
                     guard let hello = try? JSONDecoder().decode(Hello.self, from: data),
                           self.target.endpoint.accepts(hello) else {
-                        connection.close()
+                        line.close()
                         return
                     }
-                    line.verify()
+                    line.verify(hello)
                     return
                 }
                 if let first = self.waiting.first, first(data) { self.waiting.removeFirst() }
             case .closed:
+                if self.fullBodies {
+                    self.fullBodies = false
+                    self.fullBodiesError = "Full Bodies stopped because the command connection closed."
+                }
                 self.commands = nil
                 self.failWaiting()
             }
         }
         connection.send(["cmd": "hello"])
-        commands = line
         return line
     }
 
@@ -323,21 +370,26 @@ final class Session {
 
 /// A connection whose commands are held until its hello is verified, then sent in order.
 final class CommandLine {
-    let connection: LineConnection
-    private(set) var verified = false
+    let connection: any SessionConnection
+    private(set) var hello: Hello?
     private var held: [[String: Any]] = []
 
-    init(connection: LineConnection) {
+    init(connection: any SessionConnection) {
         self.connection = connection
     }
 
     func send(_ command: [String: Any]) {
-        if verified { connection.send(command) } else { held.append(command) }
+        guard let hello else { held.append(command); return }
+        if command["cmd"] as? String == "capture.set", hello.fullBodies != true {
+            close()
+            return
+        }
+        connection.send(command)
     }
 
-    func verify() {
-        verified = true
-        held.forEach(connection.send)
+    func verify(_ hello: Hello) {
+        self.hello = hello
+        held.forEach(send)
         held = []
     }
 

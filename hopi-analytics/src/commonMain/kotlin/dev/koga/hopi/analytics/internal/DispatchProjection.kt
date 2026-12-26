@@ -3,7 +3,6 @@ package dev.koga.hopi.analytics.internal
 import dev.koga.hopi.core.analytics.AnalyticsEvent
 import dev.koga.hopi.core.analytics.AnalyticsLimits
 import dev.koga.hopi.core.analytics.AnalyticsRedaction
-import dev.koga.hopi.core.redact.Redactor
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -26,16 +25,16 @@ internal class DispatchProjection(
 ) {
     // Preserve the original redaction policy for complete keys, including separator-only names
     // such as "_". An empty normalized key must not match a segment of an unrelated field.
-    private val wholeKeys = AnalyticsRedaction(credentialKeys + Redactor.DEFAULT_HEADERS, enabled = true)
+    private val wholeKeys = AnalyticsRedaction(credentialKeys, enabled = true)
     private val credentials = AnalyticsRedaction(
-        credentialKeys.map { it.replace(".", "") }.filter { it.any(Char::isLetterOrDigit) } + Redactor.DEFAULT_HEADERS,
+        credentialKeys.map { it.replace(".", "") }.filter { it.any(Char::isLetterOrDigit) },
         enabled = true,
     )
     // App keys can also contain spaces, brackets and other separators. Match configured keys
     // such as "partner id" in "profile[partner id]" without changing destination matching.
     private val appCredentials = if (credentialKeys.any { it.any(::isExtraSeparator) }) {
         AnalyticsRedaction(
-            credentialKeys.map { it.filter(Char::isLetterOrDigit) }.filter { it.isNotEmpty() } + Redactor.DEFAULT_HEADERS,
+            credentialKeys.map { it.filter(Char::isLetterOrDigit) }.filter { it.isNotEmpty() },
             enabled = true,
         )
     } else credentials

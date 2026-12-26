@@ -46,7 +46,7 @@ internal class Exchange(
     private val store: HopiStore,
     private val pending: HttpTransaction,
     private val started: TimeSource.Monotonic.ValueTimeMark,
-    private val streamedRequest: StreamedRequestBody?,
+    private var upload: PendingUpload?,
     /** The rule applied to this request, or null: then nothing below differs from a request without rules. */
     val application: RuleApplication? = null,
     /**
@@ -112,7 +112,7 @@ internal class Exchange(
         uncoveredEngine = null
         if (!PlatformCapture.covers(engine) || !finished.compareAndSet(false, true)) return false
         plan = ResponsePlan.Withdrawn
-        store.withdraw(pending.failed(WITHDRAWN, elapsedMs()))
+        store.withdraw(withRequestBody().failed(WITHDRAWN, elapsedMs()))
         return true
     }
 
@@ -188,8 +188,12 @@ internal class Exchange(
         )
     }
 
-    private fun withRequestBody(): HttpTransaction =
-        if (streamedRequest == null) pending else pending.copy(requestBody = streamedRequest.body())
+    private fun withRequestBody(): HttpTransaction {
+        val request = upload ?: return pending
+        // The caller can keep Ktor's request attributes indefinitely, including this exchange.
+        upload = null
+        return pending.copy(requestBody = request.takeBody())
+    }
 
     private fun elapsedMs(): Long = started.elapsedNow().inWholeMilliseconds
 

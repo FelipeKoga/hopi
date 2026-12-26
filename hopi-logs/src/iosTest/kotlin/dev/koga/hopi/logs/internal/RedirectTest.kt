@@ -34,7 +34,7 @@ class RedirectTest {
         // Points the descriptor back, which closes the new pipe's last writer and ends `read`.
         captured.restore()
         val lines = mutableListOf<String>()
-        captured.read { lines += it }
+        captured.read { line, _ -> lines += line }
         assertEquals(listOf("one", "two"), lines)
         val buffer = ByteArray(64)
         val count = buffer.usePinned { read(ends[0], it.addressOf(0), buffer.size.convert()) }.toInt()

@@ -72,6 +72,7 @@ NSArray<NSString *> *hopi_us_request_headers(hopi_us_handle handle);
 int32_t hopi_us_request_body_kind(hopi_us_handle handle);
 /** Length of the whole request body (HOPI_US_BODY_DATA), of which Hopi holds at most the cap; else 0. */
 int64_t hopi_us_request_body_length(hopi_us_handle handle);
+int64_t hopi_us_request_kept_bytes(hopi_us_handle handle);
 /** Copies at most cap bytes of the held request body into dst; returns how many. */
 int64_t hopi_us_copy_request_body(hopi_us_handle handle, void *dst, int64_t cap);
 /** countOfBytesSent at the end. */
@@ -143,14 +144,16 @@ void hopi_us_rules_mock(hopi_us_rules_builder builder, int32_t status, NSArray<N
 void hopi_us_rules_fail(hopi_us_rules_builder builder, int32_t kind);
 /**
  * A request edit, precomputed by the Kotlin side so the hooks only apply it: drop_query holds the
- * decoded names whose parameters go, add_query the encoded "name=value" parts appended;
+ * decoded names whose parameters go, add_query the encoded "name=value" parts appended,
+ * strip_query the normalized keys removed only when the origin changes;
  * remove_headers and keep_headers (the names the edit sets or adds) are lowercased; strip_headers
  * are the lowercased names whose original values an origin change removes (an origin-changing edit
  * is not applied on a session whose configuration adds one of them that keep_headers lacks); add_headers is
  * [name, value, …] appended after the removals. port -1 and nil fields leave the request alone.
  */
 void hopi_us_rules_edit(hopi_us_rules_builder builder, NSString *method, NSString *host, int32_t port, NSString *path,
-                        NSArray<NSString *> *drop_query, NSArray<NSString *> *add_query, NSArray<NSString *> *remove_headers,
+                        NSArray<NSString *> *drop_query, NSArray<NSString *> *add_query, NSArray<NSString *> *strip_query,
+                        NSArray<NSString *> *remove_headers,
                         NSArray<NSString *> *keep_headers, NSArray<NSString *> *strip_headers, NSArray<NSString *> *add_headers,
                         NSData *body);
 /**
@@ -177,6 +180,7 @@ int64_t hopi_us_test_count_mismatches(void);
 int64_t hopi_us_test_replays_ignored(void);
 /** Largest number of response bytes retained by one task (at most the cap). */
 int64_t hopi_us_test_retained_high_water(void);
+int64_t hopi_us_test_in_flight(void);
 /** Whether a response with this MIME type keeps its bytes (mirrors core's responseSkipReason). */
 bool hopi_us_test_captures_mime(NSString *mime);
 

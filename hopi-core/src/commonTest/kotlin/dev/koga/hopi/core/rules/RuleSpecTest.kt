@@ -294,7 +294,7 @@ class RuleSpecTest {
         val url = "https://api.example.com/v1?access_token=t1&page=2&X-Amz-Signature=s&access_token=t2"
         val redactor = Redactor.Default
         val moved = assertNotNull(RequestEdits.apply("GET", url, emptyList(), RequestEdit(host = "other.example"), redactor))
-        assertEquals("https://other.example/v1?page=2", moved.url.replace("&X-Amz-Signature=s", ""))
+        assertEquals("https://other.example/v1?page=2", moved.url)
         assertFalse(moved.url.contains("access_token"), moved.url)
         val mine = assertNotNull(RequestEdits.apply("GET", url, emptyList(), RequestEdit(host = "other.example", setQuery = listOf("access_token" to "mine")), redactor))
         assertTrue(mine.url.endsWith("access_token=mine"), mine.url)
@@ -302,6 +302,16 @@ class RuleSpecTest {
         val same = assertNotNull(RequestEdits.apply("GET", url, emptyList(), RequestEdit(path = "/v2"), redactor))
         assertEquals("https://api.example.com/v2?access_token=t1&page=2&X-Amz-Signature=s&access_token=t2", same.url)
         val disabled = assertNotNull(RequestEdits.apply("GET", url, emptyList(), RequestEdit(host = "other.example"), Redactor.Disabled))
-        assertTrue(disabled.url.contains("access_token=t1"), disabled.url)
+        assertEquals("https://other.example/v1?page=2", disabled.url)
+    }
+
+    @Test
+    fun anOriginChangeDropsUserInfoFragmentsAndCredentialAliases() {
+        val url = "https://u:pw@api.example.com/v1?page=2&accessToken=a&x=3;auth_token=b&sessionToken%5B%5D=c&staffID=d#token=e"
+        val r = Redactor.create(queryParameters = listOf("staff_id"))
+        val moved = assertNotNull(RequestEdits.apply("GET", url, emptyList(), RequestEdit(port = 8443), r))
+        assertEquals("https://api.example.com:8443/v1?page=2", moved.url)
+        val same = assertNotNull(RequestEdits.apply("GET", url, emptyList(), RequestEdit(path = "/v2"), r))
+        assertEquals(url.replace("/v1", "/v2"), same.url)
     }
 }

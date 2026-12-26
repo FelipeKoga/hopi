@@ -2,6 +2,7 @@ package dev.koga.hopi.network.internal.ktor
 
 import io.ktor.client.statement.bodyAsBytes
 import dev.koga.hopi.core.capture.FullBodies
+import dev.koga.hopi.network.internal.CaptureBudget
 import dev.koga.hopi.core.bridge.AgentBridgeHook
 import dev.koga.hopi.core.curl.toCurl
 import dev.koga.hopi.core.json.TransactionJson
@@ -182,6 +183,54 @@ class HopiPluginTest {
                 assertContentEquals(payload.copyOf(1024), captured.bytes)
                 assertTrue(captured.truncated)
                 assertEquals(payload.size.toLong(), captured.totalBytes)
+            }
+        }
+    }
+
+    @Test
+    fun pendingUploadsShareTheBudgetUntilTheResponseOrCancellation() = runBlocking<Unit> {
+        val base = CaptureBudget.BASE
+        val payload = asciiBytes(base * 2, seed = 4)
+        for (first in listOf(ByteArrayContent(payload), writeChannelContent(payload), readChannelContent(payload))) {
+            TestStore().use { t ->
+                val busy = CaptureBudget(this)
+                val sent = CompletableDeferred<Unit>()
+                val reply = CompletableDeferred<Unit>()
+                val client = mockClient(t.store, { maxBodyBytes = payload.size.toLong() }) { request ->
+                    assertContentEquals(payload, request.body.toByteArray())
+                    if (request.url.encodedPath == "/first") {
+                        sent.complete(Unit)
+                        reply.await()
+                    }
+                    respond("ok")
+                }
+                try {
+                    val occupied = CaptureBudget.capacity - base
+                    assertEquals(occupied, busy.allow(base, occupied))
+                    val call = async { client.post("https://example.com/first") { setBody(first) } }
+                    withTimeout(10_000) { sent.await() }
+                    assertEquals(0, busy.allow(base, 1))
+                    client.post("https://example.com/second") { setBody(ByteArrayContent(payload)) }
+                    if (first is OutgoingContent.ReadChannelContent) {
+                        call.cancel()
+                        call.join()
+                    } else {
+                        reply.complete(Unit)
+                        call.await()
+                    }
+                    assertEquals(base, busy.allow(base, base))
+                    val records = t.awaitTerminal(2)
+                    val full = assertNotNull(records.single { it.url.endsWith("/first") }.requestBody)
+                    assertContentEquals(payload, full.bytes)
+                    val short = assertNotNull(records.single { it.url.endsWith("/second") }.requestBody)
+                    assertContentEquals(payload.copyOf(base), short.bytes)
+                    assertEquals(payload.size.toLong(), short.totalBytes)
+                    assertTrue(short.truncated)
+                } finally {
+                    reply.complete(Unit)
+                    busy.release()
+                    client.close()
+                }
             }
         }
     }
@@ -487,7 +536,7 @@ class HopiPluginTest {
             }
             writer.join()
             assertEquals("firstsecond", wire.readRemaining().readByteArray().decodeToString())
-            assertEquals("firstsecond", streamed.body().bytes.decodeToString())
+            assertEquals("firstsecond", streamed.takeBody().bytes.decodeToString())
         }
     }
 

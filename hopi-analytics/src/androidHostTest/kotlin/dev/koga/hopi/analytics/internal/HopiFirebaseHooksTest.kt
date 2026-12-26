@@ -5,9 +5,12 @@ import dev.koga.hopi.analytics.HopiAnalytics
 import dev.koga.hopi.analytics.HopiAnalyticsRuntime
 import dev.koga.hopi.api.HopiRuntimes
 import dev.koga.hopi.core.analytics.AnalyticsEvent
+import dev.koga.hopi.core.analytics.AnalyticsHook
 import dev.koga.hopi.core.analytics.AnalyticsLimits
 import dev.koga.hopi.core.analytics.AnalyticsPipeline
 import dev.koga.hopi.core.analytics.AnalyticsStore
+import dev.koga.hopi.core.start.HopiToolContext
+import dev.koga.hopi.core.start.StartConfig
 import java.lang.reflect.Modifier
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -23,10 +26,15 @@ class HopiFirebaseHooksTest {
     private val pipeline = AnalyticsPipeline(store, summaryLog = false)
 
     @BeforeTest
-    fun startWithoutARuntime() = HopiRuntimes.resetForTests()
+    fun startWithoutARuntime() = reset()
 
     @AfterTest
-    fun leaveNoRuntime() = HopiRuntimes.resetForTests()
+    fun leaveNoRuntime() = reset()
+
+    private fun reset() {
+        HopiRuntimes.resetForTests()
+        AnalyticsHook.resetForTests()
+    }
 
     /** The hook as the rewritten bytecode names it: HookDescriptors.FIREBASE_HOOKS and LOG_EVENT_DESCRIPTOR. */
     @Test
@@ -103,6 +111,21 @@ class HopiFirebaseHooksTest {
     }
 
     @Test
+    fun firebaseMasksConfiguredHeadersAndTextBeforeStorage() {
+        AnalyticsEntry().start(HopiToolContext(StartConfig(redactedHeaders = listOf("Client-Ref"), summaryLog = false), null))
+        val captured = assertNotNull(AnalyticsHook.pipeline).store
+        val params = Bundle()
+            .put("X_Api_Key", "one").put("x_auth_token", "two").put("clientRef", "three")
+            .put("page_location", "https://user:private@example.test?code=four&page=2")
+            .put("metadata", Bundle().put("details", """{"token":"five","currency":"BRL"}"""))
+        val event = record(captured) { logEvent("page_view", params) }
+        for (key in listOf("X_Api_Key", "x_auth_token", "clientRef")) assertEquals("<redacted>", event.params[key])
+        assertEquals("https://<redacted>@example.test?code=<redacted>&page=2", event.params["page_location"])
+        assertEquals(mapOf("details" to """{"token":"<redacted>","currency":"BRL"}"""), event.params["metadata"])
+        assertEquals("three", params.contents()["clientRef"])
+    }
+
+    @Test
     fun aNullNameOrBundleIsStillAnEvent() {
         val noParams = record { logEvent("screen_view", null) }
         assertTrue(noParams.params.isEmpty())
@@ -165,7 +188,7 @@ class HopiFirebaseHooksTest {
     }
 
     /** Runs [call] with the real runtime and returns the one event it stored, redacted by Hopi's thread. */
-    private fun record(call: () -> Unit): AnalyticsEvent {
+    private fun record(store: AnalyticsStore = this.store, call: () -> Unit): AnalyticsEvent {
         if (HopiRuntimes.analytics == null) {
             pipeline.start()
             HopiRuntimes.registerAnalytics(AnalyticsRuntime(pipeline))

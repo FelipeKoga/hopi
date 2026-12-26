@@ -27,7 +27,7 @@ public class LogsEntry : HopiTool {
 
     override fun start(context: HopiToolContext): String? {
         val config = context.config
-        val redaction = LogRedaction(config.redactedQueryParameters, enabled = !config.redactionDisabled)
+        val redaction = LogRedaction(config.redactedQueryParameters + config.redactedHeaders, enabled = !config.redactionDisabled)
         val pipeline = LogPipeline(LogStore(), config.summaryLog, redaction)
         if (!LogsHook.register(pipeline)) return null
         pipeline.start()

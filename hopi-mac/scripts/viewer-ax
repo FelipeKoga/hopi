@@ -9,7 +9,11 @@ bin="$cache/viewer-ax"
 if [ ! -x "$bin" ] || [ "$src" -nt "$bin" ]; then
   mkdir -p "$cache"
   tmp="$bin.$$"
-  swiftc -O -o "$tmp" "$src" 2>&1 | grep -v "^$" >&2 || true
+  if ! swiftc -o "$tmp" "$src"; then
+    rm -f "$tmp"
+    echo "viewer-ax: swiftc failed (needs the Xcode command line tools)" >&2
+    exit 1
+  fi
   [ -x "$tmp" ] || { echo "viewer-ax: swiftc failed (needs the Xcode command line tools)" >&2; exit 1; }
   mv "$tmp" "$bin"
 fi

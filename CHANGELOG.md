@@ -6,11 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-25
+
+### Added
+- [`hopi errors`](docs/GUIDE.md#http-failures) lists HTTP and transport failures as NDJSON. Select `--fields method,url,status,error` to extract a short JSON error code in the same command. Works with the 0.4.0 app runtime.
+
+### Changed
+- Full Bodies in the macOS viewer is opt-in per session. Ordinary connections keep the app's capture limits. Android and Ktor grow large streaming captures in blocks instead of reserving the entire declared length up front. Concurrent captures share a byte budget and may truncate earlier.
+- The GitHub Maven repository can be [packaged and checked locally](docs/RELEASING.md#the-unsigned-maven-repository-for-github-releases).
+
+### Fixed
+- Credential masking recognizes more aliases in query strings, forms, logs and analytics events. Sensitive JSON keys hide the whole value. The bridge and exports withhold unreadable declared text and multipart bodies when masking is on.
+- Edits to a different origin strip original URL credentials and sensitive query parameters on Android, iOS and JVM. Ktor skips such edits when the request content supplies a credential header. Update the app runtimes to receive these fixes.
+- In KMP projects with a JVM target, the Gradle plugin resolves conflicts between `hopi-track` and `hopi-api` when a recording dependency brings both onto one classpath.
+
 ## [0.4.0] - 2026-12-25
 
 This release includes the [0.3.0 changes](#030---2026-12-24). That version was merged into `main` without a release tag. If you use 0.2.0 or earlier, review the [mobile migration guide](docs/GUIDE.md#upgrading-from-020).
 
 ### Added
+- The [Maven repository ZIP](docs/GUIDE.md#from-github-releases) contains the plugin and libraries for local Gradle builds.
 - [Shared Kotlin analytics](compat/dispatcher/README.md). `HopiAnalytics.track(name, params)` and `track(name)` work in `commonMain`. The new `hopi-track` module contains two empty methods for Release. Debug builds use the matching methods in `hopi-api`.
 - [`HopiAnalytics.destination(...)`](docs/GUIDE.md#analytics-events) registers with a Kotlin analytics service in Debug. The app chooses which fields to share. Android and iOS can use the same Kotlin registration, with [iOS startup in Kotlin](docs/GUIDE.md#start-ios-from-kotlin).
 - Opt in to [Firebase Analytics capture](docs/GUIDE.md#analytics-events) in Android and iOS debug builds with `hopi { analytics { firebase.set(true) } }` and `hopi-analytics`. Existing `logEvent` calls appear in the CLI and macOS viewer.
@@ -95,7 +110,8 @@ The macOS viewer DMG is unsigned and has no Apple notarization. See the [source 
 - The in-app inspector UI.
 - The Compose Desktop viewer; the macOS app is the viewer.
 
-[Unreleased]: https://github.com/FelipeKoga/hopi/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/FelipeKoga/hopi/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/FelipeKoga/hopi/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/FelipeKoga/hopi/compare/v0.2.0...v0.4.0
 [0.3.0]: https://github.com/FelipeKoga/hopi/compare/v0.2.0...a986b290f1c7dcc73d386e2a7214fd30e5937eb9
 [0.2.0]: https://github.com/FelipeKoga/hopi/compare/v0.1.0...v0.2.0

@@ -128,8 +128,14 @@ enum Export {
             "headersSize": -1,
             "bodySize": detail.request.body.map { Int($0.totalBytes ?? $0.capturedBytes) } ?? 0,
         ]
-        if let body = detail.request.body, let text = body.text ?? body.data {
-            request["postData"] = ["mimeType": body.contentType ?? "", "text": text]
+        if let body = detail.request.body {
+            if let reason = body.skippedReason {
+                request["comment"] = "not captured: \(reason)"
+            } else if let text = body.text ?? body.data {
+                var post = ["mimeType": body.contentType ?? "", "text": text]
+                if body.truncated { post["comment"] = "cut at \(body.capturedBytes) bytes by Hopi" }
+                request["postData"] = post
+            }
         }
         var response: [String: Any] = [
             "status": detail.code ?? 0,

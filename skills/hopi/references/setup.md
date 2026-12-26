@@ -1,18 +1,19 @@
 # Add Hopi to an app
 
-Follow these steps only when the user wants Hopi in their project. Use 0.4.0 for the plugin,
+Follow these steps only when the user wants Hopi in their project. Use 0.4.1 for the plugin,
 all libraries in the `io.github.felipekoga.hopi` group and the CLI. See the
-[0.4.0 guide](https://github.com/FelipeKoga/hopi/blob/v0.4.0/docs/GUIDE.md).
+[0.4.1 guide](https://github.com/FelipeKoga/hopi/blob/v0.4.1/docs/GUIDE.md).
 
 Requirements: Kotlin 2.2.0 or newer (2.2.21 for iOS), Gradle 8.0 or newer, JDK 17, AGP 8.0 or
 newer with `compileSdk` 34 or higher and `minSdk` 24 or higher.
 
 ## CLI
 
-Use the CLI matching the app version (JDK 17+, adb for Android, Xcode for iOS). Check
-`command -v hopi` first. Unpack the [CLI archive from GitHub Releases](https://github.com/FelipeKoga/hopi/releases/download/v0.4.0/hopi-cli.tar.gz)
+CLI 0.4.1 works with both 0.4.0 and 0.4.1 apps (JDK 17+, adb for Android, Xcode for iOS).
+Check `command -v hopi` and `hopi errors --help` first. Upgrading the CLI alone enables
+`errors` for a 0.4.0 app. Unpack the [CLI archive from GitHub Releases](https://github.com/FelipeKoga/hopi/releases/download/v0.4.1/hopi-cli.tar.gz)
 into a private directory and add its `hopi-cli/bin` to your PATH. To build from source,
-run `./gradlew :hopi-cli:installDist` in the v0.4.0 checkout and use
+run `./gradlew :hopi-cli:installDist` in the v0.4.1 checkout and use
 `hopi-cli/build/install/hopi-cli/bin/hopi`.
 Check `hopi apps` with the debug app running. Exit 2 means no reachable app.
 
@@ -29,17 +30,15 @@ dependencyResolutionManagement {
 }
 ```
 
-If Maven Central cannot resolve Hopi 0.4.0, follow the
-[Maven Local setup](https://github.com/FelipeKoga/hopi/blob/v0.4.0/docs/GUIDE.md#from-source).
-Check out tag `v0.4.0` and run `./gradlew publishToMavenLocal` in the Hopi checkout.
-Put `mavenLocal { content { includeGroup("io.github.felipekoga.hopi") } }` first in both
-repository lists above. Building the iOS artifacts requires macOS and Xcode.
+If Maven Central cannot resolve Hopi 0.4.1, use the
+[Maven repository ZIP](https://github.com/FelipeKoga/hopi/blob/v0.4.1/docs/GUIDE.md#from-github-releases).
+Add the extracted repository first in both lists, restricted to `io.github.felipekoga.hopi`.
 
 If the project uses a version catalog, add the entries there and follow its style.
 
 ```toml
 [versions]
-hopi = "0.4.0"
+hopi = "0.4.1"
 [libraries]
 hopi-network = { module = "io.github.felipekoga.hopi:hopi-network", version.ref = "hopi" }
 hopi-perf = { module = "io.github.felipekoga.hopi:hopi-perf", version.ref = "hopi" }
@@ -58,12 +57,12 @@ the app):
 ```kotlin
 plugins {
     id("com.android.application")
-    id("io.github.felipekoga.hopi") version "0.4.0"
+    id("io.github.felipekoga.hopi") version "0.4.1"
 }
 
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.0")   // capture and rules
-    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.0")      // optional: monitors
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.1")   // capture and rules
+    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.1")      // optional: monitors
 }
 ```
 
@@ -79,7 +78,7 @@ and calls in `src/debug`. Production variants must be non-debuggable. Only the o
 
 The plugin adds the API, runtime and generated Kotlin entry only to enabled iOS
 Debug builds. Keep the full API and runtimes out of `commonMain`. Avoid shared exports of Hopi types.
-This example assumes the root `plugins` block declares Hopi 0.4.0 with `apply false`.
+This example assumes the root `plugins` block declares Hopi 0.4.1 with `apply false`.
 
 ```kotlin
 // shared/build.gradle.kts
@@ -90,8 +89,8 @@ plugins {
 
 // Top-level dependencies block, not inside kotlin { }.
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.0")
-    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.0")      // optional
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.1")
+    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.1")      // optional
 }
 ```
 
@@ -129,8 +128,8 @@ the runtime and its startup code together in `build.gradle.kts`.
 ```kotlin
 val record = providers.gradleProperty("hopi.enabled").orNull.toBoolean()
 dependencies {
-    implementation("io.github.felipekoga.hopi:hopi-ktor:0.4.0")
-    if (record) implementation("io.github.felipekoga.hopi:hopi-start:0.4.0")
+    implementation("io.github.felipekoga.hopi:hopi-ktor:0.4.1")
+    if (record) implementation("io.github.felipekoga.hopi:hopi-start:0.4.1")
 }
 kotlin {
     sourceSets["main"].kotlin.srcDir(if (record) "src/hopi/kotlin" else "src/nohopi/kotlin")
@@ -144,7 +143,7 @@ Use the app's package in both `StartHopi.kt` files. Under `src/hopi/kotlin` writ
 
 Run locally with `-Phopi.enabled=true`. For distribution, build with the flag off and check
 the runtime classpath for Hopi artifacts. Only `hopi-ktor` and `hopi-api` should remain.
-For desktop KMP, use [the JVM source set](https://github.com/FelipeKoga/hopi/blob/v0.4.0/docs/GUIDE.md#jvm-compose-desktop-the-ktor-plugins-requests).
+For desktop KMP, use [the JVM source set](https://github.com/FelipeKoga/hopi/blob/v0.4.1/docs/GUIDE.md#jvm-compose-desktop-the-ktor-plugins-requests).
 
 ## 3. Options
 
@@ -167,10 +166,10 @@ hopi {
 
 Use `network { rules.set(false) }` to disable rule application in the plugin.
 
-For [shared KMP analytics](https://github.com/FelipeKoga/hopi/blob/v0.4.0/compat/dispatcher/README.md),
-add `implementation("io.github.felipekoga.hopi:hopi-track:0.4.0")` in `commonMain.dependencies`.
+For [shared KMP analytics](https://github.com/FelipeKoga/hopi/blob/v0.4.1/compat/dispatcher/README.md),
+add `implementation("io.github.felipekoga.hopi:hopi-track:0.4.1")` in `commonMain.dependencies`.
 In the Android app and shared framework modules add
-`debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.0")` and set
+`debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.1")` and set
 `hopi { analytics { enabled.set(true) } }`. Call
 `dev.koga.hopi.analytics.HopiAnalytics.track(name, params)` after consent in the existing service.
 Pass only approved scalar values. Omit the map to capture just the name. Release uses empty

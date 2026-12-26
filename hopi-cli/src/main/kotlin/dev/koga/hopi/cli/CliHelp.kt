@@ -81,13 +81,20 @@ internal fun usageText(topic: String?): String {
         option("--device", "<id>   adb serial or simulator UDID.$usb")
         option("--bridge-file", "<path>   JVM bridge.json, implies --platform jvm")
         option("--no-trust-host-simulator", "  refuse APKSim host trust (enabled by default, docs/APKSIM.md)")
-        option("--json", "  JSON on stdout, one object per line. Errors are JSON on stderr.")
+        val errors = topic == Command.Errors.wireName
+        option("--json", if (errors) "  Optional. Output is always NDJSON." else "  JSON on stdout, one object per line. Errors are JSON on stderr.")
         option("--brief", "  ID, method, status, URL without query or fragment, and rule. Excludes --json.")
+        option("--fields", "<F,...>   errors only. Default ${DEFAULT_ERROR_FIELDS.joinToString(",")}. Also accepts error and rule.")
         option("--limit", "<n>    newest n matches, 1..$MAX_LIMIT")
         if ("--url" in flags) {
             option("--url", "<text>   URL contains text, ignoring case")
             option("--method", "<M,...>   HTTP methods, e.g. GET,POST")
-            option("--status", "<S,...>   codes, classes, failed or pending, e.g. 404,5xx,failed")
+            val statuses = if (errors) {
+                "narrow failures, e.g. 404,5xx,failed. Pending requests never match."
+            } else {
+                "codes, classes, failed or pending, e.g. 404,5xx,failed"
+            }
+            option("--status", "<S,...>   $statuses")
         }
         val since = when {
             topic == null -> "<n>    after this transaction ID or perf/event/log sequence number"
@@ -102,6 +109,13 @@ internal fun usageText(topic: String?): String {
         if ("--level" in flags) option("--grep", "<text>   match log tag or message, ignoring case")
         appendLine("  -h, --help   show help")
         appendLine()
+        if (errors) {
+            appendLine("URLs omit userinfo, query and fragment. Only error (alias response.error) reads the response body.")
+            appendLine("The output key error holds a short code from JSON .error, or null if unavailable or unsafe.")
+            appendLine("Applied rules and incomplete data can add fields.")
+            appendLine("  hopi errors --fields method,url,status,error")
+            appendLine()
+        }
         append("Exit codes: 0 ok, 1 usage, 2 not reachable, 3 not found, 4 unsupported, 5 rejected by the app")
         if (Command.Wait in commands) append(", 6 timeout (wait)")
         append(".")
@@ -124,6 +138,7 @@ private fun Command.description(): String = when (this) {
         Search only the displayed summary (level, method/status, provider/event name), ignoring case.
     """.trimIndent()
     Command.List -> "Show the newest matching transactions, oldest first (default $DEFAULT_LIMIT)."
+    Command.Errors -> "Show HTTP 4xx/5xx and failed requests as NDJSON (newest $DEFAULT_LIMIT by default)."
     Command.Mark -> "Print the newest transaction ID. Mark before an action, then wait using that ID."
     Command.Wait -> """
         [--timeout 30s]   Print the first matching transaction that ends after connecting.

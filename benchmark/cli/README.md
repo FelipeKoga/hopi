@@ -1,5 +1,10 @@
 # CLI context cost on a failed checkout
 
+This benchmark counts commands and their output. For full Claude and Codex sessions,
+see [`hopi errors`](agents/errors.md) and the [0.4.0 baseline](agents/README.md).
+The [`hopi curl` benchmark](curl/README.md) measures bridge traffic and memory allocation
+for small and large responses.
+
 **Question.** Which method and URL returned an error, with what status and JSON `.error`?
 A second question stops at the status. The answer was `POST https://example.test/checkout`,
 `503`, `"stock_unavailable"`. No customer data, model API or external HTTP server was involved.

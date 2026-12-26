@@ -201,7 +201,7 @@ internal object OkHttpRules {
         val originalType = originalBody?.contentType()
         if (originalType != null && request.header("Content-Type") == null) pairs += "Content-Type" to originalType.toString()
         val url = request.url.toString()
-        val edited = RequestEdits.apply(request.method, url, pairs, edit, target.store.redactor) ?: return request
+        val edited = RequestEdits.apply(request.method, url, pairs, edit, target.store.editCredentials) ?: return request
         val builder = request.newBuilder()
         if (edited.url != url) builder.url(edited.url)
         builder.headers(headersOf(edited.headers))

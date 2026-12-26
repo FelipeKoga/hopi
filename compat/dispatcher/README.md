@@ -6,15 +6,15 @@ in both Debug and Release.
 
 ## Setup
 
-[Install Hopi 0.4.0](../../docs/GUIDE.md#install) and apply `io.github.felipekoga.hopi` to
+[Install Hopi 0.4.1](../../docs/GUIDE.md#install) and apply `io.github.felipekoga.hopi` to
 the Android application and the KMP module that builds the iOS framework. If Maven Central
-cannot resolve 0.4.0, [install the tagged sources in Maven Local](../../docs/GUIDE.md#from-source).
+cannot resolve 0.4.1, [use the Maven repository ZIP](../../docs/GUIDE.md#from-github-releases).
 
 ```kotlin
 // shared/build.gradle.kts
 kotlin {
     sourceSets.commonMain.dependencies {
-        implementation("io.github.felipekoga.hopi:hopi-track:0.4.0")
+        implementation("io.github.felipekoga.hopi:hopi-track:0.4.1")
     }
 }
 ```
@@ -22,7 +22,7 @@ kotlin {
 ```kotlin
 // androidApp/build.gradle.kts and shared/build.gradle.kts
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.1")
 }
 
 hopi {

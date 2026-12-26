@@ -47,7 +47,7 @@ struct AppPicker: View {
         guard let current else { return viewer.targets.isEmpty ? "Run a debug build with Hopi" : "Pick an app" }
         let state: String
         switch viewer.session?.status {
-        case .live: state = "Connected"
+        case .live: state = viewer.session?.fullBodies == true ? "Connected · Full Bodies" : "Connected"
         case .connecting: state = "Connecting…"
         case .closed: state = "Disconnected"
         case nil: state = ""

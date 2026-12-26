@@ -2,6 +2,7 @@ package dev.koga.hopi.urlsession
 
 import dev.koga.hopi.api.HopiRuntimes
 import dev.koga.hopi.core.body.ResponseSkip
+import dev.koga.hopi.core.capture.FullBodies
 import dev.koga.hopi.core.model.HttpTransaction
 import dev.koga.hopi.core.model.TransactionSource
 import dev.koga.hopi.core.model.TransactionState
@@ -14,6 +15,7 @@ import dev.koga.hopi.network.internal.urlsession.hopi_us_self_check
 import dev.koga.hopi.network.internal.urlsession.hopi_us_test_captures_mime
 import dev.koga.hopi.network.internal.urlsession.hopi_us_test_count_mismatches
 import dev.koga.hopi.network.internal.urlsession.hopi_us_test_force_metadata
+import dev.koga.hopi.network.internal.urlsession.hopi_us_test_in_flight
 import dev.koga.hopi.network.internal.urlsession.hopi_us_test_install_count
 import dev.koga.hopi.network.internal.urlsession.hopi_us_test_retained_high_water
 import dev.koga.hopi.urlsession.fixtures.HopiFxCompletion
@@ -497,6 +499,69 @@ class UrlSessionCaptureTest {
         assertContentEquals(original.copyOf(cap), body.bytes)
         assertEquals(600_000L, body.totalBytes)
         assertTrue(body.truncated)
+    }
+
+    @Test
+    fun inFlightUploadsShareABudgetAndLeaveTheAppsBodyIntact() {
+        val session = session(SessionKind.Ephemeral)
+        val payload = expectedBytes(256 * 1024).toNSData()
+        // The upload factory snapshots data before resume. Hold 64 snapshots at the default cap.
+        val waiting = List(64) { index ->
+            session.uploadTaskWithRequest(post(Capture.url("/echo?hold=$index")), payload, HopiFxCompletion().dataHandler()!!)
+        }
+        try {
+            assertEquals(16L * 1024 * 1024, hopi_us_test_in_flight())
+            val url = Capture.url("/echo?over-budget")
+            val watch = Watch(url)
+            val done = HopiFxCompletion()
+            val original = "still sent".encodeToByteArray()
+            session.uploadTaskWithRequest(post(url), original.toNSData(), done.dataHandler()!!).resume()
+            done.awaitDone()
+            assertContentEquals(original, done.data!!.toBytes())
+            val record = watch.single()
+            for (body in listOf(record.requestBody!!, record.responseBody!!)) {
+                assertTrue(body.bytes.isEmpty())
+                assertTrue(body.truncated)
+                assertEquals(original.size.toLong(), body.totalBytes)
+            }
+        } finally {
+            // Cancel after resume so each task transfers its snapshot to the capture queue.
+            waiting.forEach { it.resume(); it.cancel() }
+            session.finishTasksAndInvalidate()
+        }
+        repeat(500) {
+            if (hopi_us_test_in_flight() == 0L) return
+            platform.posix.usleep(10_000u)
+        }
+        assertEquals(0L, hopi_us_test_in_flight(), "cancelled tasks return their reservations")
+    }
+
+    @Test
+    fun increasingTheCapCannotResumeACutResponse() {
+        val original = expectedBytes(800_000)
+        val cap = 256 * 1024
+        val url = Capture.url("/slow?n=${original.size}&pieces=8&ms=125")
+        val watch = Watch(url)
+        val done = HopiFxCompletion()
+        val task = NSURLSession.sharedSession.dataTaskWithURL(nsUrl(url), done.dataHandler()!!)
+        task.resume()
+        // Wait for a discarded chunk before changing the global cap, while more chunks are pending.
+        for (attempt in 1..500) {
+            if (task.countOfBytesReceived >= 400_000L) break
+            platform.posix.usleep(10_000u)
+        }
+        assertTrue(task.countOfBytesReceived in 400_000L until original.size.toLong())
+        val release = FullBodies.acquire(Capture.store)
+        try {
+            done.awaitDone()
+            assertContentEquals(original, done.data!!.toBytes())
+            val body = assertNotNull(assertComplete(watch.single(), "GET", 200).responseBody)
+            assertContentEquals(original.copyOf(cap), body.bytes)
+            assertEquals(original.size.toLong(), body.totalBytes)
+            assertTrue(body.truncated)
+        } finally {
+            release()
+        }
     }
 
     @Test

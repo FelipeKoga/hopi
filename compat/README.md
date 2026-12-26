@@ -16,6 +16,10 @@ name, and on the current one. They are not part of the repository's build or of 
 compat/run.sh                  # every run; `compat/run.sh floor` or `compat/run.sh current` for one half
 ```
 
+CI runs the two toolchains on separate runners with independent checkouts and reports
+an aggregate `compat` status. Run the two halves sequentially in a local checkout
+because they write to the same fixture build directories.
+
 Install Python 3 for the artifact checks. The script prints one `PASS` or `FAIL` line per run and exits 1 if any run failed (2 if it cannot start:
 no `checkPublication` output, or no JDK 17). Each run's log is `build/compat/<run>.log`. It uses
 JDK 17 (`/usr/libexec/java_home -v 17` when `JAVA_HOME` is unset), the repository's Android SDK

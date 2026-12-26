@@ -1,5 +1,7 @@
 package dev.koga.hopi.core.redact
 
+import dev.koga.hopi.core.rules.RequestEdit
+import dev.koga.hopi.core.rules.RequestEdits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -111,6 +113,39 @@ class RedactorTest {
     }
 
     @Test
+    fun credentialAliasesMatchAcrossUrlsFormsAndRulePredicates() {
+        val r = Redactor.create(queryParameters = listOf("staff_id"))
+        for (name in listOf("accessToken", "REFRESH-TOKEN", "idToken", "clientSecret", "api-key", "auth_token",
+            "sessionToken", "private_key", "otp", "pin", "newPassword", "csrfToken", "jwt", "cvv", "token[]", "staffId")) {
+            assertTrue(r.isRedactedQueryParameter(name), name)
+            assertEquals("<redacted>", r.queryValue(name, "hidden"), name)
+            assertEquals("https://h/?$name=<redacted>&page=2", r.url("https://h/?$name=hidden&page=2"))
+            assertEquals("$name=<redacted>", r.body("$name=hidden", "application/x-www-form-urlencoded"))
+            assertEquals("hidden", Redactor.Disabled.queryValue(name, "hidden"))
+        }
+        assertEquals("https://h/#access%54oken%5B%5D=<redacted>", r.url("https://h/#access%54oken%5B%5D=hidden"))
+        assertEquals("visible", r.queryValue("pageToken", "visible"))
+    }
+
+    @Test
+    fun bracketedCredentialsAreMaskedAndStayAtTheOriginalHost() {
+        val r = Redactor.create(queryParameters = listOf("staff_id", "profile[badge]"))
+        val visible = "profile%5Bname%5D=ok&user%5BpageToken%5D=next"
+        for (name in listOf(
+            "user[password]", "user[password][]", "card%5Bcvc%5D", "rows%5B0%5D%5Bapi-Key%5D",
+            "profile[staffId]", "profile[badge][]", "accessToken[0]", "items[refresh_token][value]",
+        )) {
+            val raw = "$name=hidden&$visible"
+            val safe = "$name=<redacted>&$visible"
+            assertEquals(safe, r.body(raw, "application/x-www-form-urlencoded"), name)
+            assertEquals("https://h/?$safe", r.url("https://h/?$raw"), name)
+            assertEquals("https://h/?$raw", Redactor.Disabled.url("https://h/?$raw"), name)
+            val moved = RequestEdits.apply("GET", "https://h/?$raw", emptyList(), RequestEdit(host = "other.test"), r)
+            assertEquals("https://other.test/?$visible", moved?.url, name)
+        }
+    }
+
+    @Test
     fun headersThatCarryUrlsAreRedactedAsUrls() {
         val r = Redactor.Default
         assertEquals("https://h/cb?code=<redacted>", r.headerValue("Location", "https://h/cb?code=c"))
@@ -148,8 +183,8 @@ class RedactorTest {
             r.body("""{"accessToken":"eyJ.a.b","expires_in":3600,"user":{"name":"a","password":"p\"w"},"note":"\"token\": x"}""", "application/json"),
         )
         assertEquals("""[{"otp" : "<redacted>"}, {"API-KEY":"<redacted>"}]""", r.body("""[{"otp" : 123456}, {"API-KEY":null}]""", null))
-        // A nested object under a secret name keeps its shape; a truncated value is cut to the end.
-        assertEquals("""{"secret":{"token":"<redacted>"},"refresh_token":"<redacted>"""", r.body("""{"secret":{"token":"t"},"refresh_token":"abc""", "application/json"))
+        // An entire secret object is hidden, even when the next field ends mid-value.
+        assertEquals("""{"secret":"<redacted>","refresh_token":"<redacted>"""", r.body("""{"secret":{"token":"t"},"refresh_token":"abc""", "application/json"))
         val plain = """{"code":"BR","key":"name","page":2}"""
         assertSame(plain, r.body(plain, "application/json"))
         assertEquals("""{"token":"t"}""", Redactor.Disabled.body("""{"token":"t"}""", "application/json"))

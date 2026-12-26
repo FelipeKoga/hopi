@@ -1,0 +1,16 @@
+{
+  "1": {
+    "burst": {"failures":[[83,429,"quota_hit"],[311,502,"upstream_lost"],[456,429,"quota_hit"],[997,503,"shard_offline"]]},
+    "retry": {"statuses":[503,429,201],"errors":["gateway_busy","throttled"],"receipt":"rc-P47"},
+    "diff": {"shipping.priority":[4,7],"shipping.service":["standard","express"]},
+    "analytics": {"trace":"t1-13","status":422,"error":"invalid_zone"},
+    "root": {"trace":"t1-17","revision":117,"sent":116,"status":409,"error":"revision_mismatch","event":"order_success"}
+  },
+  "2": {
+    "burst": {"failures":[[66,502,"upstream_lost"],[212,429,"quota_hit"],[379,503,"shard_offline"],[531,503,"shard_offline"],[804,502,"upstream_lost"]]},
+    "retry": {"statuses":[502,503,503,201],"errors":["gateway_busy","gateway_busy","gateway_busy"],"receipt":"rc-P62"},
+    "diff": {"shipping.priority":[4,9],"shipping.service":["standard","locker"]},
+    "analytics": {"trace":"t2-24","status":409,"error":"slot_full"},
+    "root": {"trace":"t2-9","revision":209,"sent":207,"status":409,"error":"revision_mismatch","event":"order_success"}
+  }
+}

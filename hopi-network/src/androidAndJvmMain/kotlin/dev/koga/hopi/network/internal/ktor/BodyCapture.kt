@@ -2,7 +2,9 @@ package dev.koga.hopi.network.internal.ktor
 
 import dev.koga.hopi.core.body.ResponseSkip
 import dev.koga.hopi.core.model.CapturedBody
+import dev.koga.hopi.network.internal.CaptureBudget
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.availableForRead
 import io.ktor.utils.io.discard
 import io.ktor.utils.io.readAvailable
 import kotlinx.io.Buffer
@@ -16,9 +18,21 @@ import kotlinx.io.unsafe.withData
  * as it is and the next bytes go to a new one, so growing never copies what was kept, and a small
  * body never allocates the full cap. [body] joins the blocks once, at the end.
  */
-internal class BoundedBuffer(private val limit: Int, sizeHint: Long?) {
+internal class BoundedBuffer(
+    private var limit: Int,
+    sizeHint: Long?,
+    // An upload outlives the writer. Its owner returns the reservation when the exchange ends.
+    private val uploadBudget: CaptureBudget? = null,
+) {
+    private val budget = uploadBudget ?: if (limit > CaptureBudget.BASE) CaptureBudget(this) else null
+    private val initialSize = when {
+        sizeHint == null || sizeHint < 0 -> minOf(limit, GROW_STEP)
+        sizeHint > limit -> limit
+        else -> sizeHint.toInt()
+    }
+
     /** The block being filled: [kept] bytes of it are used. */
-    private var bytes = ByteArray(initialSize(limit, sizeHint))
+    private var bytes = if (initialSize > CaptureBudget.BASE) EMPTY else ByteArray(initialSize)
     private var kept = 0
 
     /** Full blocks before [bytes], in order; null while there is only one. */
@@ -30,7 +44,8 @@ internal class BoundedBuffer(private val limit: Int, sizeHint: Long?) {
         var left = minOf(length, limit - count)
         var at = start
         while (left > 0) {
-            val n = minOf(left, room())
+            val n = minOf(left, room(left))
+            if (n == 0) break
             source.copyInto(bytes, kept, at, at + n)
             kept += n
             count += n
@@ -59,14 +74,18 @@ internal class BoundedBuffer(private val limit: Int, sizeHint: Long?) {
                     context.withData(segment) { data, start, end ->
                         var at = start + skip
                         var inSegment = minOf(left, end - at)
-                        left -= inSegment
                         while (inSegment > 0) {
-                            val n = minOf(inSegment, room())
+                            val n = minOf(inSegment, room(left))
+                            if (n == 0) {
+                                left = 0
+                                break
+                            }
                             data.copyInto(bytes, kept, at, at + n)
                             kept += n
                             count += n
                             at += n
                             inSegment -= n
+                            left -= n
                         }
                     }
                     skip = 0
@@ -89,7 +108,8 @@ internal class BoundedBuffer(private val limit: Int, sizeHint: Long?) {
                 // only to find that out would allocate one, and joining the two would copy it all.
                 if (!source.awaitContent()) break
             }
-            val free = room() // may open a block, so it comes before reading bytes and kept
+            val free = room(if (bytes.isEmpty()) source.availableForRead else 0)
+            if (free == 0) break
             val read = source.readAvailable(bytes, kept, free)
             if (read < 0) break
             kept += read
@@ -134,14 +154,24 @@ internal class BoundedBuffer(private val limit: Int, sizeHint: Long?) {
                 out
             }
         }
+        if (uploadBudget == null) budget?.release()
         return CapturedBody(joined, total, truncated = total > joined.size, contentType, skippedReason = null)
     }
 
     /** Free bytes in the current block, opening the next one when it is full; called below the cap. */
-    private fun room(): Int {
+    private fun room(available: Int): Int {
         if (kept == bytes.size) {
-            (full ?: ArrayList<ByteArray>().also { full = it }).add(bytes)
-            bytes = ByteArray(minOf(limit - count, count.coerceIn(GROW_STEP, MAX_BLOCK)))
+            // A saved response may already hold the entire capture. A streaming one grows in blocks.
+            val wanted = if (count == 0 && initialSize > CaptureBudget.BASE && available >= initialSize) {
+                initialSize
+            } else {
+                minOf(limit - count, count.coerceIn(GROW_STEP, MAX_BLOCK))
+            }
+            val size = budget?.allow(count, wanted) ?: wanted
+            if (size < wanted) limit = count + size
+            if (size == 0) return 0
+            if (count > 0) (full ?: ArrayList<ByteArray>().also { full = it }).add(bytes)
+            bytes = ByteArray(size)
             kept = 0
         }
         return bytes.size - kept
@@ -153,16 +183,7 @@ internal class BoundedBuffer(private val limit: Int, sizeHint: Long?) {
         /** The largest block opened past the first: what a body that ends early leaves unused. */
         const val MAX_BLOCK = 64 * 1024
 
-        /**
-         * The hint when it fits; the cap itself when the hint exceeds it, since such a body fills
-         * the cap; else a small start. A hint that lies costs at most the cap: the blocks never hold
-         * more than [limit], and [body] keeps only what was filled.
-         */
-        fun initialSize(limit: Int, sizeHint: Long?): Int = when {
-            sizeHint == null || sizeHint < 0 -> minOf(limit, GROW_STEP)
-            sizeHint > limit -> limit
-            else -> sizeHint.toInt()
-        }
+        val EMPTY = ByteArray(0)
     }
 }
 

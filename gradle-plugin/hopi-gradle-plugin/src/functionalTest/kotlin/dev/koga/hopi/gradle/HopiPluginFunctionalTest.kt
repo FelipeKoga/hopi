@@ -258,7 +258,7 @@ class HopiPluginFunctionalTest {
                 // dependency from a POM must resolve to the debug API already in :shared.
                 dependencies = "debugImplementation(project(\":shared\")); " +
                     "debugImplementation(\"io.github.felipekoga.hopi:hopi-track:$version\"); " +
-                    "debugImplementation(\"io.github.felipekoga.hopi:hopi-track-android:$version\"); " +
+                    "debugImplementation(\"io.github.felipekoga.hopi:hopi-track-jvm:$version\"); " +
                     "debugImplementation(\"io.github.felipekoga.hopi:hopi-network:$version\"); " +
                     "debugImplementation(\"io.github.felipekoga.hopi:hopi-perf:$version\")",
             ),
@@ -342,7 +342,7 @@ class HopiPluginFunctionalTest {
      * A consumer of the published coordinates, as of Maven Local, in `<root>/consumer`: the plugin
      * from the TestKit repository, `io.github.felipekoga.hopi` from [repo] only, and [modules] included.
      */
-    private fun consumer(root: File, repo: String, vararg modules: String): File {
+    private fun consumer(root: File, repo: String, vararg modules: String, kmp: Boolean = false): File {
         val project = root.resolve("consumer")
         writeGradleFiles(project)
         project.write(
@@ -367,11 +367,13 @@ class HopiPluginFunctionalTest {
             }
             """.trimIndent() + modules.joinToString("") { "\ninclude(\":$it\")" } + "\n",
         )
+        val platform = if (kmp) "org.jetbrains.kotlin.multiplatform" else "com.android.application"
+        val platformVersion = System.getProperty(if (kmp) "hopi.kotlinVersion" else "hopi.agpVersion")
         project.write(
             "build.gradle.kts",
             """
             plugins {
-                id("com.android.application") version "${System.getProperty("hopi.agpVersion")}" apply false
+                id("$platform") version "$platformVersion" apply false
                 id("io.github.felipekoga.hopi") version "${System.getProperty("hopi.version")}" apply false
             }
             """.trimIndent(),
@@ -514,6 +516,84 @@ class HopiPluginFunctionalTest {
         val project = fixture("library")
         val result = runner(project, ":lib:assembleDebug").buildAndFail()
         assertTrue("apply io.github.felipekoga.hopi to the Android application module" in result.output, result.output)
+    }
+
+    /** A desktop classpath must have exactly one provider of HopiAnalytics, regardless of JAR order. */
+    @Test
+    fun jvmPrefersTheApiOnlyWhenAlreadyOnTheClasspath() {
+        val root = fixtures.resolve("kmp-desktop")
+        root.deleteRecursively()
+        val version = System.getProperty("hopi.version")
+        val group = "io.github.felipekoga.hopi"
+        val repo = root.resolve("repo")
+        // Stand-ins for the KMP coordinates and for JVM coordinates named directly by Maven POMs.
+        // Only dependency resolution matters here. Neither the fixture nor the stand-ins need a compiler.
+        for (module in listOf("hopi-track", "hopi-api", "hopi-ktor", "hopi-start", "hopi-track-jvm", "hopi-api-jvm")) {
+            val path = "${group.replace('.', '/')}/$module/$version/$module-$version"
+            val apiScope = when (module) {
+                "hopi-ktor" -> "compile"
+                "hopi-start" -> "runtime" // In the real graph the runtime dependency comes through core.
+                else -> null
+            }
+            val dependency = if (apiScope != null) {
+                "<dependencies><dependency><groupId>$group</groupId><artifactId>hopi-api</artifactId>" +
+                    "<version>$version</version><scope>$apiScope</scope></dependency></dependencies>"
+            } else ""
+            repo.write(
+                "$path.pom",
+                "<project><modelVersion>4.0.0</modelVersion><groupId>$group</groupId>" +
+                    "<artifactId>$module</artifactId><version>$version</version>$dependency</project>",
+            )
+            java.util.jar.JarOutputStream(repo.resolve("$path.jar").outputStream()).use { }
+        }
+        val cases = listOf("noop", "direct", "ktor", "start", "platform")
+        val project = consumer(root, repo.invariantSeparatorsPath, *cases.toTypedArray(), kmp = true)
+        for (name in cases) {
+            project.write(
+                "$name/build.gradle.kts",
+                """
+                plugins {
+                    kotlin("multiplatform")
+                    id("io.github.felipekoga.hopi")
+                }
+                kotlin {
+                    jvm("desktop")
+                    sourceSets.commonMain.dependencies {
+                        implementation(if (project.name == "platform") "$group:hopi-track-jvm:$version" else "$group:hopi-track:$version")
+                    }
+                    sourceSets.getByName("desktopMain").dependencies {
+                        when (project.name) {
+                            "direct" -> implementation("$group:hopi-api:$version")
+                            "ktor" -> implementation("$group:hopi-ktor:$version")
+                            "start" -> implementation("$group:hopi-start:$version")
+                            "platform" -> implementation("$group:hopi-api-jvm:$version")
+                            else -> Unit
+                        }
+                    }
+                }
+                tasks.register<Sync>("collectHopi") {
+                    for (scope in listOf("Compile", "Runtime")) {
+                        from(configurations.getByName("desktop" + scope + "Classpath")) { into(scope) }
+                    }
+                    include("hopi-*.jar")
+                    into(layout.buildDirectory.dir("hopi"))
+                }
+                """.trimIndent(),
+            )
+        }
+        val result = kmpRunner(project, emptyMap(), "collectHopi", "-Phopi.enabled=true").build()
+        fun expect(name: String, scope: String, vararg modules: String) {
+            val jars = project.resolve("$name/build/hopi/$scope").listFiles().orEmpty().map { it.name.removeSuffix("-$version.jar") }
+            assertEquals(modules.sorted(), jars.sorted(), "$name $scope\n${result.output}")
+        }
+        for (scope in listOf("Compile", "Runtime")) {
+            expect("noop", scope, "hopi-track")
+            expect("direct", scope, "hopi-api")
+            expect("ktor", scope, "hopi-api", "hopi-ktor")
+            expect("platform", scope, "hopi-api-jvm")
+        }
+        expect("start", "Compile", "hopi-start", "hopi-track")
+        expect("start", "Runtime", "hopi-start", "hopi-api")
     }
 
     /** Switch a single consumer between Debug and Release without cleaning the source directory. */

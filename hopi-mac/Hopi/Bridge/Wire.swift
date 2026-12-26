@@ -18,7 +18,7 @@ nonisolated struct Hello: Decodable, Sendable {
     let perf: Bool?
     /// Whether the viewer may start and stop monitors.
     let perfControl: Bool?
-    /// Whether `capture.set` works here: bodies kept whole while this viewer is attached.
+    /// Whether `capture.set` is available. Each connection starts with its hold off.
     let fullBodies: Bool?
     /// Whether `a11y.audit` and `a11y.tree` work here (`hopi-a11y`, on Android and iOS).
     let a11y: Bool?
@@ -159,6 +159,11 @@ nonisolated struct WireError: Decodable, Sendable, Error {
 /// The reply to `rules.persist`.
 nonisolated struct PersistReply: Decodable, Sendable {
     let enabled: Bool
+}
+
+nonisolated struct CaptureReply: Decodable, Sendable {
+    let type: String
+    let fullBodies: Bool
 }
 
 nonisolated struct ClearReply: Decodable, Sendable {

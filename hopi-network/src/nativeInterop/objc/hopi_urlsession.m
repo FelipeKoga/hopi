@@ -135,6 +135,49 @@ static bool hopi_us_skips_mime(NSString *mime) {
 
 #pragma mark - Per-task state
 
+// Share one quota between active upload snapshots and response chunks. A full quota
+// truncates capture, never the request. Neither a stalled transfer nor a later change
+// of the capture limit can make a body resume after it skipped a byte.
+static _Atomic int64_t gInFlightBytes;
+static int64_t hopi_us_reserve(int64_t wanted, int64_t cap) {
+    if (wanted <= 0) return 0;
+    const int64_t budget = MAX(16LL * 1024 * 1024, cap);
+    int64_t used = atomic_load_explicit(&gInFlightBytes, memory_order_relaxed);
+    while (used < budget) {
+        int64_t take = MIN(wanted, budget - used);
+        if (atomic_compare_exchange_weak_explicit(&gInFlightBytes, &used, used + take,
+                                                  memory_order_relaxed, memory_order_relaxed)) return take;
+    }
+    return 0;
+}
+
+static void hopi_us_give_back(int64_t bytes) {
+    if (bytes > 0) atomic_fetch_sub_explicit(&gInFlightBytes, bytes, memory_order_relaxed);
+}
+
+static NSData *hopi_us_prefix(NSData *data, NSUInteger length);
+
+// An upload can be created but never resumed. Its reservation follows the snapshot
+// from the factory to the record and is also returned on abandonment.
+@interface HopiUSBody : NSObject {
+@public
+    NSData *_bytes;
+    int64_t _length;
+}
+@end
+
+@implementation HopiUSBody
+- (void)dealloc { hopi_us_give_back((int64_t)_bytes.length); }
+@end
+
+static HopiUSBody *hopi_us_upload_snapshot(NSData *bytes, int64_t cap) {
+    HopiUSBody *body = [HopiUSBody new];
+    body->_length = (int64_t)bytes.length;
+    int64_t kept = hopi_us_reserve(MIN(body->_length, cap), cap);
+    body->_bytes = kept == 0 ? [NSData data] : (kept == body->_length ? [bytes copy] : hopi_us_prefix(bytes, (NSUInteger)kept));
+    return body;
+}
+
 @interface HopiUSTask : NSObject {
 @public
     os_unfair_lock _lock;
@@ -144,8 +187,8 @@ static bool hopi_us_skips_mime(NSString *mime) {
     int64_t _startNs;
     int64_t _endNs;
     NSURLRequest *_request;
-    NSData *_uploadBody;
-    int64_t _uploadLength;
+    HopiUSBody *_uploadBody;
+    int64_t _bodyCap;
     int32_t _requestBodyKind;
     bool _captureBody;
     bool _decided;
@@ -171,17 +214,7 @@ static bool hopi_us_skips_mime(NSString *mime) {
 @end
 
 @implementation HopiUSTask
-@end
-
-/** Hook 4's record of a request body: at most the cap of its bytes, and its whole length. */
-@interface HopiUSBody : NSObject {
-@public
-    NSData *_bytes;
-    int64_t _length;
-}
-@end
-
-@implementation HopiUSBody
+- (void)dealloc { hopi_us_give_back(_keptBytes); }
 @end
 
 static HopiUSTask *hopi_us_state(NSURLSessionTask *task) { return objc_getAssociatedObject(task, &kStateKey); }
@@ -366,6 +399,7 @@ static NSString *hopi_us_percent_decode(NSString *text) {
     int32_t _editPort;
     NSString *_editPath;
     NSSet<NSString *> *_dropQuery;
+    NSSet<NSString *> *_stripQuery;
     NSArray<NSString *> *_addQuery;
     NSSet<NSString *> *_removeHeaders;
     NSSet<NSString *> *_keepHeaders;
@@ -713,28 +747,33 @@ static void hopi_us_on_resume(NSURLSessionTask *task) {
     state->_startNs = hopi_us_now_ns();
     state->_request = task.originalRequest;
     bool download = [task isKindOfClass:NSURLSessionDownloadTask.class];
+    state->_bodyCap = __atomic_load_n(&gMaxBodyBytes, __ATOMIC_RELAXED);
     state->_captureBody = !metadata && !download;
     state->_responseKind = metadata ? HOPI_US_RESPONSE_NOT_OBSERVABLE : (download ? HOPI_US_RESPONSE_DOWNLOAD : HOPI_US_RESPONSE_CAPTURED);
     state->_chunks = [NSMutableArray array];
 
     id marker = objc_getAssociatedObject(task, &kUploadBodyKey);
     if ([marker isKindOfClass:HopiUSBody.class]) {
-        HopiUSBody *body = marker;
-        state->_uploadBody = body->_bytes;
-        state->_uploadLength = body->_length;
+        state->_uploadBody = marker;
         state->_requestBodyKind = HOPI_US_BODY_DATA;
     } else if ([marker isKindOfClass:NSNumber.class]) {
         state->_requestBodyKind = [marker intValue];
     } else if (state->_request.HTTPBodyStream != nil) {
         state->_requestBodyKind = HOPI_US_BODY_STREAM;
     } else if (state->_request.HTTPBody != nil) {
-        state->_uploadBody = state->_request.HTTPBody;
-        state->_uploadLength = (int64_t)state->_uploadBody.length;
+        state->_uploadBody = hopi_us_upload_snapshot(state->_request.HTTPBody, state->_bodyCap);
         state->_requestBodyKind = HOPI_US_BODY_DATA;
     } else if ([task isKindOfClass:NSURLSessionUploadTask.class]) {
         state->_requestBodyKind = HOPI_US_BODY_NOT_OBSERVED;
     } else {
         state->_requestBodyKind = HOPI_US_BODY_NONE;
+    }
+    // Retain only request metadata, even when the original request supplied a large body.
+    if (state->_request.HTTPBody != nil || state->_request.HTTPBodyStream != nil) {
+        NSMutableURLRequest *metadataRequest = [state->_request mutableCopy];
+        metadataRequest.HTTPBody = nil;
+        metadataRequest.HTTPBodyStream = nil;
+        state->_request = metadataRequest;
     }
     if (atomic_load_explicit(&gTaskMarks, memory_order_relaxed) > 0) {
         // A factory's edit or delay plan marks the record.
@@ -827,7 +866,12 @@ static void hopi_us_on_data(id connection, id data) {
     }
     int64_t length = (int64_t)chunk.length;
     state->_totalBytes += length;
-    int64_t room = state->_captureBody ? __atomic_load_n(&gMaxBodyBytes, __ATOMIC_RELAXED) - state->_keptBytes : 0;
+    int64_t room = state->_captureBody ? hopi_us_reserve(MIN(length, state->_bodyCap - state->_keptBytes), state->_bodyCap) : 0;
+    if (room < length) state->_captureBody = false;
+    if (length == 0) {
+        os_unfair_lock_unlock(&state->_lock);
+        return;
+    }
     if (room >= length) {
         [state->_chunks addObject:chunk];
         state->_keptBytes += length;
@@ -884,14 +928,42 @@ static void hopi_us_attach_plan(id task, HopiUSRule *rule) {
     objc_setAssociatedObject(task, &kPlanKey, plan, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+/** Match Redactor.isRedactedQueryParameter on the decoded name, including user[password][]. */
+static bool hopi_us_sensitive_query_key(NSString *key, NSSet<NSString *> *strip) {
+    if ([key hasSuffix:@"[]"]) key = [key substringToIndex:key.length - 2];
+    key = [[key.lowercaseString stringByReplacingOccurrencesOfString:@"_" withString:@""]
+           stringByReplacingOccurrencesOfString:@"-" withString:@""];
+    if ([strip containsObject:key]) return true;
+    if (![key containsString:@"["]) return false;
+    NSCharacterSet *brackets = [NSCharacterSet characterSetWithCharactersInString:@"[]"];
+    for (NSString *segment in [key componentsSeparatedByCharactersInSet:brackets]) {
+        if (segment.length && [strip containsObject:segment]) return true;
+    }
+    return false;
+}
+
 /** The raw query after the edit: parameters whose decoded name is dropped go, the edit's parts are appended. */
-static NSString *hopi_us_edit_query(NSString *query, HopiUSRule *rule) {
+static NSString *hopi_us_edit_query(NSString *query, HopiUSRule *rule, bool originChanged) {
     NSMutableArray<NSString *> *parts = [NSMutableArray array];
     for (NSString *part in [query componentsSeparatedByString:@"&"]) {
         if (part.length == 0) continue;
         NSRange equals = [part rangeOfString:@"="];
         NSString *name = hopi_us_percent_decode(equals.location == NSNotFound ? part : [part substringToIndex:equals.location]);
-        if (![rule->_dropQuery containsObject:name]) [parts addObject:part];
+        if ([rule->_dropQuery containsObject:name]) continue;
+        // Match Redactor.queryKey and RequestEdits, including servers that parse semicolons.
+        if (originChanged) {
+            bool strip = false;
+            for (NSString *field in [part componentsSeparatedByString:@";"]) {
+                NSRange delimiter = [field rangeOfString:@"="];
+                NSString *key = hopi_us_percent_decode(delimiter.location == NSNotFound ? field : [field substringToIndex:delimiter.location]);
+                if (hopi_us_sensitive_query_key(key, rule->_stripQuery)) {
+                    strip = true;
+                    break;
+                }
+            }
+            if (strip) continue;
+        }
+        [parts addObject:part];
     }
     [parts addObjectsFromArray:rule->_addQuery];
     return parts.count > 0 ? [parts componentsJoinedByString:@"&"] : nil;
@@ -950,8 +1022,13 @@ static NSURLRequest *hopi_us_edited(NSURLRequest *request, HopiUSRule *rule, boo
             }
             if (rule->_editPort >= 0) components.port = rule->_editPort == defaultPort && url.port == nil ? nil : @(rule->_editPort);
             if (rule->_editPath != nil) components.percentEncodedPath = rule->_editPath;
-            if (rule->_dropQuery.count > 0 || rule->_addQuery.count > 0) {
-                components.percentEncodedQuery = hopi_us_edit_query(components.percentEncodedQuery, rule);
+            if (originChanged) {
+                components.user = nil;
+                components.password = nil;
+                components.fragment = nil;
+            }
+            if (originChanged || rule->_dropQuery.count > 0 || rule->_addQuery.count > 0) {
+                components.percentEncodedQuery = hopi_us_edit_query(components.percentEncodedQuery, rule, originChanged);
             }
             NSURL *editedURL = components.URL;
             if (editedURL != nil) edited.URL = editedURL;
@@ -1289,20 +1366,12 @@ static void hopi_us_hook_streamed(void) {
 }
 
 static void hopi_us_install_uploads(void) {
-    // An immutable NSData's copy is the same object. A mutable one is copied, so a later change by
-    // the app does not change the record, but never more than the cap on the caller's thread: past
-    // it only its first maxBodyBytes and its length are kept. (An immutable __NSCFData reports
-    // itself mutable and so takes the bounded copy; no mutable class reports immutable.)
+    // Retaining an immutable NSData would keep the entire upload alive. Keep only its prefix
+    // above the cap. A mutable value below the cap must still be copied before the app changes it.
     id (^data)(id) = ^id(id argument) {
         if (![argument isKindOfClass:NSData.class]) return nil;
         NSData *bytes = argument;
-        HopiUSBody *body = [HopiUSBody new];
-        body->_length = (int64_t)bytes.length;
-        int64_t cap = __atomic_load_n(&gMaxBodyBytes, __ATOMIC_RELAXED);
-        body->_bytes = ![bytes isKindOfClass:NSMutableData.class] || body->_length <= cap
-                           ? [bytes copy]
-                           : hopi_us_prefix(bytes, (NSUInteger)cap);
-        return body;
+        return hopi_us_upload_snapshot(bytes, __atomic_load_n(&gMaxBodyBytes, __ATOMIC_RELAXED));
     };
     id (^file)(id) = ^id(__unused id argument) {
         return @(HOPI_US_BODY_FILE);
@@ -1740,10 +1809,20 @@ NSArray<NSString *> *hopi_us_request_headers(hopi_us_handle handle) {
 
 int32_t hopi_us_request_body_kind(hopi_us_handle handle) { return STATE(handle)->_requestBodyKind; }
 
-int64_t hopi_us_request_body_length(hopi_us_handle handle) { return STATE(handle)->_uploadLength; }
+int64_t hopi_us_request_body_length(hopi_us_handle handle) {
+    HopiUSBody *body = STATE(handle)->_uploadBody;
+    return body ? body->_length : 0;
+}
+
+int64_t hopi_us_request_kept_bytes(hopi_us_handle handle) {
+    HopiUSBody *body = STATE(handle)->_uploadBody;
+    return body ? (int64_t)body->_bytes.length : 0;
+}
 
 int64_t hopi_us_copy_request_body(hopi_us_handle handle, void *dst, int64_t cap) {
-    NSData *body = STATE(handle)->_uploadBody;
+    HopiUSBody *snapshot = STATE(handle)->_uploadBody;
+    if (snapshot == nil) return 0;
+    NSData *body = snapshot->_bytes;
     __block int64_t copied = 0;
     [body enumerateByteRangesUsingBlock:^(const void *bytes, NSRange range, BOOL *stop) {
         int64_t take = MIN((int64_t)range.length, cap - copied);
@@ -1822,6 +1901,7 @@ void hopi_us_drop_bytes(hopi_us_handle handle) {
     HopiUSTask *state = STATE(handle);
     os_unfair_lock_lock(&state->_lock);
     state->_chunks = [NSMutableArray array];
+    hopi_us_give_back(state->_keptBytes);
     state->_keptBytes = 0;
     state->_uploadBody = nil;
     state->_request = nil;
@@ -1917,7 +1997,8 @@ void hopi_us_rules_mock(hopi_us_rules_builder builder, int32_t status, NSArray<N
 void hopi_us_rules_fail(hopi_us_rules_builder builder, int32_t kind) { CURRENT(builder)->_failKind = kind; }
 
 void hopi_us_rules_edit(hopi_us_rules_builder builder, NSString *method, NSString *host, int32_t port, NSString *path,
-                        NSArray<NSString *> *drop_query, NSArray<NSString *> *add_query, NSArray<NSString *> *remove_headers,
+                        NSArray<NSString *> *drop_query, NSArray<NSString *> *add_query, NSArray<NSString *> *strip_query,
+                        NSArray<NSString *> *remove_headers,
                         NSArray<NSString *> *keep_headers, NSArray<NSString *> *strip_headers, NSArray<NSString *> *add_headers,
                         NSData *body) {
     HopiUSRule *rule = CURRENT(builder);
@@ -1926,6 +2007,7 @@ void hopi_us_rules_edit(hopi_us_rules_builder builder, NSString *method, NSStrin
     rule->_editPort = port;
     rule->_editPath = [path copy];
     rule->_dropQuery = [NSSet setWithArray:drop_query ?: @[]];
+    rule->_stripQuery = [NSSet setWithArray:strip_query ?: @[]];
     rule->_addQuery = [add_query copy] ?: @[];
     rule->_removeHeaders = [NSSet setWithArray:remove_headers ?: @[]];
     rule->_keepHeaders = [NSSet setWithArray:keep_headers ?: @[]];
@@ -2006,6 +2088,8 @@ int64_t hopi_us_test_install_count(void) { return atomic_load(&gInstallCount); }
 int64_t hopi_us_test_count_mismatches(void) { return atomic_load(&gCountMismatches); }
 
 int64_t hopi_us_test_replays_ignored(void) { return atomic_load(&gReplaysIgnored); }
+
+int64_t hopi_us_test_in_flight(void) { return atomic_load(&gInFlightBytes); }
 
 int64_t hopi_us_test_retained_high_water(void) { return atomic_load(&gRetainedHighWater); }
 

@@ -1,5 +1,6 @@
 package dev.koga.hopi.network.internal.ktor
 
+import dev.koga.hopi.network.internal.CaptureBudget
 import io.ktor.utils.io.ByteReadChannel
 import java.lang.management.ManagementFactory
 import kotlin.test.Test
@@ -13,6 +14,97 @@ import kotlinx.io.readByteArray
 
 class BoundedBufferTest {
     private val threads = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+
+    @Test
+    fun manyIncompleteStreamsWithLargeHintsGrowOnlyAsBytesArrive() {
+        val first = byteArrayOf(1, 2, 3)
+        val limit = 64 * 1024 * 1024
+        BoundedBuffer(limit, sizeHint = 1).body(null) // warm up before measuring
+        val before = threads.currentThreadAllocatedBytes
+        val buffers = List(24) { index ->
+            val hint = if (index % 2 == 0) Long.MAX_VALUE else 8L * 1024 * 1024
+            val buffer = BoundedBuffer(limit, sizeHint = hint)
+            buffer.append(first, 0, 1)
+            val allocated = threads.currentThreadAllocatedBytes - before
+            assertTrue(allocated < 1024 * 1024, "${index + 1} partial bodies allocated $allocated bytes")
+            buffer
+        }
+        for (buffer in buffers) buffer.append(first, 1, 2)
+        for (buffer in buffers) {
+            val captured = buffer.body(null)
+            assertContentEquals(first, captured.bytes)
+            assertEquals(3L, captured.totalBytes)
+            assertFalse(captured.truncated)
+        }
+    }
+
+    @Test
+    fun exhaustionKeepsOnlyAPrefixAndContinuesCountingAfterRoomReturns() = runBlocking {
+        val base = CaptureBudget.BASE
+        val body = ByteArray(2 * base) { (it % 251).toByte() }
+        val busy = CaptureBudget(this)
+        val streamed = BoundedBuffer(body.size, sizeHint = null)
+        try {
+            assertEquals(CaptureBudget.capacity, busy.allow(base, CaptureBudget.capacity))
+            streamed.capture(Buffer().apply { write(body) }, 0, (base + 1).toLong())
+            val saved = BoundedBuffer(body.size, sizeHint = body.size.toLong())
+            saved.drain(ByteReadChannel(body))
+            val partial = saved.body(null)
+            assertEquals(body.size.toLong(), partial.totalBytes)
+            assertTrue(partial.truncated)
+            assertContentEquals(body.copyOf(base), partial.bytes)
+        } finally {
+            busy.release()
+        }
+        // Resuming a shortened capture would create a hole in the middle of its data.
+        streamed.append(body, base + 1, base - 1)
+        val result = streamed.body(null)
+        assertEquals(body.size.toLong(), result.totalBytes)
+        assertTrue(result.truncated)
+        assertContentEquals(body.copyOf(base), result.bytes)
+    }
+
+    @Test
+    fun theNextLargeCaptureReclaimsAnAbandonedReservationOnce() {
+        val capacity = CaptureBudget.capacity
+        val abandoned = CaptureBudget(this)
+        try {
+            assertEquals(capacity, abandoned.allow(CaptureBudget.BASE, capacity))
+            // Simulate the GC notification deterministically.
+            assertTrue(abandoned.enqueue())
+            val next = CaptureBudget(this)
+            try {
+                assertEquals(capacity, next.allow(CaptureBudget.BASE, capacity))
+                abandoned.release()
+                assertEquals(0, next.allow(CaptureBudget.BASE + capacity, 1))
+            } finally {
+                next.release()
+            }
+        } finally {
+            abandoned.release()
+        }
+    }
+
+    @Test
+    fun aLargeCaptureGrowsWithArrivalsButAnAlreadyBufferedOneNeedsNoJoin() {
+        val limit = 512 * 1024
+        val body = ByteArray(limit + 13) { (it % 251).toByte() }
+        val source = Buffer().apply { write(body) }
+        for (first in listOf(10_000, body.size)) {
+            val buffer = BoundedBuffer(limit, sizeHint = body.size.toLong())
+            buffer.capture(source, 0, first.toLong())
+            buffer.capture(source, first.toLong(), (body.size - first).toLong())
+            assertEquals(if (first == body.size) 0 else limit, buffer.joinSize)
+            val captured = buffer.body(null)
+            assertContentEquals(body.copyOf(limit), captured.bytes)
+            assertEquals(body.size.toLong(), captured.totalBytes)
+            assertTrue(captured.truncated)
+        }
+        val small = BoundedBuffer(limit = 256 * 1024, sizeHint = Long.MAX_VALUE)
+        small.append(body, 0, 1)
+        small.append(body, 1, body.size - 1)
+        assertEquals(0, small.joinSize)
+    }
 
     @Test
     fun aBodyOfExactlyItsContentLengthIsCopiedOnce() = runBlocking {
@@ -108,7 +200,8 @@ class BoundedBufferTest {
             }
             return buffer to threads.getThreadAllocatedBytes(Thread.currentThread().id) - before
         }
-        repeat(3) { capture() } // warm-up
+        // Finish the warm-up captures so the next test does not depend on garbage collection.
+        repeat(3) { capture().first.body(null) }
         val (buffer, allocated) = capture()
         // The blocks hold the body plus at most one unfilled 64 KB block, and each call's few
         // bytes of bookkeeping; growing by doubling allocated about twice the body.

@@ -264,6 +264,30 @@ class CliBridgeTest {
     }
 
     @Test
+    fun errorsReadsTheSelectedFieldBeyondTheGetPreviewAndHonoursSince() {
+        val before = getPath("/missing")
+        val conflict = runBlocking {
+            client.post("https://api.example.com/reservations/817?m=$marker").bodyAsText()
+            awaitTerminal("/reservations/817?m=$marker")
+        }
+        getPath("/ok")
+        fun errors(since: Long) = cli(
+            "errors", "--bridge-file", bridgeFile, "--since", since.toString(), "--fields", "method,url,status,error",
+        )
+        val result = errors(before.id)
+        assertEquals(ExitCode.OK, result.exitCode, result.toString())
+        assertEquals("", result.stderr)
+        assertEquals(
+            """{"method":"POST","url":"https://api.example.com/reservations/817","status":409,"error":"bin_conflict"}""",
+            result.lines.single(),
+        )
+        val empty = errors(conflict.id)
+        assertEquals(ExitCode.OK, empty.exitCode)
+        assertEquals("", empty.stdout)
+        assertEquals("", empty.stderr)
+    }
+
+    @Test
     fun appsFindsTheJvmBridgeAndCommandsUseTheOnlyAppWithoutApp() {
         // A file a killed process left behind: nothing answers on its port.
         val dead = ServerSocket(0).use { it.localPort }
@@ -820,6 +844,11 @@ class CliBridgeTest {
                     "/users" -> respond(
                         """{"id":7,"name":"a'b"}""",
                         HttpStatusCode.Created,
+                        headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                    "/reservations/817" -> respond(
+                        """{"padding":"${"x".repeat(16_000)}","error":"bin_conflict"}""",
+                        HttpStatusCode.Conflict,
                         headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
                     )
                     "/boom" -> throw IOException("connection reset")

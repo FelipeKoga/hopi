@@ -42,7 +42,7 @@ class HopiReleaseArtifactsTest {
     fun localCopiesStayOutsideTheStubViewEvenBesideTheMatchingPublication() {
         val project = ProjectBuilder.builder().build()
         val files = root.resolve("repo").apply { mkdirs() }
-        val module = "hopi-track-android"
+        val module = "hopi-track-jvm"
         val published = files.resolve("$module-$HOPI_VERSION.jar").apply { writeBytes(archive("$trackClass.class", trackBytecode())) }
         val local = published.copyTo(root.resolve(published.name))
         project.repositories.flatDir { it.dirs(files) }
@@ -58,25 +58,27 @@ class HopiReleaseArtifactsTest {
     }
 
     @Test
-    fun theAndroidStubAllowsOnlyTheEmptyObjectInItsJarOrAar() {
+    fun theAndroidStubAllowsOnlyTheEmptyObjectInItsJar() {
         val project = ProjectBuilder.builder().build()
-        val file = root.resolve("hopi-track.aar")
+        val file = root.resolve("hopi-track.jar")
         val files = project.files(file)
         val api = "$trackClass.class" to trackBytecode()
         val jar = archive(api)
-        file.writeBytes(archive("classes.jar", jar))
+        val aar = root.resolve("hopi-track.aar").apply { writeBytes(archive("classes.jar", jar)) }
+        assertFailsWith<GradleException> { HopiTrackArtifacts.checkAndroid(project.files(aar)) }
+        file.writeBytes(jar)
         HopiTrackArtifacts.checkAndroid(files)
         assertFailsWith<GradleException> { HopiReleaseArtifacts.check(files) }
         for (unexpected in listOf(
             archive("classes.jar" to jar, "libs/sdk.jar" to jar),
-            archive("classes.jar", archive(api, "dev/koga/hopi/api/HopiRuntimes.class" to byteArrayOf())),
-            archive("classes.jar", archive("$trackClass.class", byteArrayOf())),
+            archive(api, "dev/koga/hopi/api/HopiRuntimes.class" to byteArrayOf()),
+            archive("$trackClass.class", byteArrayOf()),
         )) {
             file.writeBytes(unexpected)
             assertFailsWith<GradleException> { HopiTrackArtifacts.checkAndroid(files) }
         }
         for (method in listOf("track", "<init>", "<clinit>")) {
-            file.writeBytes(archive("classes.jar", archive("$trackClass.class", trackBytecode(method))))
+            file.writeBytes(archive("$trackClass.class", trackBytecode(method)))
             assertFailsWith<GradleException>(method) { HopiTrackArtifacts.checkAndroid(files) }
         }
     }

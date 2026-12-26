@@ -18,6 +18,7 @@ internal enum class Command(val wireName: String, val ids: Ids, val flags: Set<S
     Diagnose("diagnose", Ids.NONE, TARGET_FLAGS + "--json"),
     Timeline("timeline", Ids.NONE, TARGET_FLAGS + setOf("--json", "--limit", "--source", "--grep")),
     List("list", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--json", "--brief", "--limit", "--since")),
+    Errors("errors", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--json", "--fields", "--limit", "--since")),
     Tail("tail", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--json", "--since", "--full-bodies", "--max", "--duration")),
     Get("get", Ids.ONE, TARGET_FLAGS + setOf("--json", "--body", "--max-body", "--headers-only")),
     Wait("wait", Ids.NONE, TARGET_FLAGS + FILTER_FLAGS + setOf("--json", "--since", "--timeout")),
@@ -117,8 +118,23 @@ private val EVENT_FILTER_FLAGS: Set<String> get() = setOf("--provider", "--name"
 /** `hopi logs`: a lowest level, an exact tag, and text to find (docs/design/logs-viewer.md). */
 private val LOG_FILTER_FLAGS: Set<String> get() = setOf("--level", "--tag", "--grep")
 
-/** `list` and `tail`: see [TransactionFilter]. */
+/** Network filters applied by [TransactionFilter]. */
 private val FILTER_FLAGS: Set<String> get() = setOf("--url", "--method", "--status")
+
+internal val DEFAULT_ERROR_FIELDS = listOf("id", "method", "url", "status", "state")
+private val ERROR_FIELDS = DEFAULT_ERROR_FIELDS + listOf("error", "rule")
+
+private fun parseErrorFields(value: String): List<String> {
+    val fields = value.split(',').map {
+        when (val name = it.trim()) {
+            "response.error" -> "error"
+            else -> name
+        }
+    }
+    if (fields.any { it !in ERROR_FIELDS }) throw usageError("--fields takes a comma-separated list of ${ERROR_FIELDS.joinToString()}")
+    if (fields.distinct().size != fields.size) throw usageError("--fields cannot repeat a field")
+    return fields
+}
 
 /** A parsed command line. [platform] is null when it is to be inferred from the attached targets. */
 internal class CliArgs(
@@ -139,7 +155,9 @@ internal class CliArgs(
     val lists: Map<String, kotlin.collections.List<String>> = emptyMap(),
     /** The switches given (`--disabled`). */
     val switches: Set<String> = emptySet(),
-)
+) {
+    val errorFields: List<String> = values["--fields"]?.let(::parseErrorFields) ?: DEFAULT_ERROR_FIELDS
+}
 
 internal sealed interface Invocation {
     class Help(val topic: String? = null) : Invocation
@@ -171,7 +189,7 @@ internal fun parseInvocation(argv: kotlin.collections.List<String>): Invocation 
     val values = HashMap<String, String>()
     val lists = HashMap<String, MutableList<String>>()
     val switches = HashSet<String>()
-    var json = false
+    var json = command == Command.Errors
     val positional = ArrayList<String>()
     var i = if (twoWords) 2 else 1
     while (i < argv.size) {

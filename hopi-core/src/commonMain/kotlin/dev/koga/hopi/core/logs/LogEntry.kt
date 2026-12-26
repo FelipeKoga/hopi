@@ -62,8 +62,12 @@ public class LogEntry(
     /** What the queue and the ring count against their byte caps: two bytes a char, plus the object. */
     public val approxBytes: Long get() = 96L + 2L * (tag.length + message.length)
 
-    internal fun copy(seq: Long = this.seq, message: String = this.message): LogEntry =
-        LogEntry(seq, timeMs, level, tag, message, source, tid, truncated)
+    internal fun copy(
+        seq: Long = this.seq,
+        tag: String = this.tag,
+        message: String = this.message,
+        truncated: Boolean = this.truncated,
+    ): LogEntry = LogEntry(seq, timeMs, level, tag, message, source, tid, truncated)
 
     public companion object {
         /** An entry with its tag and message cut to [LogLimits]. */

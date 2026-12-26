@@ -229,6 +229,19 @@ public class HopiStore(
      */
     public val redactor: Redactor get() = outwardRedaction.load() ?: Redactor.Default
 
+    // Disabling display masking on a recorder must never opt its credentials into forwarding.
+    private val editOnly = AtomicReference(Redactor.Disabled)
+
+    public val editCredentials: Redactor get() = redactor.union(editOnly.load())
+
+    internal fun includeEditCredentials(credentials: Redactor) {
+        while (true) {
+            val previous = editOnly.load()
+            val combined = previous.union(credentials)
+            if (combined === previous || editOnly.compareAndSet(previous, combined)) return
+        }
+    }
+
     private val _redactors = MutableStateFlow(Redactor.Default)
 
     /**

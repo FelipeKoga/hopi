@@ -65,8 +65,9 @@ for planned tools.
 
 ## Install
 
-Use **0.4.0** for the Gradle plugin, every Hopi library and the [CLI](#log-stream-and-cli-for-ai-agents).
-If Gradle cannot resolve that version from Maven Central, [build the tag locally](#from-source).
+Use **0.4.1** for the Gradle plugin, every Hopi library and the [CLI](#log-stream-and-cli-for-ai-agents).
+If Gradle cannot resolve that version from Maven Central, use the
+[Maven repository ZIP](#from-github-releases) or [build the tag locally](#from-source).
 
 ### From Maven Central
 
@@ -95,12 +96,32 @@ Apply the plugin in the Android app module and the KMP module that builds the iO
 
 ```kotlin
 plugins {
-    id("io.github.felipekoga.hopi") version "0.4.0"
+    id("io.github.felipekoga.hopi") version "0.4.1"
 }
 ```
 
 Declare the [tools you need](#what-an-app-adds) as `debugImplementation` dependencies.
 For [shared analytics](#track-an-event-from-commonmain), add `hopi-track` to `commonMain`.
+
+### From GitHub Releases
+
+Download [hopi-maven-0.4.1.zip](https://github.com/FelipeKoga/hopi/releases/download/v0.4.1/hopi-maven-0.4.1.zip)
+and extract it next to your app's `settings.gradle.kts`. The ZIP contains a Maven repository
+with the Gradle plugin and libraries for all supported platforms. It includes checksums and
+has no PGP signatures. Use Maven Central if your build requires signed dependencies.
+
+Add this entry first in **both** `pluginManagement.repositories` and
+`dependencyResolutionManagement.repositories`. Keep your existing repositories for other dependencies.
+
+```kotlin
+maven {
+    url = uri("hopi-maven-0.4.1")
+    content { includeGroup("io.github.felipekoga.hopi") }
+}
+```
+
+Use the same plugin and dependency declarations as above. Keep the extracted directory out of
+version control. Remove both entries when switching to Maven Central.
 
 ### From source
 
@@ -109,8 +130,8 @@ requires macOS and Xcode. Check out the release tag and install its libraries, G
 and plugin marker in Maven Local.
 
 ```bash
-git clone --branch v0.4.0 --depth 1 https://github.com/FelipeKoga/hopi.git hopi-0.4.0 &&
-  cd hopi-0.4.0 &&
+git clone --branch v0.4.1 --depth 1 https://github.com/FelipeKoga/hopi.git hopi-0.4.1 &&
+  cd hopi-0.4.1 &&
   ./gradlew publishToMavenLocal
 ```
 
@@ -136,7 +157,7 @@ dependencyResolutionManagement {
 }
 ```
 
-Use the same 0.4.0 plugin and library declarations below. Remove both `mavenLocal` entries
+Use the same 0.4.1 plugin and library declarations below. Remove both `mavenLocal` entries
 when switching to Maven Central.
 
 ### Requirements
@@ -211,7 +232,8 @@ any Hopi module other than the optional `hopi-track` noop. This covers `hopi-api
 `hopi-core` and every runtime. The plugin fails an Android release variant whose compile or runtime
 classpath holds one, and the iOS release guard a Release link whose classpath or exports do. Each KMP
 artifact has its Android, JVM, `iosArm64` and `iosSimulatorArm64` publications with sources and Gradle
-module metadata (`hopi-start` has the JVM and the two iOS ones, `hopi-a11y` no JVM one).
+module metadata, with a few exceptions. `hopi-start` targets JVM and iOS. `hopi-a11y` targets
+Android and iOS. For `hopi-track`, Android uses the JVM JAR so there is no Android resource class.
 
 Install the [CLI](#log-stream-and-cli-for-ai-agents) separately from GitHub Releases or source.
 
@@ -223,16 +245,16 @@ LeakCanary:
 ```kotlin
 plugins {
     id("com.android.application")
-    id("io.github.felipekoga.hopi") version "0.4.0"
+    id("io.github.felipekoga.hopi") version "0.4.1"
 }
 
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.0")   // network capture and rules
-    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.0")      // optional: performance monitors
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.1")   // network capture and rules
+    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.1")      // optional: performance monitors
 }
 ```
 
-(or `id("io.github.felipekoga.hopi") version "0.4.0" apply false` in the root `build.gradle.kts`
+(or `id("io.github.felipekoga.hopi") version "0.4.1" apply false` in the root `build.gradle.kts`
 and `id("io.github.felipekoga.hopi")` here.) That is the whole setup. The plugin adds no runtime:
 it reads which runtimes the variant's runtime configuration declares (this module's dependencies,
 not what they bring transitively), and in a debuggable variant generates the start configuration
@@ -270,7 +292,7 @@ no Hopi type and which the release source set implements without Hopi:
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-api:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-api:0.4.1")
 }
 ```
 
@@ -302,7 +324,7 @@ the variant's build (before any compile or dex task of the variant) and fails it
 runtime classpath holds any Hopi module except the matching `hopi-track` noop. It rejects `hopi-api`, `hopi-ktor`, `hopi-core`, `hopi-network`,
 `hopi-perf`, `hopi-analytics`, `hopi-a11y`, `hopi-logs` or `hopi-start`, as a project, or anything
 else of the group `io.github.felipekoga.hopi`. It names what it found, with what brings it
-(`io.github.felipekoga.hopi:hopi-api:0.4.0 (via project ':sdk')`). It also checks JARs and AARs,
+(`io.github.felipekoga.hopi:hopi-api:0.4.1 (via project ':sdk')`). It also checks JARs and AARs,
 including nested JARs, and the classes supplied by subprojects. Dependencies with Hopi classes or
 unreadable archives fail the build. A `release`
 build type marked debuggable stops the build. Declare what it names as
@@ -360,8 +382,8 @@ plugins {
 }
 
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.0")   // URLSession capture and rules
-    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.0")      // optional: performance monitors
+    debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.1")   // URLSession capture and rules
+    debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.1")      // optional: performance monitors
 }
 ```
 
@@ -548,8 +570,11 @@ deployment target.
 A JVM app records the requests of its Ktor clients that install the plugin. Add `hopi-start` and
 `hopi-ktor`, at one version, to the desktop app's module, or to the `jvmMain` of a KMP module:
 `hopi-start` has no Android target, so never `commonMain` of a module that also targets Android.
-There is no release guard on the JVM, and the Gradle plugin does not handle JVM targets: keeping Hopi
-out of what you distribute is your build's job. The setup below leaves the inert `hopi-ktor` and
+The JVM has no release guard. The Gradle plugin adds no JVM dependencies. In a KMP module
+with a JVM target it prefers `hopi-api` when both the API and `hopi-track` are present, including
+when `hopi-ktor` brings the API transitively. With only `hopi-track`, both calls remain empty.
+To capture shared analytics events, include `hopi-start` and enable analytics at startup.
+Your build controls what ships. The setup below leaves the inert `hopi-ktor` and
 `hopi-api` in every build; move `install(Hopi)` and its dependency behind the same property when a
 distributed app must hold neither. Name
 `hopi-start` only where recording is wanted, for example behind a Gradle property for the desktop
@@ -559,7 +584,7 @@ be compiled either, so it sits in a source folder of its own, which a stand-in r
 ```kotlin
 // desktop/build.gradle.kts
 val hopiEnabled = providers.gradleProperty("hopi.enabled").orNull?.toBoolean() ?: false
-val v = "0.4.0"
+val v = "0.4.1"
 dependencies {
     implementation("io.github.felipekoga.hopi:hopi-ktor:$v")
     if (hopiEnabled) implementation("io.github.felipekoga.hopi:hopi-start:$v")
@@ -612,7 +637,7 @@ shared code takes its extra configuration as a parameter, so `commonMain` needs 
 ```kotlin
 // app/build.gradle.kts, whose module depends on ktor-client-core itself
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-ktor:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-ktor:0.4.1")
 }
 ```
 
@@ -736,7 +761,7 @@ unless `agentBridge = false`. Give testers a release build when it must not carr
 
 ## Log stream and CLI (for AI agents)
 
-The examples use the 0.4.0 CLI. With a 0.2.0 CLI, omit `--brief` and use `hopi --help`.
+The examples use the 0.4.1 CLI. With a 0.2.0 CLI, omit `--brief` and use `hopi --help`.
 
 Use `hopi list --help` for one command, `hopi rules --help` for a family, or
 `hopi rules persist -h` for one subcommand. Help works offline and exits with code 0.
@@ -766,18 +791,18 @@ xcrun simctl spawn booted log stream --style ndjson --predicate 'subsystem == "d
 The CLI reads the full detail (headers, bodies) from the app's device-local bridge
 (`agentBridge`, on by default in debug builds; Android devices and emulators over adb, iOS
 simulators, iPhones over USB). It needs JDK 17 or newer. Install the matching archive from
-[GitHub Releases](https://github.com/FelipeKoga/hopi/releases/tag/v0.4.0).
+[GitHub Releases](https://github.com/FelipeKoga/hopi/releases/tag/v0.4.1).
 
 ```bash
-dest="$HOME/.hopi/0.4.0"
+dest="$HOME/.hopi/0.4.1"
 mkdir -p "$dest" &&
-  curl -fL https://github.com/FelipeKoga/hopi/releases/download/v0.4.0/hopi-cli.tar.gz -o "$dest/hopi-cli.tar.gz" &&
+  curl -fL https://github.com/FelipeKoga/hopi/releases/download/v0.4.1/hopi-cli.tar.gz -o "$dest/hopi-cli.tar.gz" &&
   tar -xzf "$dest/hopi-cli.tar.gz" -C "$dest" &&
   "$dest/hopi-cli/bin/hopi" --help &&
   export PATH="$dest/hopi-cli/bin:$PATH"
 ```
 
-To build the CLI from the [v0.4.0 checkout](#from-source), run `./gradlew :hopi-cli:installDist`
+To build the CLI from the [v0.4.1 checkout](#from-source), run `./gradlew :hopi-cli:installDist`
 and use `hopi-cli/build/install/hopi-cli/bin/hopi`.
 
 ```bash
@@ -811,22 +836,62 @@ original URL without query or fragment, and rule mark. Paths can still contain p
 `ERR/503` means a failed exchange with a partial HTTP response. Use the regular list for
 timing, size, redirects and error messages. Use `--json` separately for machine parsing.
 
-The defaults keep an agent's context small: `list` shows 20 rows, `get` cuts each body to 8 KB
+### HTTP failures
+
+Use the 0.4.1 CLI with an app running Hopi 0.4.0 or 0.4.1. On the 0.4.0 CLI,
+use `list` and `get` to inspect individual responses.
+
+```sh
+hopi errors --url /checkout --limit 5
+hopi errors --fields method,url,status,error
+```
+
+```json
+{"method":"POST","url":"https://warehouse.test/v2/reservations/817","status":409,"error":"bin_conflict"}
+```
+
+`errors` prints one JSON object per HTTP 4xx/5xx or transport failure. Pending
+requests are excluded. It returns the newest 20 matches, oldest first, and exits
+successfully with no output if none match. Narrow results with `--url`, `--method`,
+`--status`, `--since` and `--limit`. Check stderr for dropped records.
+
+The default fields are `id,method,url,status,state`. Add `rule` or `error` with
+`--fields`. Selected URLs mask userinfo and omit the query and fragment. The CLI
+keeps rule IDs, known actions, failed transport state and URL truncation markers
+when relevant, even with a short field list.
+
+Only `error` (alias `response.error`) requests details. The CLI filters summaries
+first, then retrieves eligible transactions over the same connection. It extracts
+the top-level JSON string `.error` from a complete UTF-8 response. It skips
+transactions with more than 256 KiB of retained request and response bodies combined.
+Missing, incomplete, evicted or unsuitable data produces `"error":null` with
+`errorUnavailable`. Treat this as an unknown code.
+
+Codes must match `[A-Za-z][A-Za-z0-9_-]{0,63}`. The CLI rejects some common
+credential prefixes. Paths and code-shaped strings may still contain sensitive
+data. Check your API's schema before sharing these fields with an agent.
+
+### Output limits and targeting
+
+The defaults keep an agent's context small. `list` shows 20 rows, `get` cuts each body to 8 KB
 (a cut text body has `"cut":true` and `"shownBytes"`; a cut binary one loses its base64 `data`),
 `tail` and `perf tail` start from now, `hangs` shows the newest 5 with 20 frames per stack, and
 `perf snapshot` the newest 20 events (a `{"type":"cut","what":...,"shown":...,"total":...}` line
-says what was left out). `--json` lines leave out null fields.
+says what was left out). Most `--json` lines omit null fields. `errors` keeps an explicit null for an unavailable error code.
 
 `wait` sees only what ends after it connects, which takes about a second: a request already in
 flight then still counts, one that ended before does not. `wait --since $(hopi mark)` has no such
 gap: take the mark, act, then wait.
 
-A body is captured up to the app's cap (256 KB by default), and `get` marks a cut one
-`"truncated":true`. With `tail --full-bodies` running, requests that start keep whole bodies, up
-to 8 to 64 MB depending on the app's memory, as the viewers get them: keep the tail open
-(in the background), make the request, then `get` it. When the tail ends the app's caps go back,
-and later traffic may evict the large bodies. An app whose Hopi predates full bodies answers
-exit 4.
+By default the viewer and CLI respect the app's capture limit (256 KiB per body by default).
+`get` marks a cut body `"truncated":true`. To inspect a larger body, turn on **Full Bodies**
+in the viewer's Requests tab or run `hopi tail --full-bodies` while making the request.
+This raises the cap for new captures to 8–64 MiB depending on available memory. The app
+also reserves a larger history budget. Concurrent captures share a [memory budget](ARCHITECTURE.md)
+and can be truncated even before reaching the individual limit.
+Keep the mode off during load tests and on memory-constrained devices. The normal limits
+return when the last client turns it off or disconnects. Older apps without this feature
+return exit 4.
 
 `--platform android|ios` and `--device <serial|udid>` choose the target when more than one is
 reachable. Exit codes: 0 ok, 1 usage, 2 not reachable, 3 not found (also `get --body` with no
@@ -837,8 +902,12 @@ when several apps answer and `since` (where to resume) when a tail fell behind. 
 commands are in [Rules](#rules-mock-fail-delay-edit).
 Hopi masks known credential fields. Add app-specific names with `redactHeaders("X-Employee-Id")`
 and `redactQueryParameters("email", "customer_id")` in `hopi { }`. The latter also covers matching
-JSON fields, URL-encoded forms and analytics keys. URL paths, free text, binary data and
-other fields can still contain personal data. See the [JSON formats](ARCHITECTURE.md#agent-access).
+JSON fields, URL-encoded forms and analytics keys. Query and JSON keys ignore case, underscores
+and hyphens. Query and form keys in brackets also match their parts, such as `user[password]`.
+A matched JSON key masks the entire value, including arrays and objects.
+With masking enabled, the bridge and exports omit multipart bodies and declared text that
+cannot be safely decoded as UTF-8. Check `skippedReason` for omissions. URL paths, free text,
+binary data and other fields can still contain personal data. See the [JSON formats](ARCHITECTURE.md#agent-access).
 
 An iPhone on USB (macOS with Xcode 15 or later) needs no setup of its own: the CLI finds it
 through usbmuxd, Apple's USB multiplexer, copies the app's `bridge.json` off the phone with
@@ -1003,12 +1072,17 @@ nothing, and URLSession capture rules Ktor's Darwin engine like any session:
 | edit request | yes | yes | yes | yes; a body only for `HTTPBody` and upload-from-data tasks |
 | edit response | yes | yes | yes | no |
 
-A rule never weakens the app's security. A mock or fail contacts nothing; an edited request goes
+A mock or fail contacts nothing. An edited request goes
 through the app's own client or session, with its TLS, certificate pins, `HostnameVerifier`, proxy
-and challenge delegate. The scheme cannot change, an edit to another host or port drops
-`Authorization`, `Cookie` and the redacted headers unless it sets them itself (and is not applied on
-a client that would add a credential back: an OkHttp `Authenticator`, Ktor's `Auth`, a URLSession
-configuration's headers), its `host` must be ASCII (punycode for an internationalized name), a mock may not set a
+and challenge delegate. The scheme cannot change. An edit to another host or port drops
+URL userinfo, the fragment, and original credential headers and query parameters, even
+when display masking is disabled. Values explicitly set by the rule are kept.
+The path and request body may still contain credentials or personal data. Only redirect
+requests with test data to hosts you trust.
+The edit is skipped on
+a client that could add a credential back through an OkHttp `Authenticator`, Ktor's `Auth`,
+Ktor content headers or URLSession configuration headers. The `host` must be ASCII (punycode for an internationalized name).
+A mock may not set a
 cookie, and no mocked or edited response enters an HTTP cache: every mock and response edit on
 OkHttp and `HttpURLConnection`, and every mock on URLSession, reaches the app with
 `Cache-Control: no-store` in place of any `Cache-Control` the rule or the server gave, since a
@@ -1038,7 +1112,7 @@ measured so far under "As built"). Nothing is persisted or sent anywhere: the da
 bounded rings in memory.
 
 Android, with the `io.github.felipekoga.hopi` plugin: declare
-`debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.0")` and the plugin lists perf's
+`debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.1")` and the plugin lists perf's
 tool in debug builds, which registers the monitors, so the CLI, the macOS viewer and `HopiPerf`
 can start them with no other code; without it `HopiPerf` does nothing, since only
 perf's tool registers its runtime. `perf { }` holds the monitors' settings only. `autoStart`
@@ -1062,7 +1136,7 @@ hopi {
 
 iOS: `Hopi.shared.start()` (see [iOS](#ios-every-urlsession-request-automatically)) registers
 the monitors, none started, only when the shared module declares
-`debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.0")`, as on Android, so the CLI, the macOS viewer and `HopiPerf` can start them with no other code
+`debugImplementation("io.github.felipekoga.hopi:hopi-perf:0.4.1")`, as on Android, so the CLI, the macOS viewer and `HopiPerf` can start them with no other code
 (`perf { remoteControl = false }` refuses the bridge's starts and stops); with it,
 `xcrun simctl launch booted <bundle id> -hopiPerf frames,hangs` starts monitors at launch.
 
@@ -1133,7 +1207,7 @@ the KMP module that builds the iOS framework.
 
 ```kotlin
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-a11y:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-a11y:0.4.1")
 }
 ```
 
@@ -1179,14 +1253,14 @@ Design and measured cost: [accessibility-audit.md](design/accessibility-audit.md
 
 ### Track an event from commonMain
 
-Apply the [0.4.0 plugin](#install) to the Android app and the KMP module that builds the iOS
+Apply the [0.4.1 plugin](#install) to the Android app and the KMP module that builds the iOS
 framework. Add `hopi-track` to the shared source set and enable `hopi-analytics` in both modules.
 
 ```kotlin
 // shared/build.gradle.kts
 kotlin {
     sourceSets.commonMain.dependencies {
-        implementation("io.github.felipekoga.hopi:hopi-track:0.4.0")
+        implementation("io.github.felipekoga.hopi:hopi-track:0.4.1")
     }
 }
 ```
@@ -1194,7 +1268,7 @@ kotlin {
 ```kotlin
 // Both shared/build.gradle.kts and androidApp/build.gradle.kts
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.1")
 }
 hopi { analytics { enabled.set(true) } }
 ```
@@ -1230,9 +1304,9 @@ service. Existing event calls and production providers stay unchanged.
 ```kotlin
 // Android application and iOS framework modules, with the Hopi plugin applied
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.1")
     // Android application only. The plugin provides this for iOS Debug.
-    debugImplementation("io.github.felipekoga.hopi:hopi-api:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-api:0.4.1")
 }
 hopi { analytics { enabled.set(true) } }
 ```
@@ -1273,7 +1347,7 @@ and in the KMP module that builds the iOS framework. In each module, add the fol
 
 ```kotlin
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-analytics:0.4.1")
 }
 
 hopi {
@@ -1342,9 +1416,10 @@ Limits and measured cost: [analytics-debugger.md](design/analytics-debugger.md).
 
 For local agents, select the same debug target as for `timeline`. Read one JSON object on
 stdout on exit 0. Check coverage before interpreting zero counts. To inspect HTTP 5xx
-responses observed on a JVM bridge, run
+responses observed on a JVM bridge, use Bash or Zsh and propagate CLI failures.
 
-```sh
+```bash
+set -o pipefail
 hopi diagnose --json --bridge-file "$BRIDGE_FILE" |
   jq 'select(.version == 1) | {coverage: .network.coverage, failures: .network.http5xx}'
 ```
@@ -1422,7 +1497,7 @@ hopi {
 }
 
 dependencies {
-    debugImplementation("io.github.felipekoga.hopi:hopi-logs:0.4.0")
+    debugImplementation("io.github.felipekoga.hopi:hopi-logs:0.4.1")
 }
 ```
 
@@ -1451,9 +1526,11 @@ the lines by time, and you can filter, search, follow, read the JSON inside a me
 what is shown.
 
 > [!WARNING]
-> Redaction of free text is a best effort. Values after a credential key with `=` or `:`, bearer
-> tokens and JWTs show as `<redacted>`; anything else you log is shown as it is. Logcat and the
-> console keep the line as your app wrote it.
+> Redaction of free text is a best effort. Hopi masks known credentials, configured header
+> and query keys, and credentials in recognized URLs. A credential header can hide the rest
+> of its line. JVM and iOS stream capture drops the rest of a line after 16 KiB.
+> Logcat and the console keep the original line. Use synthetic data and leave
+> log capture off when the app can log personal information.
 
 Limits and measured cost: [logs-viewer.md](design/logs-viewer.md).
 
@@ -1621,12 +1698,12 @@ Each symptom points at the section that covers it.
 
 ## Upgrading from 0.2.0
 
-Moving from 0.2.0 to 0.4.0 breaks source and build compatibility on Android and iOS.
+Moving from 0.2.0 to 0.4.1 breaks source and build compatibility on Android and iOS.
 The [0.2.0 guards](design/production-isolation.md) allowed `hopi-api`, `hopi-ktor` and an empty
-iOS entry point in Release. In 0.4.0, the only permitted Hopi dependency in a mobile release
+iOS entry point in Release. In 0.4.1, the only permitted Hopi dependency in a mobile release
 is the optional [`hopi-track` module](#track-an-event-from-commonmain).
 
-- Use 0.4.0 for the plugin, every Hopi artifact and the CLI.
+- Use 0.4.1 for the plugin, every Hopi artifact and the CLI.
 - **Android dependencies:** `hopi-api` and `hopi-ktor` from `implementation` (or a library's `api`) to
   `debugImplementation`, like the runtimes. Remove local AAR or JAR copies of Hopi from release.
 - **Android code:** move existing `dev.koga.hopi` imports and `install(Hopi)` to `src/debug`, with a
@@ -1655,7 +1732,7 @@ scripts. What changed, by the plan's stage:
 
 - 2026-11-05: the app names its runtimes, debug only, as with LeakCanary, on Android and iOS alike.
   The plugin no longer chooses them: add
-  `debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.0")` and, for the monitors,
+  `debugImplementation("io.github.felipekoga.hopi:hopi-network:0.4.1")` and, for the monitors,
   `hopi-perf` likewise, in the Android application module and in the KMP shared module whose
   framework iOS links, and drop `perf { enabled }` and `network { enabled }`, which no longer exist
   (`network { }` and `perf { }` keep their other settings). A custom debuggable Android build type
@@ -1727,7 +1804,7 @@ iOS simulator tests), the ABI dump checks (`checkLegacyAbi` on `hopi-api`, `hopi
 the publication check. The base check, one Gradle invocation, is in
 [`AGENTS.md`, "Verify a change"](../AGENTS.md#verify-a-change).
 
-GitHub Actions runs it on macOS for every push and pull request (`.github/workflows/`), and a
+GitHub Actions runs it on macOS for pull requests, pushes to main and tags, and manual runs (`.github/workflows/`), and a
 `v<version>` tag runs the Maven Central release ([`docs/RELEASING.md`](RELEASING.md)).
 
 `:checkPublication` publishes every artifact into `build/publication-check` (the plugin, its marker

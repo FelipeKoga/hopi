@@ -30,13 +30,21 @@ public class Redactor private constructor(
         else -> value
     }
 
-    /** True when the (decoded) query parameter [name] is redacted (`ids[]` counts as `ids`). */
-    public fun isRedactedQueryParameter(name: String): Boolean =
-        enabled && name.lowercase().removeSuffix("[]") in queryParameterNames
+    /** Match the whole decoded name and each key in bracket notation, including `user[password][]`. */
+    public fun isRedactedQueryParameter(name: String): Boolean {
+        if (!enabled) return false
+        val key = queryKey(name)
+        if (key in queryParameterNames) return true
+        if ('[' !in key) return false
+        return key.splitToSequence('[', ']').any { it.isNotEmpty() && it in queryParameterNames }
+    }
+
+    /** Normalized names to strip from original queries in native cross-origin edits. */
+    public val redactedQueryKeys: Set<String> get() = if (enabled) queryParameterNames else emptySet()
 
     /** The value of the (decoded) query parameter [name], or [REDACTED] when the parameter is redacted. */
     public fun queryValue(name: String, value: String): String =
-        if (enabled && name.lowercase() in queryParameterNames) REDACTED else value
+        if (isRedactedQueryParameter(name)) REDACTED else value
 
     public fun headers(headers: List<Pair<String, String>>): List<Pair<String, String>> {
         if (!enabled) return headers
@@ -65,7 +73,7 @@ public class Redactor private constructor(
 
     /**
      * [text], a body of [contentType], with the values of its secret fields replaced by [REDACTED]:
-     * a JSON body's string, number and literal values under a [DEFAULT_BODY_FIELDS] key (or a
+     * any JSON value under a [DEFAULT_BODY_FIELDS] key (or a
      * configured query parameter's name), matched ignoring case, `_` and `-` (`accessToken`,
      * `access_token`); a form body's fields as a query's. A body that is neither, or has no such
      * field, is returned as is.
@@ -147,9 +155,10 @@ public class Redactor private constructor(
                 // `&` separates parameters, and `;` too (`?a=1;token=…`).
                 var partEnd = partStart
                 while (partEnd < end && url[partEnd] != '&' && url[partEnd] != ';') partEnd++
-                val equals = url.indexOf('=', partStart).let { if (it < 0 || it > partEnd) -1 else it }
-                if (equals >= 0 && equals + 1 < partEnd &&
-                    percentDecode(url, partStart, equals).lowercase().removeSuffix("[]") in queryParameterNames
+                var equals = partStart
+                while (equals < partEnd && url[equals] != '=') equals++
+                if (equals + 1 < partEnd &&
+                    isRedactedQueryParameter(percentDecode(url, partStart, equals))
                 ) {
                     out.append(url, partStart, equals + 1).append(REDACTED)
                     changed = true
@@ -198,11 +207,14 @@ public class Redactor private constructor(
         public val DEFAULT_BODY_FIELDS: List<String> = listOf(
             "access_token", "refresh_token", "id_token", "token", "session_token", "auth_token",
             "password", "passwd", "secret", "client_secret", "api_key", "apikey", "private_key",
-            "authorization", "cookie", "sessionid", "otp",
+            "authorization", "cookie", "sessionid", "otp", "jwt", "csrf_token", "xsrf_token",
+            "api_secret", "new_password", "old_password", "current_password", "pin", "cvv", "cvc",
         )
 
         /** Headers whose value is a URL, redacted with [url]. */
         private val URL_HEADERS = setOf("location", "content-location", "referer")
+
+        private fun queryKey(name: String): String = bodyFieldKey(name.removeSuffix("[]"))
 
         private const val TRAILING_PUNCTUATION = ".,;:)]}"
 
@@ -228,7 +240,8 @@ public class Redactor private constructor(
             return Redactor(
                 enabled = true,
                 headerNames = headers,
-                queryParameterNames = (DEFAULT_QUERY_PARAMETERS + queryParameters).mapTo(HashSet()) { it.trim().lowercase() },
+                queryParameterNames = (DEFAULT_QUERY_PARAMETERS + DEFAULT_BODY_FIELDS + queryParameters)
+                    .mapTo(HashSet()) { queryKey(it.trim()) },
                 bodyFieldNames = (DEFAULT_BODY_FIELDS + queryParameters).mapTo(HashSet()) { bodyFieldKey(it.trim()) },
             )
         }

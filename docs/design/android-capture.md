@@ -1008,6 +1008,10 @@ Built as designed, with the deviations below; each has its reason. Files: `gradl
   each request's allocation window waiting for the store's pass that builds its record, reads
   2.00x to 2.07x for those bodies, 1.98x to 2.20x past the cap and 1.00x to 1.04x with a
   `Content-Length` (the runtime-split plan, "Stage 9 leaves for later stages").
+  For [fragmented responses](../../benchmark/android-capture/bounded/README.md), an update to
+  `BoundedCapture` avoids restarting that walk at the head of a growing Okio sink. For an append
+  starting at 256 KiB or later, a read-only cursor seeks from the nearer end and supplies the
+  same bounded writer. Closing the cursor after each take releases the sink and its segments.
 - **The URLConnection header maps** (`getRequestProperties()` before the connection,
   `getHeaderFields()` after it) are kept as the returned maps and flattened on the capture
   dispatcher, not on the app's thread.

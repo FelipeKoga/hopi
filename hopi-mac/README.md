@@ -45,6 +45,18 @@ Toggle several, then press Escape to close it. Only visible requests stay select
 and NDJSON export the visible list. If nothing matches, **Reset Filters** shows all traffic.
 With no traffic the viewer waits for new requests, keeping the filters even after ⌘K.
 
+## Capture larger bodies
+
+**Full Bodies** starts off on each connection. In **Requests**, turn it on beside the method
+filters before making a request. The switch appears when the app supports it. While enabled,
+it raises the app's memory budget for new requests and responses. The limit for this mode is
+8–64 MiB per body depending on the app's memory. Larger bodies can still be truncated, and later
+traffic can evict requests. The viewer fetches details on demand.
+
+The setting stays on across tabs. Turn it off when done. Switching apps, disconnecting or
+reconnecting also ends this session's hold. The app returns to its configured limits once the
+last client releases them, including any CLI running `tail --full-bodies`.
+
 ## Save an export
 
 In **Requests**, export the visible requests as HAR or NDJSON. In **Timeline**, save the
@@ -63,7 +75,7 @@ and `_ruleApplied` identify the rule and its actions, as in the CLI.
 
 ## Build
 
-The [0.4.0 DMG](https://github.com/FelipeKoga/hopi/releases/download/v0.4.0/Hopi-0.4.0.dmg) is distributed without Apple Developer ID signing or notarization. On managed Macs,
+The [0.4.1 DMG](https://github.com/FelipeKoga/hopi/releases/download/v0.4.1/Hopi-0.4.1.dmg) is distributed without Apple Developer ID signing or notarization. On managed Macs,
 use the CLI or build from source if your organization permits it.
 
 ```bash

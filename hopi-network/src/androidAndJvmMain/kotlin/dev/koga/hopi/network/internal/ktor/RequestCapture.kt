@@ -1,6 +1,7 @@
 package dev.koga.hopi.network.internal.ktor
 
 import dev.koga.hopi.core.model.CapturedBody
+import dev.koga.hopi.network.internal.CaptureBudget
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.http.ContentType
@@ -17,7 +18,6 @@ import io.ktor.utils.io.close
 import io.ktor.utils.io.pool.ByteArrayPool
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.writeFully
-import kotlin.concurrent.atomics.AtomicReference
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -25,8 +25,23 @@ import kotlinx.coroutines.launch
 internal class RequestCapture(
     val body: CapturedBody?,
     val outgoing: OutgoingContent,
-    val streamed: StreamedRequestBody?,
+    val upload: PendingUpload?,
 )
+
+/** Kept out of the unmetered start queue. Only the winning terminal path takes the copy. */
+internal fun interface PendingUpload {
+    fun takeBody(): CapturedBody
+}
+
+private class UploadCopy(limit: Int) : PendingUpload {
+    val budget = if (limit > CaptureBudget.BASE) CaptureBudget(this) else null
+    lateinit var body: CapturedBody
+
+    override fun takeBody(): CapturedBody {
+        budget?.release()
+        return body
+    }
+}
 
 internal fun captureRequest(content: OutgoingContent, limit: Int): RequestCapture = when (content) {
     is MultiPartFormDataContent -> skippedRequest(content, SkipReason.MULTIPART)
@@ -34,17 +49,24 @@ internal fun captureRequest(content: OutgoingContent, limit: Int): RequestCaptur
     is OutgoingContent.NoContent -> RequestCapture(null, content, null)
     is OutgoingContent.ByteArrayContent -> {
         val bytes = content.bytes()
-        val kept = bytes.copyOf(minOf(bytes.size, limit))
+        val wanted = minOf(bytes.size, limit)
+        val upload = if (wanted > CaptureBudget.BASE) UploadCopy(wanted) else null
+        val kept = bytes.copyOf(upload?.budget?.allow(0, wanted) ?: wanted)
         val body = CapturedBody(
             kept, bytes.size.toLong(), truncated = kept.size < bytes.size, content.contentType?.toString(), null,
         )
-        RequestCapture(body, content, null)
+        if (upload == null) {
+            RequestCapture(body, content, null)
+        } else {
+            upload.body = body
+            RequestCapture(null, content, upload)
+        }
     }
     is OutgoingContent.ContentWrapper -> {
         val delegate = content.delegate()
         val inner = captureRequest(delegate, limit)
         val outgoing = if (inner.outgoing === delegate) content else content.copy(inner.outgoing)
-        RequestCapture(inner.body, outgoing, inner.streamed)
+        RequestCapture(inner.body, outgoing, inner.upload)
     }
     is OutgoingContent.ReadChannelContent, is OutgoingContent.WriteChannelContent -> {
         val streamed = StreamedRequestBody(content, limit)
@@ -66,8 +88,9 @@ private fun skippedRequest(content: OutgoingContent, reason: String) = RequestCa
 internal class StreamedRequestBody(
     private val original: OutgoingContent,
     private val limit: Int,
-) : OutgoingContent.WriteChannelContent() {
-    private val captured = AtomicReference<CapturedBody?>(null)
+) : OutgoingContent.WriteChannelContent(), PendingUpload {
+    private var captured: UploadCopy? = null
+    private var finished = false
 
     override val contentType: ContentType? get() = original.contentType
     override val contentLength: Long? get() = original.contentLength
@@ -81,8 +104,25 @@ internal class StreamedRequestBody(
     }
 
     /** The captured body once fully sent; otherwise a skipped body marked incomplete. */
-    fun body(): CapturedBody = captured.load()
-        ?: CapturedBody.skipped(SkipReason.INCOMPLETE, original.contentType?.toString(), original.contentLength)
+    override fun takeBody(): CapturedBody {
+        val copy = synchronized(this) {
+            finished = true
+            captured.also { captured = null }
+        }
+        return copy?.takeBody()
+            ?: CapturedBody.skipped(SkipReason.INCOMPLETE, original.contentType?.toString(), original.contentLength)
+    }
+
+    // A retry replaces the previous copy. An early response can win while the engine is still writing.
+    @Synchronized
+    private fun retain(copy: UploadCopy) {
+        if (finished) {
+            copy.budget?.release()
+        } else {
+            captured?.budget?.release()
+            captured = copy
+        }
+    }
 
     override suspend fun writeTo(channel: ByteWriteChannel) {
         when (original) {
@@ -105,7 +145,19 @@ internal class StreamedRequestBody(
     }
 
     private suspend fun pump(source: ByteReadChannel, wire: ByteWriteChannel) {
-        val buffer = BoundedBuffer(limit, original.contentLength)
+        val copy = UploadCopy(limit)
+        try {
+            val buffer = BoundedBuffer(limit, original.contentLength, copy.budget)
+            forward(source, wire, buffer)
+            copy.body = buffer.body(original.contentType?.toString())
+            retain(copy)
+        } catch (cause: Throwable) {
+            copy.budget?.release()
+            throw cause
+        }
+    }
+
+    private suspend fun forward(source: ByteReadChannel, wire: ByteWriteChannel, buffer: BoundedBuffer) {
         val chunk = ByteArrayPool.borrow()
         try {
             while (true) {
@@ -122,7 +174,6 @@ internal class StreamedRequestBody(
         } finally {
             ByteArrayPool.recycle(chunk)
         }
-        captured.store(buffer.body(original.contentType?.toString()))
     }
 }
 

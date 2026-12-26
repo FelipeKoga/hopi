@@ -1,7 +1,7 @@
 package dev.koga.hopi.connect
 
 import dev.koga.hopi.api.HopiInternalApi
-import dev.koga.hopi.core.body.textOrNull
+import dev.koga.hopi.core.body.BodyForOutput
 import dev.koga.hopi.core.json.JsonWriter
 import dev.koga.hopi.core.json.TransactionJson
 import dev.koga.hopi.core.model.CapturedBody
@@ -124,9 +124,7 @@ public object SessionExport {
         val requestBody = tx.requestBody
         if (requestBody != null && (requestBody.bytes.isNotEmpty() || requestBody.skippedReason != null)) {
             w.name("postData").beginObject()
-                .field("mimeType", requestBody.contentType ?: header(tx.requestHeaders, "Content-Type").orEmpty())
-            writeBodyText(w, requestBody, base64Field = "_encoding", flush)
-            bodyComment(requestBody)?.let { w.field("comment", it) }
+            writeBody(w, requestBody, tx.requestHeaders, redactor, base64Field = "_encoding", flush)
             w.endObject()
         }
         w.field("headersSize", -1)
@@ -142,10 +140,10 @@ public object SessionExport {
         writeHeaders(w, redactor.headers(tx.responseHeaders))
         w.name("content").beginObject()
             .field("size", responseBody?.reportedBytes ?: 0L)
-            .field("mimeType", responseBody?.contentType ?: header(tx.responseHeaders, "Content-Type").orEmpty())
         if (responseBody != null) {
-            writeBodyText(w, responseBody, base64Field = "encoding", flush)
-            bodyComment(responseBody)?.let { w.field("comment", it) }
+            writeBody(w, responseBody, tx.responseHeaders, redactor, base64Field = "encoding", flush)
+        } else {
+            w.field("mimeType", header(tx.responseHeaders, "Content-Type").orEmpty())
         }
         w.endObject()
         w.field("redirectURL", header(tx.responseHeaders, "Location")?.let(redactor::url).orEmpty())
@@ -178,10 +176,19 @@ public object SessionExport {
         w.endArray()
     }
 
-    /** `text` as UTF-8 text, else base64 with [base64Field] = "base64"; nothing for a body without bytes. */
-    private fun writeBodyText(w: JsonWriter, body: CapturedBody, base64Field: String, flush: () -> Unit) {
-        if (body.bytes.isEmpty()) return
-        val text = body.textOrNull()
+    private fun writeBody(
+        w: JsonWriter,
+        body: CapturedBody,
+        headers: List<Pair<String, String>>,
+        redactor: Redactor,
+        base64Field: String,
+        flush: () -> Unit,
+    ) {
+        val output = BodyForOutput(body, headers, redactor)
+        w.field("mimeType", output.contentType.orEmpty())
+        bodyComment(body, output)?.let { w.field("comment", it) }
+        if (body.bytes.isEmpty() || output.skippedReason != null) return
+        val text = output.text
         w.name("text")
         if (text != null) {
             w.chunkedValue(text, SLICE_CHARS, flush)
@@ -191,9 +198,10 @@ public object SessionExport {
         }
     }
 
-    private fun bodyComment(body: CapturedBody): String? = when {
+    private fun bodyComment(body: CapturedBody, output: BodyForOutput): String? = when {
         body.isNotFetched -> "body not exported (${body.reportedBytes} bytes): over the export budget, or gone from the app"
         body.isGone -> "body not exported (${body.reportedBytes} bytes): gone from the app (evicted or cleared) before it was opened"
+        output.withheld -> "body not exported: ${output.skippedReason}"
         body.skippedReason != null -> "body not captured: ${body.skippedReason}"
         body.truncated -> "body truncated: ${body.capturedBytes} of ${body.totalBytes ?: "?"} bytes captured"
         else -> null

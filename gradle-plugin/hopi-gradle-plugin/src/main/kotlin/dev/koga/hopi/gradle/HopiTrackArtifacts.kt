@@ -20,19 +20,8 @@ internal object HopiTrackArtifacts {
     private const val TRACK_FRAGMENT = "default/linkdata/package_dev.koga.hopi.analytics/0_analytics.knm"
 
     fun checkAndroid(files: FileCollection) = check(files) { file ->
-        when (file.extension) {
-            "jar" -> file.inputStream().use { TrackBytecode.checkJar(it) }
-            "aar" -> ZipFile(file).use { aar ->
-                val entries = aar.entries().asSequence().filterNot { it.isDirectory }.toList()
-                val jar = entries.single { it.name == "classes.jar" }
-                require(entries.all {
-                    it == jar || it.name == "AndroidManifest.xml" || it.name == "R.txt" ||
-                        it.name == "META-INF/com/android/build/gradle/aar-metadata.properties"
-                })
-                aar.getInputStream(jar).use { TrackBytecode.checkJar(it) }
-            }
-            else -> error("Expected a JAR or AAR")
-        }
+        require(file.extension == "jar") { "Expected the hopi-track JVM JAR" }
+        file.inputStream().use { TrackBytecode.checkJar(it) }
     }
 
     // Check the published KLIB's structure and identity. This does not interpret Kotlin/Native IR bodies.

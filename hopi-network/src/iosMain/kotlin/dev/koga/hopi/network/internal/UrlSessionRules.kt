@@ -65,8 +65,6 @@ public object UrlSessionRules {
     public var publishes: Int = 0
         private set
 
-    private val CREDENTIALS = listOf("authorization", "proxy-authorization", "cookie")
-
     /** Whether new sessions get the rule protocol (false: only `URLSession.shared` can be mocked). */
     public val sessionsCovered: Boolean get() = features.load() and HOPI_US_RULES_SESSIONS != 0
 
@@ -121,7 +119,9 @@ public object UrlSessionRules {
         val previous = bodyData
         val data = HashMap<ByteArray, NSData>()
         fun nsData(bytes: ByteArray): NSData = data.getOrPut(bytes) { previous[bytes] ?: bytes.toNSData() }
-        val strip = (CREDENTIALS + redactor.load()().redactedHeaderNames).distinct()
+        val policy = redactor.load()().union(Redactor.Default)
+        val strip = policy.redactedHeaderNames.toList()
+        val stripQuery = policy.redactedQueryKeys.toList()
         val builder = hopi_us_rules_begin()
         for (rule in rules) {
             val action = when {
@@ -157,6 +157,7 @@ public object UrlSessionRules {
                     edit.path,
                     (edit.removeQuery + edit.setQuery.map { it.first }).distinct(),
                     edit.setQuery.map { (name, value) -> UrlParts.percentEncode(name) + "=" + UrlParts.percentEncode(value) },
+                    stripQuery,
                     (edit.removeHeaders + edit.setHeaders.map { it.first }).map { it.lowercase() }.distinct(),
                     (edit.setHeaders + edit.addHeaders).map { it.first.lowercase() }.distinct(),
                     strip,
