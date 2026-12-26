@@ -907,7 +907,8 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         }
         val filter = TransactionFilter.of(args)
         val limit = if (args.values["--limit"] != null) args.limit else MAX_LIMIT
-        val result = withBridge(listRequest(args.since)) { client ->
+        val newest = if (filter == null && "--limit" in args.values) limit else null
+        val result = withBridge(listRequest(args.since, newest)) { client ->
             val transactions = summaries(client, filter, limit) {
                 BridgeDecoder.summary(it.json, startedAtFallback = 0)
                     ?: throw notReachable("invalid transaction summary during export")

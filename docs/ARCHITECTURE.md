@@ -2322,7 +2322,8 @@ above `--since` (default 0), oldest first. An unfiltered list asks for this many
 the retained snapshot after applying `since`, before serializing summaries. `mark` and `tail`
 without an explicit cursor ask for the newest one, including a pending request. All three
 keep the page limit of 10000 and page through a full reply from older bridges that ignore
-`newest`. Filtered lists and implicit `wait` need the full history.
+`newest`. An unfiltered `export` with an explicit `--limit` uses the same suffix selection.
+Filtered queries and implicit `wait` need the full history.
 `tail` sends `tail` with `--since` and runs until interrupted
 (SIGINT; the JVM exits 130) or until the app closes the connection (exit 2). `get` and `curl` read
 the `get` detail. Only `curl` asks for `"omitResponseBody":true`. It rebuilds the request

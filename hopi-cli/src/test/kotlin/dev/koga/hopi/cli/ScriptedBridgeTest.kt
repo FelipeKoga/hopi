@@ -125,6 +125,24 @@ class ScriptedBridgeTest {
     }
 
     @Test
+    fun exportOnlyRequestsASuffixForAnExplicitLimitWithoutFilters() {
+        fun request(vararg options: String): String {
+            val requests = CopyOnWriteArrayList<String>()
+            val file = bridge(hello(), requests = 1) { line ->
+                requests += line
+                """{"type":"end"}"""
+            }
+            val run = runCapturing("export", "--bridge-file", file, "--since", "7", *options)
+            assertEquals(ExitCode.OK, run.exitCode, run.toString())
+            return requests.single()
+        }
+        val all = """{"cmd":"list","since":7,"limit":10000}"""
+        assertEquals(all, request())
+        assertEquals(all, request("--limit", "2", "--status", "4xx"))
+        assertEquals("""{"cmd":"list","since":7,"limit":10000,"newest":2}""", request("--limit", "2"))
+    }
+
+    @Test
     fun implicitWaitStillReadsOlderPendingTransactions() {
         val requests = CopyOnWriteArrayList<String>()
         val pending = """{"type":"transaction","id":3,"state":"pending"}"""
