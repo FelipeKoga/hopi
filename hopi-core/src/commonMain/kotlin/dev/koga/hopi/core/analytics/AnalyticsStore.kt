@@ -81,22 +81,7 @@ public class AnalyticsStore(
 
     /** The event with sequence number [seq], or null when it was evicted, cleared or never stored. */
     public fun get(seq: Long): AnalyticsEvent? = lock.locked {
-        var low = 0
-        var high = held.size - 1
-        var found: AnalyticsEvent? = null
-        while (low <= high) {
-            val mid = (low + high) ushr 1
-            val event = held[mid]
-            when {
-                event.seq < seq -> low = mid + 1
-                event.seq > seq -> high = mid - 1
-                else -> {
-                    found = event
-                    break
-                }
-            }
-        }
-        found
+        held.getOrNull(held.binarySearchBy(seq) { it.seq })
     }
 
     /** Drops every held event and returns how many; the sequence numbers go on. */

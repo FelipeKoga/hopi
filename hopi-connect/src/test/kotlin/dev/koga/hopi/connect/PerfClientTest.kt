@@ -7,6 +7,7 @@ import dev.koga.hopi.core.perf.PerfOwner
 import dev.koga.hopi.core.perf.PerfThread
 import dev.koga.hopi.core.perf.StallEvent
 import dev.koga.hopi.core.store.HopiStore
+import dev.koga.hopi.fake.FakePerfController
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit

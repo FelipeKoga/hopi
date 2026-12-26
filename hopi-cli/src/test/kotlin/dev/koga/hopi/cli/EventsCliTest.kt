@@ -1,6 +1,5 @@
 package dev.koga.hopi.cli
 
-import dev.koga.hopi.connect.CliException
 import dev.koga.hopi.connect.ExitCode
 import dev.koga.hopi.core.analytics.AnalyticsEvent
 import dev.koga.hopi.core.analytics.AnalyticsHook
@@ -13,13 +12,10 @@ import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -40,14 +36,6 @@ class EventsCliTest {
         AnalyticsHook.resetForTests()
         bridge.close()
         root.toFile().deleteRecursively()
-    }
-
-    private fun parse(vararg argv: String): CliArgs = assertIs<Invocation.Run>(parseInvocation(argv.toList())).args
-
-    private fun usage(vararg argv: String): String {
-        val failure = assertFailsWith<CliException> { parseInvocation(argv.toList()) }
-        assertEquals(ExitCode.USAGE, failure.exitCode)
-        return failure.message.orEmpty()
     }
 
     private fun cli(vararg argv: String, stdout: OutputStream = ByteArrayOutputStream()): CliRun {
@@ -104,7 +92,7 @@ class EventsCliTest {
     }
 
     @Test
-    fun withoutAnalyticsEveryCommandIsUnsupportedAndPrintsNothingToStdout() {
+    fun withoutAnalyticsListAndTailAreUnsupportedAndPrintNothingToStdout() {
         for (run in listOf(cli("events"), cli("events", "tail", "--since", "0", "--duration", "1s"))) {
             assertEquals(ExitCode.UNSUPPORTED, run.exitCode)
             assertTrue("analytics is absent" in run.stderr, run.stderr)
@@ -227,15 +215,19 @@ class EventsCliTest {
     fun tailReplaysTheHeldEventsThenPrintsNewOnesAndStopsAtMax() {
         val analytics = registerAnalytics()
         add(analytics, "amplitude", "purchase") // 1, held before the tail starts
-        val tracker = thread(name = "events-test-tracker") {
-            Thread.sleep(300)
-            add(analytics, "amplitude", "view") // 2, tracked while the tail runs
+        val seen = mutableListOf<Long>()
+        val sink = LineSink { line ->
+            seen += line.substringBefore("  ").toLong()
+            if (seen.size == 1) {
+                add(analytics, "other", "view")
+                add(analytics, "amplitude", "view")
+                add(analytics, "amplitude", "purchase")
+            }
         }
 
-        val run = cli("events", "tail", "--since", "0", "--max", "2", "--duration", "20s")
-        tracker.join()
+        val run = cli("events", "tail", "--since", "0", "--provider", "amplitude", "--max", "2", "--duration", "20s", stdout = sink)
         assertEquals(ExitCode.OK, run.exitCode, run.stderr)
-        assertEquals(listOf(1L, 2L), run.lines.map { it.substringBefore("  ").toLong() })
+        assertEquals(listOf(1L, 3L), seen)
     }
 
     private companion object {

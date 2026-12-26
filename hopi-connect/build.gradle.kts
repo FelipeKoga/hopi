@@ -39,7 +39,7 @@ dependencies {
 }
 
 sourceSets.test {
-    // FakeUsbmuxd and FakeXcrun, also compiled into the CLI's tests.
+    // Fake USB devices and perf controller, also compiled into the CLI's tests.
     kotlin.srcDir("src/testShared/kotlin")
 }
 

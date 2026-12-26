@@ -46,8 +46,6 @@ internal object Measure {
 
     /** Sum of every heap pool's peak since [resetPeak]: an upper bound of the peak heap. */
     fun peakHeap(): Long = heapPools.sumOf { it.peakUsage.used }
-
-    val maxHeap: Long get() = Runtime.getRuntime().maxMemory()
 }
 
 /** Samples of one measured operation. */

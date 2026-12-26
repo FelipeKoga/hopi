@@ -99,5 +99,37 @@ TEST_RUNNER_HOPI_E2E_APP=dev.koga.hopi.sample TEST_RUNNER_HOPI_E2E_PATH=/items \
   xcodebuild test -project Hopi.xcodeproj -scheme Hopi -destination 'platform=macOS'
 ```
 
-They add rules to that app and remove them when done. To run them unattended, allow UI automation
-without a password once: `sudo automationmodetool enable-automationmode-without-authentication`.
+Use a dedicated debug target with synthetic traffic. The rule tests add a one-shot rule named
+`hopi-e2e-<UUID>` and wait for its own hit. The mock starts from a completed response. Both
+tests check the request marked with the new rule's ID, leaving earlier requests and **Keep
+After Restart** untouched. XCTest teardown looks up the exact label even after a failed assertion. If the app
+stays disconnected or the label is ambiguous, cleanup fails and reports the label. Check that
+label on the original target when it returns. Rule IDs can change after a restart.
+
+To exercise removal against a simulated bridge, including concurrent additions, reused IDs
+and disconnection between listing and removing, run these tests without a device.
+
+```bash
+xcodebuild test -project Hopi.xcodeproj -scheme Hopi -destination 'platform=macOS' \
+  -only-testing:HopiTests/ReconnectTests/testRuleRemovalKeepsTheSentinelAndConcurrentAddition \
+  -only-testing:HopiTests/ReconnectTests/testRuleRemovalRejectsReusedIDsAndDisconnectionAfterListing
+```
+
+To check teardown on the sample without generating traffic, run the test below. It creates
+two rules with the same match, simulates an error after the second save and checks that the
+first rule survives cleanup of the second. It then removes the first rule.
+
+```bash
+TEST_RUNNER_HOPI_E2E_APP=dev.koga.hopi.sample TEST_RUNNER_HOPI_E2E_PATH=/items \
+  xcodebuild test -project Hopi.xcodeproj -scheme Hopi -destination 'platform=macOS' \
+    -only-testing:HopiUITests/RulesPerfUITests/testRuleCleanupAfterFailureKeepsTheSentinel
+```
+
+To verify persistence, use a sample with **Keep After Restart** already on. Create a disabled
+rule with a distinct label, run the test, then restart the sample. Confirm that the disabled
+rule is still listed as restored and that the two temporary labels are gone.
+
+The HAR test saves to a private temporary folder owned by the test runner, checks that the
+file is nonempty and removes the folder in teardown. It never confirms an overwrite.
+To run the UI tests unattended, allow UI automation without a password once with
+`sudo automationmodetool enable-automationmode-without-authentication`.

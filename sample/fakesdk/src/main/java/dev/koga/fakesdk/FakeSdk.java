@@ -283,14 +283,7 @@ public final class FakeSdk {
      * The capture A/B workload: {@code count} sequential GETs of {@code path} through this SDK's
      * OkHttp client ({@code kind} "okhttp", execute on the calling thread) or its HttpURLConnection
      * ("urlconnection"), each body read to the end. Returns each request's wall time in nanoseconds,
-     * from the call to the body's end.
-     */
-    public static long[] bench(String base, String kind, String path, int count) throws IOException {
-        return bench(base, kind, path, count, 0);
-    }
-
-    /**
-     * {@link #bench} with {@code gapMicros} of idle time before each request, outside its timed
+     * from the call to the body's end. Each request waits {@code gapMicros} outside its timed
      * window, as an app's requests are spaced: a background thread that finishes its work between
      * two requests is then parked when the next one starts, which back-to-back requests hide.
      */

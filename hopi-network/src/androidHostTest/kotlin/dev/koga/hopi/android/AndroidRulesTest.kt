@@ -26,7 +26,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.Socket
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.zip.ZipFile
 import javax.net.ssl.SSLSocketFactory
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -37,10 +36,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
-import org.objectweb.asm.ClassReader
-import org.objectweb.asm.Opcodes
-import org.objectweb.asm.Type
-import org.objectweb.asm.tree.ClassNode
 
 /**
  * Rules on OkHttp and `HttpURLConnection` (docs/design/rules.md, "OkHttp" and
@@ -720,20 +715,7 @@ class AndroidRulesTest {
 
     @Test
     fun theRuledConnectionsAnswerEveryMethodOrInheritOneThatReadsTheirAnswers() {
-        val androidJar = System.getProperty("hopi.androidJar")
-        val expected = mutableMapOf<String, MutableSet<String>>()
-        ZipFile(androidJar).use { zip ->
-            for (name in listOf("java/net/URLConnection", "java/net/HttpURLConnection", "javax/net/ssl/HttpsURLConnection")) {
-                val node = ClassNode().also { ClassReader(zip.getInputStream(zip.getEntry("$name.class")).readAllBytes()).accept(it, ClassReader.SKIP_CODE) }
-                expected[name] = node.methods.filter { m ->
-                    m.name != "<init>" && m.name != "<clinit>" &&
-                        m.access and (Opcodes.ACC_STATIC or Opcodes.ACC_FINAL or Opcodes.ACC_PRIVATE) == 0 &&
-                        m.access and (Opcodes.ACC_PUBLIC or Opcodes.ACC_PROTECTED) != 0
-                }.mapTo(mutableSetOf()) { it.name + it.desc.substringBeforeLast(')') + ")" }
-            }
-        }
-        fun declared(type: Class<*>) = type.declaredMethods.filter { !it.isSynthetic && !java.lang.reflect.Modifier.isStatic(it.modifiers) }
-            .mapTo(mutableSetOf()) { it.name + Type.getMethodDescriptor(it).substringBeforeLast(')') + ")" }
+        val expected = androidConnectionMethods()
         // URLConnection's own implementations of these read the header methods the ruled classes
         // answer (getContentType is getHeaderField("content-type"), ...), or are not about a request.
         val inherited = setOf(
@@ -742,8 +724,8 @@ class AndroidRulesTest {
             "getHeaderFieldLong(Ljava/lang/String;J)", "getHeaderFieldDate(Ljava/lang/String;J)", "getDefaultUseCaches()",
             "setDefaultUseCaches(Z)", "toString()",
         )
-        val http = declared(RuledHttpConnection::class.java)
-        val https = declared(RuledHttpsConnection::class.java)
+        val http = declaredInstanceMethods(RuledHttpConnection::class.java)
+        val https = declaredInstanceMethods(RuledHttpsConnection::class.java)
         val httpExpected = expected.getValue("java/net/URLConnection") + expected.getValue("java/net/HttpURLConnection")
         assertEquals(emptySet(), httpExpected - http - inherited, "RuledHttpConnection neither answers nor inherits")
         assertEquals(emptySet(), httpExpected + expected.getValue("javax/net/ssl/HttpsURLConnection") - https - inherited, "RuledHttpsConnection neither answers nor inherits")

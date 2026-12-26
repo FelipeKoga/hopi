@@ -25,6 +25,11 @@ class AnalyticsStoreTest {
         assertEquals(1, store.evictedCount.toInt())
         assertNull(store.get(1L))
         assertEquals(2L, store.get(2L)?.seq)
+        val newest = AnalyticsLimits.RING_EVENTS + 1L
+        assertEquals(newest, store.get(newest)?.seq)
+        assertNull(store.get(newest + 1))
+        store.clear()
+        assertNull(store.get(newest))
     }
 
     @Test

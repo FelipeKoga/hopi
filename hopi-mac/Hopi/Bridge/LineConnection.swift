@@ -1,6 +1,22 @@
 import Foundation
 import Network
 
+/// The byte stream below both usbmuxd and the bridge.
+protocol LineTransport: AnyObject {
+    var stateUpdateHandler: (@Sendable (NWConnection.State) -> Void)? { get set }
+    func start(queue: DispatchQueue)
+    func write(_ data: Data)
+    func receive(minimumIncompleteLength: Int, maximumLength: Int,
+                 completion: @escaping @Sendable (Data?, NWConnection.ContentContext?, Bool, NWError?) -> Void)
+    func cancel()
+}
+
+extension NWConnection: LineTransport {
+    func write(_ data: Data) {
+        send(content: data, completion: .contentProcessed { _ in })
+    }
+}
+
 /// One connection to an app's bridge: the token as the first line, then NDJSON both ways.
 ///
 /// Lines are split on raw bytes, never with a line reader: a `get` reply is a single line that can
@@ -11,9 +27,11 @@ final class LineConnection {
         case closed(String?)
     }
 
-    private let connection: NWConnection
+    private let connection: any LineTransport
     private var buffer = Data()
-    private var onEvent: (Event) -> Void = { _ in }
+    private var onEvent: ((Event) -> Void)?
+    /// Commands stay here until the token has been submitted to the bridge.
+    private var pending: [Data]? = []
     private var finished = false
     /// Set by [close]: lines still buffered are dropped, though `closed` comes when the cancel does.
     private var closing = false
@@ -22,21 +40,17 @@ final class LineConnection {
     /// How long the bridge has to send its first line (the hello reply) before the connection fails.
     static let answerTimeout: TimeInterval = 10
 
-    init(endpoint: BridgeEndpoint) {
+    init(endpoint: BridgeEndpoint, connect: (NWEndpoint) -> any LineTransport = { NWConnection(to: $0, using: .tcp) }) {
         if let path = endpoint.unixSocket {
             // An app on APKSim: the host socket that stands in for its abstract socket.
-            connection = NWConnection(to: .unix(path: path), using: .tcp)
+            connection = connect(.unix(path: path))
             usbmuxConnect = nil
         } else if let device = endpoint.usbDevice {
             // An iPhone on USB: usbmuxd's socket, turned into a stream to the bridge's port.
-            connection = NWConnection(to: .unix(path: Usbmux.socketPath), using: .tcp)
+            connection = connect(.unix(path: Usbmux.socketPath))
             usbmuxConnect = Usbmux.connect(device: device, port: endpoint.port)
         } else {
-            connection = NWConnection(
-                host: "127.0.0.1",
-                port: NWEndpoint.Port(rawValue: endpoint.port) ?? 0,
-                using: .tcp
-            )
+            connection = connect(.hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: endpoint.port) ?? 0))
             usbmuxConnect = nil
         }
         self.token = endpoint.token
@@ -67,25 +81,32 @@ final class LineConnection {
             }
         }
         guard let usbmuxConnect else {
-            sendRaw(token + "\n")
-            receive()
+            startBridge()
             return
         }
-        connection.send(content: usbmuxConnect, completion: .contentProcessed { _ in })
+        connection.write(usbmuxConnect)
         receiveExactly(16) { [weak self] header in
-            guard let self, let header, let length = Usbmux.bodyLength(header) else {
-                self?.finish("usbmuxd did not answer")
+            guard let self, !self.closing else { return }
+            guard let header, let length = Usbmux.bodyLength(header), length > 0 else {
+                self.finish("usbmuxd did not answer")
                 return
             }
-            self.receiveExactly(length) { body in
+            self.receiveExactly(length) { [weak self] body in
+                guard let self, !self.closing else { return }
                 guard let body, Usbmux.result(body) == 0 else {
                     self.finish("the iPhone refused the connection: is the app running?")
                     return
                 }
-                self.sendRaw(self.token + "\n")
-                self.receive()
+                self.startBridge()
             }
         }
+    }
+
+    private func startBridge() {
+        connection.write(Data((token + "\n").utf8))
+        pending?.forEach(connection.write)
+        pending = nil
+        receive()
     }
 
     /// Exactly [count] bytes, before the stream becomes the bridge's; nil when it ends first.
@@ -97,18 +118,16 @@ final class LineConnection {
 
     /// Sends one command as a JSON line.
     func send(_ command: [String: Any]) {
-        guard let data = try? JSONSerialization.data(withJSONObject: command),
-              let line = String(data: data, encoding: .utf8) else { return }
-        sendRaw(line + "\n")
+        guard !closing, var data = try? JSONSerialization.data(withJSONObject: command) else { return }
+        data.append(0x0A)
+        if pending != nil { pending?.append(data) } else { connection.write(data) }
     }
 
     func close() {
+        guard !closing else { return }
         closing = true
+        pending = nil
         connection.cancel()
-    }
-
-    private func sendRaw(_ text: String) {
-        connection.send(content: Data(text.utf8), completion: .contentProcessed { _ in })
     }
 
     private func receive() {
@@ -120,7 +139,7 @@ final class LineConnection {
                     self.finish("\(error)")
                 } else if done {
                     self.finish(nil)
-                } else {
+                } else if !self.closing {
                     self.receive()
                 }
             }
@@ -139,7 +158,7 @@ final class LineConnection {
             if closing || finished { return }
             let line = buffer[start..<newline]
             answered = true
-            if !line.isEmpty { onEvent(.line(Data(line))) }
+            if !line.isEmpty { onEvent?(.line(Data(line))) }
             start = buffer.index(after: newline)
             from = start
         }
@@ -149,7 +168,8 @@ final class LineConnection {
     private func finish(_ reason: String?) {
         guard !finished else { return }
         finished = true
-        connection.cancel()
-        onEvent(.closed(reason))
+        close()
+        onEvent?(.closed(reason))
+        onEvent = nil
     }
 }
