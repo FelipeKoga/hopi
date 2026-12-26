@@ -5,12 +5,16 @@ import dev.koga.hopi.network.internal.CaptureBudget
 import dev.koga.hopi.network.internal.ktor.BoundedBuffer
 import java.lang.management.ManagementFactory
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import okio.Buffer
@@ -246,6 +250,118 @@ class BoundedCaptureTest {
     }
 
     @Test
+    fun byteArrayCaptureAndFieldInspectionWorkWithoutOkio() {
+        val loader = RewritingClassLoader(javaClass.classLoader, hidden = listOf("okio.", "okhttp3."))
+        val probe = loader.loadClass(NoOkioProbe::class.java.name).getDeclaredConstructor().newInstance() as Runnable
+        probe.run()
+    }
+
+    class NoOkioProbe : Runnable {
+        override fun run() {
+            assertFailsWith<ClassNotFoundException> { javaClass.classLoader.loadClass("okio.Buffer") }
+            val capture = BoundedCapture(3)
+            capture.take("abcd".encodeToByteArray(), 0, 4)
+            assertTrue(capture.freeze())
+            assertEquals(4L, capture.total)
+            assertTrue(capture.truncated)
+            assertContentEquals("abc".encodeToByteArray(), capture.bytes())
+            assertTrue(BoundedCapture::class.java.declaredFields.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun accumulatedTailsWorkWithTheAppsOwnOkio() {
+        TailProbe().run()
+        // The same compiled capture on Okio 1.x and 3.x. Even 3.12's Okio can load the
+        // capture, though the interceptor deliberately leaves that OkHttp version alone.
+        for (name in listOf("okhttp312", "okhttp314", "ktorOkhttp")) {
+            val loader = RewritingClassLoader(javaClass.classLoader, jars = testJars(name))
+            val probe = loader.loadClass(TailProbe::class.java.name).getDeclaredConstructor().newInstance() as Runnable
+            probe.run()
+        }
+    }
+
+    class TailProbe : Runnable {
+        override fun run() {
+            val prefix = CaptureBudget.BASE
+            val cap = prefix + 8192 + 21
+            val body = ByteArray(prefix + 3 * 8192 + 5) { (it % 251).toByte() }
+            val capture = BoundedCapture(cap, body.size.toLong())
+            val field = BoundedCapture::class.java.getDeclaredField("readCursor").apply { isAccessible = true }
+            // Shift the first segment so the next append starts three bytes before a boundary.
+            val source = Buffer().write(ByteArray(8189)).write(body, 0, prefix)
+            source.skip(8189)
+            capture.take(source, 0, prefix.toLong())
+            assertNull(field.get(capture), "no cursor for the default prefix")
+            var offset = prefix
+            var previous: Buffer.UnsafeCursor? = null
+            for (n in listOf(3, 1, 3 * 8192, 1)) {
+                source.write(body, offset, n)
+                capture.take(source, offset.toLong(), n.toLong())
+                offset += n
+                assertEquals(offset.toLong(), source.size)
+                assertEquals(offset.toLong(), capture.total)
+                assertEquals(minOf(offset, cap), capture.kept)
+                val cursor = assertNotNull(field.get(capture) as Buffer.UnsafeCursor?)
+                if (previous != null) assertSame(previous, cursor)
+                assertFalse(cursor.readWrite)
+                assertNull(cursor.buffer)
+                assertNull(cursor.data)
+                previous = cursor
+            }
+            assertContentEquals(body, source.readByteArray())
+            assertTrue(capture.freeze())
+            assertTrue(capture.truncated)
+            assertEquals(cap, capture.held)
+            assertContentEquals(body.copyOf(cap), capture.bytes())
+        }
+    }
+
+    @Test
+    fun aShortGrantWithinAnAppendedChunkStillCountsTheWholeChunk() {
+        val prefix = CaptureBudget.BASE
+        val body = ByteArray(prefix + 20_000) { (it % 251).toByte() }
+        val busy = CaptureBudget(this)
+        val capture = BoundedCapture(body.size)
+        try {
+            val occupied = CaptureBudget.capacity - 37
+            assertEquals(occupied, busy.allow(prefix, occupied))
+            val source = Buffer().write(body, 0, prefix)
+            capture.take(source, 0, prefix.toLong())
+            source.write(body, prefix, 20_000)
+            capture.take(source, prefix.toLong(), 20_000)
+            assertEquals(0, busy.allow(prefix, 1))
+            assertEquals(prefix + 37, capture.held)
+            assertEquals(body.size.toLong(), capture.total)
+            assertTrue(capture.truncated)
+            assertTrue(capture.freeze())
+            assertEquals(37, busy.allow(prefix, 37))
+            assertContentEquals(body.copyOf(prefix + 37), capture.bytes())
+            assertContentEquals(body, source.readByteArray())
+        } finally {
+            capture.freeze()
+            busy.release()
+        }
+    }
+
+    @Test
+    fun lateRangesKeepOkioBoundsChecksAndRespectReplayAndFreeze() {
+        val offset = CaptureBudget.BASE.toLong()
+        val source = Buffer().write(ByteArray(CaptureBudget.BASE)).writeUtf8("abcdef")
+        for (replay in listOf(false, true)) {
+            val capture = BoundedCapture(32)
+            assertFailsWith<ArrayIndexOutOfBoundsException> { capture.take(source, offset, 7) }
+            capture.take(source, offset, 2) // an interior range
+            capture.take(source, offset + 2, 4)
+            if (replay) capture.replay() else assertTrue(capture.freeze())
+            capture.take(source, offset, 6)
+            assertEquals(6L, capture.total)
+            assertEquals(replay, capture.truncated)
+            assertContentEquals("abcdef".encodeToByteArray(), capture.bytes())
+        }
+    }
+
+    @Test
     fun aChunkedBodyOfExactlyTheCapIsWholeUntilOneByteMore() {
         val cap = 64 * 1024
         val body = ByteArray(cap + 1) { (it % 251).toByte() }
@@ -341,24 +457,27 @@ class BoundedCaptureTest {
     @Test
     fun aFreezeOnAnotherThreadSeesEveryTakeBeforeItAndNoneAfter() {
         // A reader keeps taking while a second thread ends the record (a disconnect mid-read).
-        repeat(50) {
+        val chunk = ByteArray(100) { 'x'.code.toByte() }
+        val source = Buffer().write(ByteArray(CaptureBudget.BASE)).write(chunk)
+        repeat(50) { round ->
             val capture = BoundedCapture(64 * 1024)
-            val chunk = ByteArray(100) { 'x'.code.toByte() }
             val taken = CountDownLatch(20)
             val stop = AtomicBoolean(false)
             val reader = thread {
                 while (!stop.get()) {
-                    capture.take(chunk, 0, chunk.size)
+                    if (round % 2 == 0) capture.take(chunk, 0, chunk.size)
+                    else capture.take(source, CaptureBudget.BASE.toLong(), chunk.size.toLong())
                     taken.countDown()
                 }
             }
-            taken.await()
+            val reached = taken.await(5, TimeUnit.SECONDS)
             assertTrue(capture.freeze())
             val kept = capture.kept
             val total = capture.total
             val bytes = capture.bytes()
             stop.set(true)
             reader.join()
+            assertTrue(reached, "reader stopped before the first 20 takes")
             assertEquals(kept, bytes.size)
             assertTrue(bytes.all { it == 'x'.code.toByte() }, "no zero-filled tail")
             assertEquals(minOf(total, 64L * 1024).toInt(), kept, "count and bytes agree")
