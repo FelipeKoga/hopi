@@ -213,6 +213,40 @@ class ScriptedBridgeTest {
     }
 
     @Test
+    fun eventsTailWithACursorRequestsOnlyStatusBeforeReplayingFromThatCursor() {
+        val status = """{"type":"analytics","held":2,"evicted":40,"dropped":1,"limit":2}"""
+        for (since in listOf(0, 41)) {
+            val requests = CopyOnWriteArrayList<String>()
+            val event = """{"type":"event","seq":${if (since == 0) 41 else 42},"time":1,"provider":"app","name":"view"}"""
+            val file = bridge(
+                """{"type":"hello","protocol":1,"app":"$APP","platform":"jvm","analytics":true}""",
+                requests = 1,
+            ) { request ->
+                requests += request
+                if (requests.size == 1) status + "\n" + """{"type":"end"}""" else event
+            }
+            val run = runCapturing(
+                "events", "tail", "--since", "$since", "--max", "1", "--duration", "5s",
+                "--provider", "app", "--name", "view", "--json", "--bridge-file", file,
+            )
+            assertEquals(ExitCode.OK, run.exitCode, run.toString())
+            assertEquals(
+                listOf(
+                    """{"cmd":"events.list","since":${Long.MAX_VALUE},"limit":1}""",
+                    """{"cmd":"events.tail","since":$since,"provider":"app","name":"view"}""",
+                ),
+                requests.toList(),
+            )
+            assertEquals("$event\n", run.stdout)
+            assertEquals(
+                "hopi: 40 older events left the ring (it keeps the newest 2)\n" +
+                    "hopi: 1 event dropped before it was stored (the queue was full)\n",
+                run.stderr,
+            )
+        }
+    }
+
+    @Test
     fun tailFullBodiesOnAnAppWithoutThemIsUnsupportedAndSendsNothing() {
         // hello without "fullBodies": the CLI sends only hello, then stops with exit 4.
         val run = runCapturing("tail", "--since", "0", "--bridge-file", bridge(hello(), requests = 1), "--json", "--full-bodies")
