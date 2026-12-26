@@ -90,6 +90,9 @@ scripts/central-release.sh --dry-run   # builds and lists the bundle; no network
 The [GitHub installation](GUIDE.md#from-github-releases) uses `hopi-maven-<hopi.version>.zip`.
 From the matching checkout, use Python 3 with either the outputs of a successful macOS
 `:checkPublication` or the extracted `publication-repos` artifact from CI for the same commit.
+Use a push or manual CI run for this artifact. Pull requests upload `consumer-repos` for
+the compatibility matrix after validating the full publication. That artifact omits the
+javadoc jars and their checksums. To package a PR revision, run CI manually on its branch.
 Pass the directory containing both `build/publication-check` and `gradle-plugin/build/functional-repo`.
 
 ```bash
