@@ -70,6 +70,29 @@ final class AuditTests: XCTestCase {
         XCTAssertEqual(named.resourceId, "dev.koga.hopi.sample:id/ok")
     }
 
+    func testManyStaleFindingsKeepDirectMatchesAndFallBackInTreeOrder() {
+        func node(_ id: Int, _ name: String, _ bounds: [Int]) -> A11yNode {
+            A11yNode(id: id, parent: -1, depth: 0, className: name, bounds: bounds,
+                     text: nil, description: nil, hint: nil, resourceId: nil, flags: [])
+        }
+        func finding(_ id: Int?, _ name: String, _ bounds: [Int]) -> A11yFinding {
+            A11yFinding(check: "touchTarget", severity: "warning", message: "small", node: id,
+                        className: name, bounds: bounds, resourceId: nil, text: nil,
+                        description: nil, hint: nil, path: "")
+        }
+        let top = [0, 0, 30, 30], bottom = [0, 30, 30, 60]
+        let tree = [node(0, "View", top), node(1, "Button", top), node(2, "Button", top), node(3, "Button", bottom)]
+        let batch = [finding(0, "Button", top), finding(2, "Button", top), finding(nil, "Button", bottom),
+                     finding(99, "View", top), finding(3, "Button", top), finding(-1, "View", bottom)]
+        let expected: [Int?] = [1, 2, 3, 0, 1, nil]
+        // Exercise the same matches with a few fallbacks and with enough to index the tree.
+        for copies in [1, 8] {
+            let findings = Array(repeating: batch, count: copies).flatMap { $0 }
+            XCTAssertEqual(AccessibilitySession.nodes(for: findings, in: tree),
+                           Array(repeating: expected, count: copies).flatMap { $0 })
+        }
+    }
+
     func testTheShortIdDropsOnlyAndroidsPackage() throws {
         func shortId(_ id: String?) throws -> String? {
             let field = id.map { #","resourceId":"\#($0)""# } ?? ""
