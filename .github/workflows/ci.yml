@@ -93,8 +93,12 @@ jobs:
           retention-days: 14
           overwrite: true
 
-  compat:
+  compat-matrix:
     needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [floor, current]
     runs-on: ${{ vars.HOPI_RUNNER || 'xcode-27' }}
     timeout-minutes: 120
     steps:
@@ -118,6 +122,7 @@ jobs:
       # functionalTestFloor and compat/android build at compileSdk 34, with build tools 34.0.0 on AGP
       # 8.0.2; the image starts at android-35 and build-tools 35.0.0.
       - name: Install the floor's Android SDK packages
+        if: matrix.stack == 'floor'
         run: |
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           (yes || true) | "$sdkmanager" --licenses > /dev/null
@@ -129,19 +134,32 @@ jobs:
           path: ${{ github.workspace }}
       # Then stops the daemon, so that compat/run.sh's builds (--no-daemon) have the memory to themselves.
       - name: Plugin TestKit tests on the floor
+        if: matrix.stack == 'floor'
         run: |
           ./gradlew :gradle-plugin:hopi-gradle-plugin:functionalTestFloor
           ./gradlew --stop
       - name: Consumer matrix
-        run: compat/run.sh
+        run: compat/run.sh "${{ matrix.stack }}"
       - name: Upload the compat logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: compat-logs
+          name: compat-logs-${{ matrix.stack }}
           path: |
             build/compat/*.log
             gradle-plugin/hopi-gradle-plugin/build/reports/
           if-no-files-found: ignore
           retention-days: 14
           overwrite: true
+
+  # Keep the compatibility result under the existing check name.
+  compat:
+    needs: compat-matrix
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require both toolchains to pass
+        env:
+          MATRIX_RESULT: ${{ needs.compat-matrix.result }}
+        run: test "$MATRIX_RESULT" = success
