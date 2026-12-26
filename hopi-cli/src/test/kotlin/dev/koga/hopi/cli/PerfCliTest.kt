@@ -7,6 +7,7 @@ import dev.koga.hopi.core.perf.PerfHook
 import dev.koga.hopi.core.perf.PerfMonitor
 import dev.koga.hopi.core.perf.PerfOwner
 import dev.koga.hopi.core.store.HopiStore
+import dev.koga.hopi.fake.FakePerfController
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
@@ -20,7 +21,6 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -44,14 +44,6 @@ class PerfCliTest {
         PerfHook.reset()
         bridge.close()
         root.toFile().deleteRecursively()
-    }
-
-    private fun parse(vararg argv: String): CliArgs = assertIs<Invocation.Run>(parseInvocation(argv.toList())).args
-
-    private fun usage(vararg argv: String): String {
-        val failure = assertFailsWith<CliException> { parseInvocation(argv.toList()) }
-        assertEquals(ExitCode.USAGE, failure.exitCode)
-        return failure.message.orEmpty()
     }
 
     private fun startError(vararg argv: String): String =
@@ -227,7 +219,7 @@ class PerfCliTest {
         app.hang(500)
         val lines = LinkedBlockingQueue<String>()
         var exit = -1
-        val runner = thread(name = "test-perf-tail") { exit = cli("perf", "tail", "--since", "0", "--samples", "--start", "cpu", stdout = LineSink(lines)).exitCode }
+        val runner = thread(name = "test-perf-tail") { exit = cli("perf", "tail", "--since", "0", "--samples", "--start", "cpu", stdout = LineSink(lines::put)).exitCode }
         fun next(): String = assertNotNull(lines.poll(10, TimeUnit.SECONDS), "no line")
         assertTrue(next().startsWith("jvm · remote control on"))
         val status = generateSequence { next() }.takeWhile { !it.startsWith("#") }.toList()
@@ -244,19 +236,6 @@ class PerfCliTest {
         while (app.held(PerfMonitor.CPU)) {
             check(System.nanoTime() < deadline) { "the tail's monitor was never released" }
             Thread.sleep(10)
-        }
-    }
-
-    private class LineSink(private val lines: LinkedBlockingQueue<String>) : OutputStream() {
-        private val pending = ByteArrayOutputStream()
-
-        override fun write(b: Int) {
-            if (b == '\n'.code) {
-                lines.put(pending.toString(Charsets.UTF_8))
-                pending.reset()
-            } else {
-                pending.write(b)
-            }
         }
     }
 

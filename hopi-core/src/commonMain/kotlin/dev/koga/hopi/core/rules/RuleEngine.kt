@@ -7,6 +7,7 @@ import kotlin.concurrent.atomics.incrementAndFetch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * What the sources read once per request ([RuleEngine.state]): immutable, [EMPTY] when no enabled,
@@ -70,7 +71,6 @@ public object RuleEngine {
     }
 
     private val book = AtomicReference(Book(emptyList(), revision = 0, RuleState.EMPTY))
-    private val published = AtomicReference(RuleState.EMPTY)
     private val nextRuleId = AtomicLong(0)
     private val listeners = AtomicReference<List<(RuleState) -> Unit>>(emptyList())
     private val _revision = MutableStateFlow(0L)
@@ -80,7 +80,7 @@ public object RuleEngine {
     private val recorders = AtomicLong(0)
 
     /** The current state: one volatile read. Compare with [RuleState.EMPTY] by reference. */
-    public val state: RuleState get() = published.load()
+    public val state: RuleState get() = book.load().state
 
     /** The book's revision, bumped by every change of the rule set (exhaustion included); for UIs while they are shown. */
     public val revision: StateFlow<Long> = _revision.asStateFlow()
@@ -176,7 +176,7 @@ public object RuleEngine {
     public fun get(id: Long): RuleInfo? = book.load().entries.firstOrNull { it.id == id }?.let(::info)
 
     /**
-     * Calls [listener] after every publish with the new state, on the mutating thread (a claiming
+     * Calls [listener] after every publish with the current state, on the mutating thread (a claiming
      * request's thread for an exhaustion): it must return at once and never throw. Returns the
      * function that removes it.
      */
@@ -196,7 +196,6 @@ public object RuleEngine {
 
     /** Republishes when the published state still offers rule [id] (an exhausted rule refused a claim). */
     internal fun republishIfPublished(id: Long) {
-        val state = published.load()
         if (state.bySource.any { rules -> rules.any { it.id == id } }) republishAfterExhaustion()
     }
 
@@ -224,28 +223,19 @@ public object RuleEngine {
             val revision = current.revision + 1
             val next = Book(result.entries, revision, compile(result.entries, revision))
             if (book.compareAndSet(current, next)) {
-                publish()
+                notifyChange(revision)
                 return null
             }
         }
     }
 
-    /**
-     * Publishes the book's state. Two mutators may finish out of order, so each publishes whatever
-     * the book holds and repeats while the book changed under it: the last store is always the
-     * newest book's state.
-     */
-    private fun publish() {
-        var current: Book
-        do {
-            current = book.load()
-            published.store(current.state)
-        } while (book.load() !== current)
-        _revision.value = current.revision
+    private fun notifyChange(revision: Long) {
+        // The CAS already published the state. Writers can reach this point out of order.
+        _revision.update { maxOf(it, revision) }
         // Called by name, not as a listener: there is nothing to register. A start with no saved
         // file attaches RulePersistence without loading this object; a restore loads it.
         RulePersistence.changed()
-        for (listener in listeners.load()) listener(current.state)
+        for (listener in listeners.load()) listener(state)
     }
 
     private fun compile(entries: List<Entry>, revision: Long): RuleState {

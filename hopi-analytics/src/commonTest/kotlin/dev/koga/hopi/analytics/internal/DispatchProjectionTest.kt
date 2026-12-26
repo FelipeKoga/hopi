@@ -13,7 +13,7 @@ import kotlin.time.TestTimeSource
 
 class DispatchProjectionTest {
     private fun event(params: Map<*, *>, fields: String, name: String = "purchase", keys: List<String> = emptyList()): AnalyticsEvent =
-        assertNotNull(DispatchProjection(keys).event(name, params, fields, 7))
+        assertNotNull(DispatchProjection(keys, TestTimeSource()).event(name, params, fields, 7))
 
     private fun appEvent(params: Map<*, *>, keys: List<String> = emptyList(), clock: TestTimeSource = TestTimeSource()): AnalyticsEvent =
         assertNotNull(DispatchProjection(keys, clock).event("purchase", params, fields = null, timeMs = 7))
@@ -111,6 +111,7 @@ class DispatchProjectionTest {
         val event = event(params, "value,password,access_token")
         assertEquals(mapOf<String, Any?>("value" to 1L, "password" to "<redacted>"), event.params)
         assertEquals(listOf("value"), params.valuesRead)
+        assertFalse(event.partial)
     }
 
     @Test
@@ -165,7 +166,7 @@ class DispatchProjectionTest {
 
     @Test
     fun eachListIsAppliedAlsoWhenTheyAlternate() {
-        val projection = DispatchProjection(emptyList())
+        val projection = DispatchProjection(emptyList(), TestTimeSource())
         val params = mapOf("value" to 1, "api.key.v" to "secret", "email" to "a@b.c")
         repeat(2) {
             assertEquals(mapOf<String, Any?>("value" to 1L), projection.event("n", params, "value", 7)?.params)

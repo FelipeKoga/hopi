@@ -91,6 +91,80 @@ final class ReconnectTests: XCTestCase {
     }
 
     @MainActor
+    func testClearRequiresSuccessAndACursorAndKeepsNewerRequests() async throws {
+        let stream = Bridge(), commands = Bridge()
+        let session = attached(stream, commands)
+        func transaction(_ id: Int) {
+            stream.reply(#"{"type":"transaction","id":\#(id),"method":"GET","url":"u","reqBytes":0,"resBytes":0,"state":"pending"}"#)
+        }
+        func clear(_ reply: String) async throws {
+            let sent = commands.sent.count
+            let request = Task { await session.clear() }
+            try await until("clear opens the command connection") { commands.sent.count > sent }
+            if sent == 0 { commands.hello() }
+            XCTAssertEqual(commands.commands.last, "clear")
+            commands.reply(reply)
+            await request.value
+        }
+
+        transaction(17)
+        for reply in [#"{"type":"ok"}"#, #"{"type":"error","message":"oops"}"#,
+                      #"{"type":"error","through":17}"#, #"{"type":"ok","through":null}"#] {
+            try await clear(reply)
+            XCTAssertEqual(session.transactions.map(\.id), [17], reply)
+        }
+        transaction(18)
+        XCTAssertEqual(session.transactions.map(\.id), [17, 18])
+        try await clear(#"{"type":"ok","through":17}"#)
+        transaction(17)
+        transaction(19)
+        XCTAssertEqual(session.transactions.map(\.id), [18, 19])
+    }
+
+    @MainActor
+    func testLogsAndEventsRequireAClearedCountInsteadOfACursor() async throws {
+        let commands = Bridge()
+        let session = attached(Bridge(), commands)
+        for command in ["events.clear", "logs.clear"] {
+            for (reply, expected) in [(#"{"type":"ok","cleared":0}"#, true), (#"{"type":"ok","cleared":3}"#, true),
+                                      (#"{"type":"ok","through":3}"#, false), (#"{"type":"error","cleared":3}"#, false)] {
+                let sent = commands.sent.count
+                let request = Task {
+                    if command == "events.clear" { return await session.clearEvents() }
+                    return await session.clearLogs()
+                }
+                try await until(command) { commands.sent.count > sent }
+                if sent == 0 { commands.hello() }
+                XCTAssertEqual(commands.commands.last, command)
+                commands.reply(reply)
+                let confirmed = await request.value
+                XCTAssertEqual(confirmed, expected, reply)
+            }
+        }
+    }
+
+    @MainActor
+    func testJankyChartAlreadyIncludesFrozenFrames() {
+        let session = PerfSession(target: target(.android, "test"))
+        for (sec, slow, janky, frozen) in [(1, 1, 0, 0), (2, 1, 1, 1), (3, 7, 5, 3)] {
+            let line = #"{"type":"perf.frames","sec":\#(sec),"frames":10,"slow":\#(slow),"janky":\#(janky),"frozen":\#(frozen)}"#
+            session.line(Data(line.utf8))
+        }
+        XCTAssertEqual(session.janky.map(\.value), [0, 1, 5])
+    }
+
+    @MainActor
+    func testMemoryEventsKeepNumericTextAndNullLevels() {
+        let session = PerfSession(target: target(.android, "test"))
+        for (seq, signal, level) in [(1, "trim", "20"), (2, "trim", #""40""#), (3, "low", "null")] {
+            let line = #"{"type":"perf.event","kind":"memory","seq":\#(seq),"at":42,"event":"\#(signal)","level":\#(level)}"#
+            session.line(Data(line.utf8))
+        }
+        XCTAssertEqual(session.events.map(\.event), ["low", "trim", "trim"])
+        XCTAssertEqual(session.events.map { $0.level?.text }, [nil, "40", "20"])
+    }
+
+    @MainActor
     func testFullBodiesRequiresOptInAndConfirmationOnTheVerifiedCommandConnection() {
         let stream = Bridge(), commands = Bridge()
         let session = attached(stream, commands)
@@ -183,6 +257,61 @@ final class ReconnectTests: XCTestCase {
             let next = attached(replacement, Bridge())
             XCTAssertFalse(next.fullBodies)
             XCTAssertEqual(replacement.commands, ["hello", "tail"])
+        }
+    }
+
+    private func ruleLine(_ id: Int, _ label: String) -> String {
+        #"{"type":"rule","id":\#(id),"label":"\#(label)","enabled":true,"priority":0,"hits":0,"exhausted":false,"match":{"shorthand":"GET /items"},"fail":"timeout","unsupported":[]}"#
+    }
+
+    @MainActor
+    func testRuleRemovalKeepsTheSentinelAndConcurrentAddition() async throws {
+        let commands = Bridge()
+        let session = attached(Bridge(), commands)
+        let owned = try JSONDecoder().decode(Rule.self, from: Data(ruleLine(2, "mine").utf8))
+        let removal = Task { try await session.removeRule(owned) }
+        try await until("command connection") { !commands.sent.isEmpty }
+        commands.hello()
+        XCTAssertEqual(commands.commands, ["hello", "rules.list"])
+        commands.reply(ruleLine(1, "sentinel"))
+        commands.reply(ruleLine(2, "mine"))
+        commands.reply(ruleLine(3, "concurrent"))
+        commands.reply(#"{"type":"end"}"#)
+        try await until("remove one") { commands.commands.last == "rules.remove" }
+        XCTAssertEqual(commands.commands, ["hello", "rules.list", "rules.remove"])
+        XCTAssertEqual(commands.sent.last?["id"] as? Int64, 2)
+        commands.reply(#"{"type":"ok"}"#)
+        try await removal.value
+    }
+
+    @MainActor
+    func testRuleRemovalRejectsReusedIDsAndDisconnectionAfterListing() async throws {
+        let owned = try JSONDecoder().decode(Rule.self, from: Data(ruleLine(2, "mine").utf8))
+        for disconnect in [false, true] {
+            let stream = Bridge(), commands = Bridge(), replacement = Bridge()
+            var connections = [stream, commands, replacement]
+            let session = Session(target: target(.android, "test")) { _ in connections.removeFirst() }
+            session.start()
+            stream.hello()
+            var refusal: String?
+            let removal = Task {
+                do { try await session.removeRule(owned) }
+                catch let error as WireError { refusal = error.code }
+            }
+            try await until("command connection") { !commands.sent.isEmpty }
+            commands.hello()
+            commands.reply(ruleLine(2, disconnect ? "mine" : "sentinel"))
+            commands.reply(#"{"type":"end"}"#)
+            // Drop the socket before the suspended removal gets to run again.
+            if disconnect { commands.disconnect() }
+            try await until("reject the stale selection") {
+                refusal != nil || !replacement.sent.isEmpty || commands.commands.last == "rules.remove"
+            }
+            session.stop() // Unblock any unexpected request so a regression fails instead of hanging.
+            try await removal.value
+            XCTAssertEqual(refusal, disconnect ? "GONE" : "NOT_FOUND")
+            XCTAssertEqual(commands.commands, ["hello", "rules.list"])
+            XCTAssertTrue(replacement.sent.isEmpty)
         }
     }
 

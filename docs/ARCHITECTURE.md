@@ -1491,8 +1491,9 @@ design, the reasons and the rejected alternatives are in `docs/design/rules.md`;
 contract.
 
 **Engine** (`dev.koga.hopi.core.rules`, all `@HopiInternalApi`). `RuleEngine` holds the rules as
-added and their compiled form in one immutable `RuleState` behind one atomic reference; a mutation
-copies, validates, compiles and publishes with a compare-and-set loop. `RuleState.EMPTY` is
+added, the revision and the compiled `RuleState` in one immutable book behind one atomic reference.
+A mutation publishes all three with a single compare-and-set. Revision notifications only advance,
+even when concurrent writers finish out of order. `RuleState.EMPTY` is
 published whenever no enabled, unexhausted rule exists, so a recorder's
 whole cost without rules is one volatile read and one reference comparison
 (`if (state === RuleState.EMPTY)`). At publish each source gets only the rules it can apply
@@ -2694,7 +2695,12 @@ timeout fires; `/items` keeps created items in memory until it exits and answers
 an item; `/giant?mb=N&shape=S&chunked=0|1` generates about N MiB of JSON while sending it, with
 a Content-Length computed in advance or chunked; `POST /sink` reads and drops a body of any size; `/redirect?to=/path&code=302` redirects to a path on
 the same server only)
-and logs every request as one JSON line on stdout. The Android emulator reaches it with
+and logs every request as one JSON line on stdout. The log and echo mask credential headers and
+query/form fields, and withhold unstructured bodies and JSON containing credential fields. Use only
+synthetic data. For `X-Hopi-Verify` requests the log also includes a keyed comparison tag over the
+original target, headers and body (except the discarded upload to `/sink`).
+Run both sides of the A/B check against the same server process,
+which holds the temporary key in memory. The Android emulator reaches it with
 `adb reverse tcp:8765 tcp:8765`; the iOS simulator shares the host's loopback, so it needs nothing.
 The Android debug build's network security config allows cleartext to `127.0.0.1` only. Nothing
 reaches an external network.

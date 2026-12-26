@@ -1,4 +1,4 @@
-package dev.koga.hopi.connect
+package dev.koga.hopi.fake
 
 import dev.koga.hopi.core.perf.CpuSample
 import dev.koga.hopi.core.perf.HangEvent

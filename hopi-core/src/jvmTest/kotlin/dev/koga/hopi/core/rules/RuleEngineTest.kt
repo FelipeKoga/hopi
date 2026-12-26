@@ -178,14 +178,37 @@ class RuleEngineTest {
     }
 
     @Test
+    fun laterListenersSeeTheCurrentStateAfterAReentrantRemoval() {
+        val seen = mutableListOf<RuleState>()
+        val stopRemoving = RuleEngine.addListener { if (it !== RuleState.EMPTY) RuleEngine.clear() }
+        val stopObserving = RuleEngine.addListener { seen.add(it) }
+        try {
+            add(mock("*/users/*"))
+            assertEquals(listOf(RuleState.EMPTY, RuleState.EMPTY), seen)
+        } finally {
+            stopObserving()
+            stopRemoving()
+        }
+    }
+
+    @Test
     fun readersNeverSeeAHalfBuiltSetWhileRulesChange() {
+        // Keep EMPTY (which always has revision 0) out of the monotonicity check.
+        val sentinel = add(mock("*/sentinel")).id
+        val initialRevision = RuleEngine.revision.value
         val stop = AtomicBoolean(false)
         val bad = AtomicInteger()
         val readers = (1..8).map {
             thread {
                 val req = request()
+                var lastState = initialRevision
+                var lastNotice = initialRevision
                 while (!stop.get()) {
                     val s = RuleEngine.state
+                    val notice = RuleEngine.revision.value
+                    if (s.revision < lastState || notice < lastNotice) bad.incrementAndGet()
+                    lastState = s.revision
+                    lastNotice = notice
                     // Every published state has the same rules in every source (all rules name every source).
                     val sizes = s.bySource.map { it.size }.toSet()
                     if (sizes.size > 1) bad.incrementAndGet()
@@ -205,6 +228,9 @@ class RuleEngineTest {
         stop.set(true)
         readers.forEach { it.join() }
         assertEquals(0, bad.get())
+        assertEquals(initialRevision + 4 * 300 * 2, RuleEngine.state.revision)
+        assertEquals(RuleEngine.state.revision, RuleEngine.revision.value)
+        assertTrue(RuleEngine.remove(sentinel))
         assertSame(RuleState.EMPTY, RuleEngine.state)
         assertEquals(0, RuleEngine.list().size)
     }

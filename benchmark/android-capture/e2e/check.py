@@ -196,7 +196,7 @@ def main():
             if body_bytes(req) != REQUEST_BODIES[name] or req["truncated"]:
                 problems.append(f"request body {body_bytes(req)[:60]!r}")
             if header(r["request"]["headers"], "Authorization") != "<redacted>":
-                problems.append(f"Authorization {header(r['request']['headers'], 'Authorization')!r}")
+                problems.append("Authorization missing or not redacted")
         if name.endswith("post-1mb"):
             if not (req and req["truncated"] and body_bytes(req) == PATTERN_1MB[:CAP] and req["totalBytes"] == len(PATTERN_1MB)):
                 problems.append(f"1 MB request body: {req and (req['capturedBytes'], req['totalBytes'], req['truncated'])}")
@@ -218,7 +218,9 @@ def main():
     # Nothing re-sent and nothing changed on the wire: the server saw the same requests, with the
     # same headers and bodies, from both builds.
     def wire(path):
-        return Counter((s["method"], s["path"], tuple((k.lower(), v) for k, v in s["headers"]), s["body"]) for s in ndjson(path))
+        # The same dev server signs tagged requests before masking them. Older logs lack wireTag.
+        return Counter((s["method"], s["path"], tuple((k.lower(), v) for k, v in s["headers"]),
+                        s["body"], s.get("wireTag")) for s in ndjson(path))
     c_srv, n_srv = wire(os.path.join(run, "capture-server.ndjson")), wire(os.path.join(run, "nohopi-server.ndjson"))
     check("the server saw the same requests (method, path, headers, body) from the capture and the nohopi build",
           c_srv == n_srv and len(c_srv) > 0,

@@ -375,6 +375,16 @@ class CliBridgeTest {
     }
 
     @Test
+    fun exportRejectsJsonWithAStructuredUsageErrorBeforeWriting() {
+        val target = root.resolve("session.har")
+        val run = cli("export", "--bridge-file", bridgeFile, "--output", target.toString(), "--json")
+        assertEquals(ExitCode.USAGE, run.exitCode)
+        assertEquals("", run.stdout)
+        assertFalse(Files.exists(target))
+        assertEquals(parse("""{"type":"error","exit":1,"code":"usage","message":"export does not take --json"}"""), parse(run.stderr))
+    }
+
+    @Test
     fun outputPublishesTheSameBytesAsStdoutAndReplacesPublicFilesPrivately() {
         postUser()
         val target = root.resolve("session")
@@ -643,7 +653,7 @@ class CliBridgeTest {
         val tail = thread(name = "test-tail") {
             exit = runCli(
                 listOf("tail", "--since", "0", "--bridge-file", bridgeFile, "--json"),
-                CliEnvironment(stdout = LineSink(lines), stderr = stderr, shutdownHooks = RecordingShutdownHooks()),
+                CliEnvironment(stdout = LineSink(lines::put), stderr = stderr, shutdownHooks = RecordingShutdownHooks()),
             )
         }
         val backlog = parse(assertNotNull(lines.poll(10, TimeUnit.SECONDS), "no backlog line"))
@@ -674,7 +684,7 @@ class CliBridgeTest {
         val tail = thread(name = "test-tail") {
             runCli(
                 listOf("tail", "--since", "0", "--bridge-file", bridgeFile, "--json", "--full-bodies"),
-                CliEnvironment(stdout = LineSink(lines), stderr = ByteArrayOutputStream(), shutdownHooks = RecordingShutdownHooks()),
+                CliEnvironment(stdout = LineSink(lines::put), stderr = ByteArrayOutputStream(), shutdownHooks = RecordingShutdownHooks()),
             )
         }
         // The first line is the backlog, not capture.set's answer.
@@ -698,7 +708,7 @@ class CliBridgeTest {
         val tail = thread(name = "test-tail") {
             runCli(
                 listOf("tail", "--since", "0", "--bridge-file", bridgeFile),
-                CliEnvironment(stdout = LineSink(lines), stderr = ByteArrayOutputStream(), shutdownHooks = RecordingShutdownHooks()),
+                CliEnvironment(stdout = LineSink(lines::put), stderr = ByteArrayOutputStream(), shutdownHooks = RecordingShutdownHooks()),
             )
         }
         val header = assertNotNull(lines.poll(10, TimeUnit.SECONDS))
@@ -804,24 +814,6 @@ class CliBridgeTest {
         assertNoControlCharacters(run.stdout)
         assertEquals(CONTROL_CHARACTERS_WARNING, run.lines.first())
         assertTrue("--data-raw 'a\\u001b]52;c;" in run.stdout, run.stdout)
-    }
-
-    /** Collects stdout line by line as the CLI flushes it. */
-    private class LineSink(private val lines: LinkedBlockingQueue<String>) : OutputStream() {
-        private val pending = ByteArrayOutputStream()
-
-        override fun write(b: Int) {
-            if (b == '\n'.code) {
-                lines.put(pending.toString(Charsets.UTF_8))
-                pending.reset()
-            } else {
-                pending.write(b)
-            }
-        }
-
-        override fun write(b: ByteArray, off: Int, len: Int) {
-            for (i in off until off + len) write(b[i].toInt())
-        }
     }
 
     companion object {

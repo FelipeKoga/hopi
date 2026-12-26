@@ -22,7 +22,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
@@ -49,14 +48,6 @@ class RuleCliTest {
         RuleEngine.resetForTests()
         bridge.close()
         root.toFile().deleteRecursively()
-    }
-
-    private fun parse(vararg argv: String): CliArgs = assertIs<Invocation.Run>(parseInvocation(argv.toList())).args
-
-    private fun usage(vararg argv: String): String {
-        val failure = assertFailsWith<CliException> { parseInvocation(argv.toList()) }
-        assertEquals(ExitCode.USAGE, failure.exitCode)
-        return failure.message.orEmpty()
     }
 
     private fun cli(vararg argv: String, stdin: ByteArray = ByteArray(0)): CliRun {
@@ -293,9 +284,30 @@ class RuleCliTest {
         assertEquals(ExitCode.OK, cli("rules", "set", id.toString(), "--times", "none").exitCode)
         assertEquals(null, RuleEngine.get(id)?.spec?.times)
         assertEquals(7, RuleEngine.get(id)?.spec?.priority)
-        assertTrue("needs --times" in cli("rules", "set", id.toString()).stderr)
-        assertTrue("--times must be" in cli("rules", "set", id.toString(), "--times", "0").stderr)
-        assertEquals(ExitCode.NOT_FOUND, cli("rules", "set", "999", "--priority", "1").exitCode)
+    }
+
+    @Test
+    fun rulesSetValidatesBeforeConnecting() {
+        fun invalid(vararg flags: String): String {
+            val run = runCapturing("rules", "set", "1", *flags, "--bridge-file", root.resolve("missing").toString())
+            assertEquals(ExitCode.USAGE, run.exitCode, run.stderr)
+            return run.stderr
+        }
+        assertTrue("needs --times" in invalid())
+        assertTrue("--times must be" in invalid("--times", "0"))
+        assertTrue("--priority must be" in invalid("--times", "none", "--priority", "x"))
+    }
+
+    @Test
+    fun rulesSetReportsUpdatesInArgumentOrderAndStopsAtTheFirstMissingId() {
+        for (path in listOf("/a", "/b", "/c")) cli("mock", "add", "--match", path, "--status", "500")
+        val (a, b, c) = RuleEngine.list().map { it.id }
+        val missing = c + 1
+        val run = cli("rules", "set", "$b", "$a", "$missing", "$c", "--priority", "7", "--json")
+        assertEquals(ExitCode.NOT_FOUND, run.exitCode, run.toString())
+        assertEquals("rule $missing not found (hopi rules ls shows the rules)", json(run.stderr)["message"]?.jsonPrimitive?.content)
+        assertEquals(listOf(b, a), run.lines.map { json(it)["id"]!!.jsonPrimitive.content.toLong() })
+        assertEquals(listOf(7, 7, 0), listOf(a, b, c).map { RuleEngine.get(it)!!.spec.priority })
     }
 
     @Test

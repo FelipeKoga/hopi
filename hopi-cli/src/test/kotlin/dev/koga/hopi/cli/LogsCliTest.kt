@@ -1,6 +1,5 @@
 package dev.koga.hopi.cli
 
-import dev.koga.hopi.connect.CliException
 import dev.koga.hopi.connect.ExitCode
 import dev.koga.hopi.core.bridge.JvmAgentBridge
 import dev.koga.hopi.core.logs.LogEntry
@@ -12,15 +11,13 @@ import dev.koga.hopi.core.store.HopiStore
 import dev.koga.hopi.logs.HopiLogLevel
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -42,20 +39,11 @@ class LogsCliTest {
         root.toFile().deleteRecursively()
     }
 
-    private fun parse(vararg argv: String): CliArgs = assertIs<Invocation.Run>(parseInvocation(argv.toList())).args
-
-    private fun usage(vararg argv: String): String {
-        val failure = assertFailsWith<CliException> { parseInvocation(argv.toList()) }
-        assertEquals(ExitCode.USAGE, failure.exitCode)
-        return failure.message.orEmpty()
-    }
-
-    private fun cli(vararg argv: String): CliRun {
-        val stdout = ByteArrayOutputStream()
+    private fun cli(vararg argv: String, stdout: OutputStream = ByteArrayOutputStream()): CliRun {
         val stderr = ByteArrayOutputStream()
         val environment = CliEnvironment(stdout, stderr, FakeProcessRunner(), emptyMap(), "/home/test", isMac = false, isExecutable = { false }, RecordingShutdownHooks(), 10_000, ByteArrayInputStream(ByteArray(0)))
         val code = runCli(argv.toList() + listOf("--bridge-file", bridgeFile), environment)
-        return CliRun(code, stdout.toString(Charsets.UTF_8), stderr.toString(Charsets.UTF_8))
+        return CliRun(code, (stdout as? ByteArrayOutputStream)?.toString(Charsets.UTF_8).orEmpty(), stderr.toString(Charsets.UTF_8))
     }
 
     private fun registerLogs(maxEntries: Int = 1000): LogPipeline =
@@ -89,7 +77,7 @@ class LogsCliTest {
     }
 
     @Test
-    fun withoutTheRuntimeEveryCommandIsUnsupportedAndPrintsNothingToStdout() {
+    fun withoutTheRuntimeListIsUnsupportedAndPrintsNothingToStdout() {
         val run = cli("logs")
         assertEquals(ExitCode.UNSUPPORTED, run.exitCode)
         assertTrue("logs are absent" in run.stderr, run.stderr)
@@ -148,18 +136,22 @@ class LogsCliTest {
     }
 
     @Test
-    fun tailReplaysThenFollowsAndStopsAtMax() {
+    fun tailReplaysThenFollowsAndCountsOnlyGrepMatchesTowardsMax() {
         val logs = registerLogs()
-        logs.log("held")
-        val logger = thread(name = "logs-test-logger") {
-            Thread.sleep(300)
-            logs.log("noise")
-            logs.log("live")
+        logs.log("held match")
+        val seen = mutableListOf<Long>()
+        val sink = LineSink { line ->
+            seen += line.substringBefore("  ").toLong()
+            if (seen.size == 1) {
+                logs.log("noise")
+                logs.log("live MATCH")
+                logs.log("another match")
+                logs.log("match beyond the limit")
+            }
         }
-        val run = cli("logs", "tail", "--since", "0", "--grep", "e", "--max", "3", "--duration", "20s")
-        logger.join()
+        val run = cli("logs", "tail", "--since", "0", "--grep", "match", "--max", "3", "--duration", "20s", stdout = sink)
         assertEquals(ExitCode.OK, run.exitCode, run.stderr)
-        assertEquals(listOf(1L, 2L, 3L), run.seqs())
+        assertEquals(listOf(1L, 3L, 4L), seen)
     }
 
     @Test

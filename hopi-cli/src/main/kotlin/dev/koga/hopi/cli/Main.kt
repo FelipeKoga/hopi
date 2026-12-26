@@ -188,9 +188,9 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
             Command.RulesLs -> listRules()
             Command.RulesRm -> removeRules()
             Command.RulesClear -> clearRules()
-            Command.RulesEnable -> updateRules(enabled = true)
-            Command.RulesDisable -> updateRules(enabled = false)
-            Command.RulesReset -> updateRules(resetHits = true)
+            Command.RulesEnable -> updateRules { rules, id -> rules.update(id, enabled = true) }
+            Command.RulesDisable -> updateRules { rules, id -> rules.update(id, enabled = false) }
+            Command.RulesReset -> updateRules { rules, id -> rules.update(id, resetHits = true) }
             Command.RulesSet -> setRules()
             Command.RulesPersist -> persistRules()
             Command.PerfStart -> perfStart()
@@ -631,11 +631,11 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         }
     }
 
-    private fun updateRules(enabled: Boolean? = null, resetHits: Boolean = false) {
+    private fun updateRules(update: (RuleClient, Long) -> Reply) {
         withRules { rules ->
             for (id in args.ids) {
                 val reply = try {
-                    rules.update(id, enabled = enabled, resetHits = resetHits)
+                    update(rules, id)
                 } catch (e: CliException) {
                     if (e.exitCode == ExitCode.NOT_FOUND) throw CliException(ExitCode.NOT_FOUND, "rule $id not found (hopi rules ls shows the rules)")
                     throw e
@@ -658,18 +658,7 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         }
         val priority = args.values["--priority"]?.let { it.toIntOrNull() ?: throw usageError("--priority must be a whole number") }
         if (timesValue == null && priority == null) throw usageError("rules set needs --times N|none or --priority N")
-        withRules { rules ->
-            for (id in args.ids) {
-                val reply = try {
-                    rules.update(id, priority = priority, times = times, clearTimes = clearTimes)
-                } catch (e: CliException) {
-                    if (e.exitCode == ExitCode.NOT_FOUND) throw CliException(ExitCode.NOT_FOUND, "rule $id not found (hopi rules ls shows the rules)")
-                    throw e
-                }
-                val rule = RemoteRule.decode(reply.json) ?: throw notReachable("the bridge sent a malformed rule")
-                out.line(if (args.json) reply.raw else Render.ruleLine(rule))
-            }
-        }
+        updateRules { rules, id -> rules.update(id, priority = priority, times = times, clearTimes = clearTimes) }
     }
 
     /** `rules persist`: shows, or with --on or --off sets, whether the app saves its rules. */
@@ -944,14 +933,7 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
                 } catch (e: IOException) {
                     throw usageError("cannot write $output: ${e.message}")
                 }
-                out.line(
-                    if (args.json) {
-                        JsonWriter().beginObject().field("type", "export").field("path", output.toString())
-                            .field("transactions", written.transactions).field("withoutBodies", written.withoutBodies).endObject().toString()
-                    } else {
-                        "exported ${written.transactions} transactions to $output"
-                    },
-                )
+                out.line("exported ${written.transactions} transactions to $output")
                 written
             }
         }

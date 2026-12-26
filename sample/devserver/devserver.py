@@ -4,8 +4,9 @@
 Binds 127.0.0.1 only. The emulator reaches it through `adb reverse tcp:8765 tcp:8765`, so the app
 talks to http://127.0.0.1:8765 and nothing leaves the machine.
 
-Every request is logged to stdout as one JSON line (method, path, headers in order, body as text),
-so a request replayed with `hopi curl` can be compared with the one the app sent.
+Every request is logged to stdout as one JSON line. The log and echo mask credential fields
+and omit unstructured bodies. Use synthetic data only. Tagged verification requests also log a
+comparison tag valid for this server process only.
 
 Routes:
   GET  /json     a small JSON object (any query string is ignored, so a caller can tag requests)
@@ -49,21 +50,34 @@ Usage: python3 sample/devserver/devserver.py [--port 8765] [--nodelay]
 
 import argparse
 import gzip
+import hmac
 import json
 import math
 import re
+import secrets
 import socket
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote_plus, urlsplit
 
 LARGE_BYTES = 300 * 1024
 CHUNKS = 8
 SLOW_TICK_S = 5
 SLOW_PATH = re.compile(r"^/slow(?:\?s=([0-9]{1,3}))?$")
-SECRET_HEADERS = {"authorization", "proxy-authorization", "cookie"}
+# Redactor defaults, ignoring case, hyphens and underscores.
+SECRET_FIELDS = {
+    "authorization", "proxyauthorization", "cookie", "setcookie", "xapikey", "apikey", "xauthtoken",
+    "xaccesstoken", "xrefreshtoken", "xsessiontoken", "xamzsecuritytoken", "xgoogapikey", "xcsrftoken",
+    "xxsrftoken", "accesstoken", "refreshtoken", "idtoken", "token", "code", "auth", "key",
+    "clientsecret", "secret", "password", "passwd", "session", "sessionid", "sig", "signature",
+    "xamzsignature", "xamzcredential", "xgoogsignature", "xgoogcredential",
+    "sessiontoken", "authtoken", "privatekey", "otp", "jwt", "csrftoken", "xsrftoken",
+    "apisecret", "newpassword", "oldpassword", "currentpassword", "pin", "cvv", "cvc",
+}
+REDACTED = "<redacted>"
+VERIFY_KEY = secrets.token_bytes(32)
 REDIRECT_CODES = (301, 302, 303, 307, 308)
 ITEM_PATH = re.compile(r"^/items/([0-9]{1,9})$")
 GIANT_SHAPES = ("minified", "pretty", "string", "nested")
@@ -180,6 +194,59 @@ def gzip_plain(kb):
     return ("[" + ",".join(parts) + "]").encode("utf-8")
 
 
+def secret(name):
+    name = name.strip().lower().replace("-", "").replace("_", "")
+    return any(part in SECRET_FIELDS for part in re.split(r"[\[\]]", name))
+
+
+def safe_parameters(text):
+    # Preserve order, duplicate keys and original escaping for non-secret values.
+    parts = re.split(r"([&;#])", text)
+    for i in range(0, len(parts), 2):
+        key, sep, value = parts[i].partition("=")
+        if not sep:
+            continue
+        name = unquote_plus(key.rsplit("?", 1)[-1])  # Also handle #/route?token=...
+        decoded = unquote_plus(value)
+        if secret(name) or "?" in decoded or ("//" in decoded and "@" in decoded):
+            parts[i] = key + "=" + REDACTED
+    return "".join(parts)
+
+
+def safe_url(url):
+    # Mask userinfo, including an absolute request target sent by an HTTP client.
+    url = re.sub(r"^((?:[\w+.-]+:)?//)[^/?#]*@", r"\1<redacted>@", url)
+    parts = re.split(r"([?#])", url, maxsplit=1)
+    return url if len(parts) == 1 else parts[0] + parts[1] + safe_parameters(parts[2])
+
+
+def safe_header(name, value):
+    if name.lower() in ("referer", "location", "content-location"):
+        return safe_url(value)
+    return REDACTED if secret(name) else value
+
+
+def safe_body(body, content_type):
+    if not body:
+        return ""
+
+    def check_keys(pairs):
+        # Inspect every pair, including duplicate keys and objects nested inside arrays.
+        # Like Redactor, reserve "code" and "key" for query/form data.
+        if any(key.lower() not in ("code", "key") and secret(key) for key, _ in pairs):
+            raise ValueError("credential field")
+        return dict(pairs)
+
+    try:
+        text = body.decode("utf-8")
+        if content_type == "application/x-www-form-urlencoded" and not text.lstrip().startswith(("{", "[")):
+            return safe_parameters(text)
+        parsed = json.loads(text, object_pairs_hook=check_keys)
+        return text if isinstance(parsed, (dict, list)) else REDACTED
+    except (ValueError, RecursionError):
+        return REDACTED
+
+
 def log(record):
     sys.stdout.write(json.dumps(record, separators=(",", ":")) + "\n")
     sys.stdout.flush()
@@ -194,13 +261,19 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(length) if length > 0 else b""
 
     def _record(self, body):
+        headers = list(self.headers.items())
         record = {
             "method": self.command,
-            "path": self.path,
-            "headers": [[name, value] for name, value in self.headers.items()],
-            "body": body.decode("utf-8", errors="replace"),
+            "path": safe_url(self.path),
+            "headers": [[name, safe_header(name, value)] for name, value in headers],
+            "body": safe_body(body, self.headers.get_content_type()),
         }
-        log(record)
+        if self.headers.get("X-Hopi-Verify"):
+            # Compare A/B requests even when two different credentials have the same mask.
+            raw = json.dumps([self.path, [(k.lower(), v) for k, v in headers]]).encode() + body
+            log(dict(record, wireTag=hmac.digest(VERIFY_KEY, raw, "sha256").hex()))
+        else:
+            log(record)
         return record
 
     def _send(self, code, payload, content_type="application/json"):
@@ -313,14 +386,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def _send_echo(self, record):
-        # Like a real API, never reflect a credential back: Hopi redacts headers, not
-        # bodies, so an echoed secret would reach every channel through the response body.
-        self._send(200, dict(record, headers=[
-            [name, "<received, %d chars>" % len(value) if name.lower() in SECRET_HEADERS else value]
-            for name, value in record["headers"]
-        ]))
-
     def do_GET(self):
         record = self._record(b"")
         if self.path == "/giant" or self.path.startswith("/giant?"):
@@ -328,7 +393,7 @@ class Handler(BaseHTTPRequestHandler):
         elif urlsplit(self.path).path == "/json":
             self._send(200, {"id": 1, "name": "Ada Lovelace", "languages": ["kotlin", "swift"]})
         elif urlsplit(self.path).path == "/echo":
-            self._send_echo(record)
+            self._send(200, record)
         elif self.path == "/large":
             item = '{"i":%d,"pad":"' + "x" * 80 + '"}'
             parts, size, i = [], 2, 0
@@ -364,7 +429,7 @@ class Handler(BaseHTTPRequestHandler):
             pieces = ["["] + [('%s{"tick":%d}' % ("," if i else "", i)) for i in range(ticks)] + ["]"]
             self._send_chunks(pieces, pause_s=seconds / (len(pieces) - 1))
         else:
-            self._send(404, {"error": "not found", "path": self.path})
+            self._send(404, {"error": "not found", "path": record["path"]})
 
     def do_POST(self):
         if self.path == "/sink":
@@ -383,7 +448,7 @@ class Handler(BaseHTTPRequestHandler):
         body = self._read_body()
         record = self._record(body)
         if urlsplit(self.path).path == "/echo":
-            self._send_echo(record)
+            self._send(200, record)
         elif self.path == "/items":
             item = parse_item(body)
             if item is None:
@@ -394,11 +459,11 @@ class Handler(BaseHTTPRequestHandler):
                 ITEMS.append(item)
             self._send(201, item)
         else:
-            self._send(404, {"error": "not found", "path": self.path})
+            self._send(404, {"error": "not found", "path": record["path"]})
 
     def log_message(self, format, *args):
-        # The JSON line per request is the log; the default access line goes to stderr.
-        sys.stderr.write("%s\n" % (format % args))
+        # The default access and error lines can include the unmasked request target.
+        pass
 
 
 def main():

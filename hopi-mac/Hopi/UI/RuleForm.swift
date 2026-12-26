@@ -171,6 +171,7 @@ struct RuleFormView: View {
                                 .font(.system(.body, design: .monospaced))
                                 .accessibilityIdentifier("rule-match")
                             TextField("Label", text: $draft.label, prompt: Text("Optional"))
+                                .accessibilityIdentifier("rule-label")
                         } footer: {
                             Text("Methods (GET, GET|POST or *), then [scheme://]host[:port]path[?query]. * matches one segment, ** any.")
                                 .font(.caption).foregroundStyle(.secondary)
@@ -178,6 +179,7 @@ struct RuleFormView: View {
                         kindSection(height: max(210, proxy.size.height - 350))
                         Section(header: sectionTitle("Limits")) {
                             TextField("Times", text: $draft.times, prompt: Text("Every request"))
+                                .accessibilityIdentifier("rule-times")
                             TextField("Priority", text: $draft.priority, prompt: Text("0"))
                         }
                     }
