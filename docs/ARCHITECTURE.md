@@ -2076,7 +2076,7 @@ read as false). An event line holds every value; credentials are already `<redac
 
 ```json
 {"cmd":"events.list","since":0,"limit":100}  // → {"type":"analytics","held","evicted","dropped","limit"}, {"type":"event",...}*, {"type":"end"}
-{"cmd":"events.tail","since":0}              // → status, held events after `since`, then live events
+{"cmd":"events.tail","since":0}              // → held events after `since`, then live events
 {"cmd":"events.get","seq":7}                 // → {"type":"event","seq":7,"time","provider","name","params":{…},"extras":{…}[,"partial":true]} | NOT_FOUND
 {"cmd":"events.clear"}                       // → {"type":"ok","cleared":N}
 ```
@@ -2308,6 +2308,13 @@ the `get` detail; `curl` rebuilds the request from it as a `HttpTransaction` (te
 as UTF-8, base64 bodies decoded, truncation and skip reasons kept) and prints core's `toCurl` with
 redaction disabled, because the bridge already redacted it with the app's redactor and redacting
 again would hide what the app chose to show.
+
+`hopi events tail` reads the loss counts from `events.list` before opening the stream. With
+`--since N` (including zero), it asks for events after `Long.MAX_VALUE` with the minimum limit
+of 1, so only the status and `end` come back. The stream uses the original N. Without a cursor
+the CLI reads the full ring to find its newest sequence number, since the list is oldest first.
+The [tail benchmark](../benchmark/cli/events-tail.md) measures both the list reply and the
+complete exchange.
 
 **`--json` output** is NDJSON and stable: it is the contract for AI agents. What an agent reads
 leaves the machine with its context, which is why redaction is on by default; and the captured

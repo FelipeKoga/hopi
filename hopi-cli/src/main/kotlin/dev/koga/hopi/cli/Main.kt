@@ -279,10 +279,16 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         val max = args.values["--max"]?.let { positive(it, "--max") }
         val stopAt = args.values["--duration"]?.let { System.nanoTime() + tailDuration(it) * 1_000_000 }
         withEvents { analytics ->
-            // Read whole to find the newest seq and to say what the ring lost; the ring holds far fewer than MAX_LIMIT.
-            val held = analytics.list(limit = MAX_LIMIT)
+            val cursor = args.since.takeIf { "--since" in args.values }
+            val held = if (cursor == null) {
+                // The list is oldest first, so finding the newest seq needs the whole ring.
+                analytics.list(limit = MAX_LIMIT)
+            } else {
+                // Only the loss counts matter. Status precedes matches and no seq can exceed Long.MAX_VALUE.
+                analytics.list(since = Long.MAX_VALUE, limit = 1)
+            }
             held.firstNotNullOfOrNull { RemoteAnalyticsStatus.decode(it.json) }?.let(EventsRender::notice)?.let(::note)
-            val since = if (args.values["--since"] != null) args.since else held.lastOrNull { it.json.str("type") == "event" }?.json?.long("seq") ?: 0L
+            val since = cursor ?: held.lastOrNull { it.json.str("type") == "event" }?.json?.long("seq") ?: 0L
             analytics.tail(since = since, provider = provider, name = name)
             val closed = "the app closed the bridge connection (app stopped?)"
             var shown = 0

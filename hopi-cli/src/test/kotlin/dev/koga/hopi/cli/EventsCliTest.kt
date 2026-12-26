@@ -105,10 +105,11 @@ class EventsCliTest {
 
     @Test
     fun withoutAnalyticsEveryCommandIsUnsupportedAndPrintsNothingToStdout() {
-        val run = cli("events")
-        assertEquals(ExitCode.UNSUPPORTED, run.exitCode)
-        assertTrue("analytics is absent" in run.stderr, run.stderr)
-        assertEquals("", run.stdout)
+        for (run in listOf(cli("events"), cli("events", "tail", "--since", "0", "--duration", "1s"))) {
+            assertEquals(ExitCode.UNSUPPORTED, run.exitCode)
+            assertTrue("analytics is absent" in run.stderr, run.stderr)
+            assertEquals("", run.stdout)
+        }
     }
 
     @Test
@@ -193,6 +194,33 @@ class EventsCliTest {
         add(analytics, "amplitude", "b")
         assertEquals(listOf("cleared 2 events"), cli("events", "clear").lines)
         assertEquals(listOf("no events"), cli("events").lines)
+    }
+
+    @Test
+    fun tailResumesAfterTheCursorAndCountsOnlyMatchingEventsTowardsMax() {
+        val analytics = registerAnalytics(maxEvents = 5)
+        repeat(2) { add(analytics, "app", "view") }
+        add(analytics, "other", "view")
+        add(analytics, "app", "purchase")
+        repeat(2) { add(analytics, "app", "view") }
+
+        val run = cli("events", "tail", "--since", "2", "--provider", "app", "--name", "view", "--max", "1", "--duration", "5s")
+        assertEquals(ExitCode.OK, run.exitCode, run.stderr)
+        assertEquals("", run.stderr)
+        assertEquals(2, run.lines.size, run.stdout)
+        assertEquals("hopi: 1 older event left the ring (it keeps the newest 5)", run.lines.first())
+        assertTrue(run.lines.last().startsWith("5  "), run.stdout)
+    }
+
+    @Test
+    fun tailWithoutACursorSkipsHeldEventsAndEndsAtTheDeadline() {
+        val analytics = registerAnalytics(maxEvents = 2)
+        repeat(3) { add(analytics, "app", "view") }
+
+        val run = cli("events", "tail", "--duration", "250ms", "--json")
+        assertEquals(ExitCode.OK, run.exitCode, run.stderr)
+        assertEquals("", run.stdout)
+        assertEquals("hopi: 1 older event left the ring (it keeps the newest 2)", run.stderr.trim())
     }
 
     @Test
