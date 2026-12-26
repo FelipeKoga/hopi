@@ -38,7 +38,7 @@ pair() {
     java -XX:ActiveProcessorCount=2 -Xmx128m -cp "$work/classes:$3" dev.koga.hopi.cli.CurlMemoryKt \
         "$work" "$1" "$work/classes:$2" "$4" "$5"
 }
-printf '%s\n' 'cli/runtime response_KiB cli_heap_MiB get_B reply_B writer_alloc_B cli_alloc_B stdout_B'
+printf '%s\n' 'cli/runtime response_KiB cli_heap_MiB get_B reply_B writer_alloc_B cli_alloc_B stdout_B cli_us'
 for size in 1 256 8192; do
     pair base/base "$1" "$1" "$size" 192
     pair candidate/candidate "$2" "$2" "$size" 192

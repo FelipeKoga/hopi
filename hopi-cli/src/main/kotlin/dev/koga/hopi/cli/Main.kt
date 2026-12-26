@@ -1142,7 +1142,9 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
 
     private fun getRequest(): String {
         val request = BridgeClient.request("get").field("id", args.id)
-        if (args.command == Command.Curl) request.field("omitResponseBody", true)
+        if (args.command == Command.Curl || args.values["--body"] == "request") {
+            request.field("omitResponseBody", true)
+        }
         return request.endObject().toString()
     }
 

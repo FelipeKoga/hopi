@@ -2041,7 +2041,7 @@ queues a copy without the response body. The writer still redacts the request, b
 headers and all other fields as usual. The stored snapshot stays intact. The independent
 `trim` flag still asks the store to trim both bodies of a terminal transaction after queueing.
 Older clients receive full detail by default. Older bridges ignore the new field and return
-both bodies, which `hopi curl` also accepts.
+both bodies, which `hopi curl` and `hopi get ID --body request` both accept.
 
 Perf commands (docs/design/perf-monitors.md, "Bridge"; see "Performance monitors" above), after
 `hello`, never pipelined:
@@ -2319,7 +2319,9 @@ closes a wrong token (a stale `bridge.json`) without a byte, so both read the sa
 above `--since` (default 0), oldest first; it pages through the bridge's `list` (which returns the
 oldest first) with `limit` 10000. `tail` sends `tail` with `--since` and runs until interrupted
 (SIGINT; the JVM exits 130) or until the app closes the connection (exit 2). `get` and `curl` read
-the `get` detail. Only `curl` asks for `"omitResponseBody":true`. It rebuilds the request
+the `get` detail. Both `get ID --body request` and `curl` ask for `"omitResponseBody":true`.
+Other `get` modes keep the full reply, including the body metadata for `--headers-only`.
+`curl` rebuilds the request
 from the reply as a `HttpTransaction` (text bodies re-encoded
 as UTF-8, base64 bodies decoded, truncation and skip reasons kept) and prints core's `toCurl` with
 redaction disabled, because the bridge already redacted it with the app's redactor and redacting

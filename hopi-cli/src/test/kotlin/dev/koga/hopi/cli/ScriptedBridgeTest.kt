@@ -76,7 +76,7 @@ class ScriptedBridgeTest {
         """{"type":"hello","protocol":1,"app":"$app","platform":"jvm","count":0,"dropped":$dropped}"""
 
     @Test
-    fun onlyCurlAsksToOmitTheResponseBodyAndStillAcceptsFullDetail() {
+    fun requestOnlyCommandsAskToOmitTheResponseBodyAndStillAcceptFullDetail() {
         val requests = CopyOnWriteArrayList<String>()
         fun olderBridge() = bridge(hello(), requests = 1) { request ->
             requests += request
@@ -93,10 +93,21 @@ class ScriptedBridgeTest {
             ),
             curl.lines,
         )
+        val request = runCapturing("get", "1", "--body", "request", "--bridge-file", olderBridge())
+        assertEquals(ExitCode.OK, request.exitCode, request.toString())
+        assertEquals("tea", request.stdout)
+        assertTrue("truncated" in request.stderr)
+        val cut = runCapturing("get", "1", "--body", "request", "--max-body", "2", "--bridge-file", olderBridge())
+        assertEquals("te", cut.stdout)
+        assertTrue("showing 2 of 3 bytes" in cut.stderr)
+        val response = runCapturing("get", "1", "--body", "response", "--bridge-file", olderBridge())
+        assertEquals("receipt", response.stdout)
         val get = runCapturing("get", "1", "--json", "--bridge-file", olderBridge())
         assertEquals(ExitCode.OK, get.exitCode, get.toString())
         assertTrue("receipt" in get.stdout)
-        assertEquals(listOf("""{"cmd":"get","id":1,"omitResponseBody":true}""", """{"cmd":"get","id":1}"""), requests.toList())
+        val requestOnly = """{"cmd":"get","id":1,"omitResponseBody":true}"""
+        val full = """{"cmd":"get","id":1}"""
+        assertEquals(listOf(requestOnly, requestOnly, requestOnly, full, full), requests.toList())
     }
 
     @Test

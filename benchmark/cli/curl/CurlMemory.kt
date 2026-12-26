@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit
 private const val WARMUP = 2
 private const val RUNS = 5
 private const val JSON = "application/json"
+private val requestBody = System.getenv("HOPI_BENCH_GET_REQUEST") == "1"
 private const val EXPECTED = "curl -X POST 'https://example.test/cart?token=<redacted>' -H 'Content-Type: application/json' " +
     """-H 'Authorization: <redacted>' --data-raw '{"q":"tea","password":"<redacted>"}'""" + "\n"
 
@@ -50,8 +51,9 @@ private object CurlClient {
     fun main(args: Array<String>) {
         val file = Path.of(args.single())
         val dir = file.parent
-        val argv = listOf("curl", "1", "--bridge-file", file.toString())
-        val expected = EXPECTED.encodeToByteArray()
+        val command = if (requestBody) listOf("get", "1", "--body", "request") else listOf("curl", "1")
+        val argv = command + listOf("--bridge-file", file.toString())
+        val expected = (if (requestBody) """{"q":"tea","password":"<redacted>"}""" else EXPECTED).encodeToByteArray()
         val out = ByteArrayOutputStream()
         val err = ByteArrayOutputStream()
         val environment = CliEnvironment(
@@ -59,17 +61,23 @@ private object CurlClient {
             usbmuxdSocket = dir, jvmBridgeRoot = dir, apksimSockets = dir, uid = 1,
         )
         val allocated = LongArray(RUNS)
+        val elapsed = LongArray(RUNS)
         for (i in -WARMUP until RUNS) {
             out.reset()
             val before = threads.currentThreadAllocatedBytes
+            val start = System.nanoTime()
             val exit = runCli(argv, environment)
+            val nanos = System.nanoTime() - start
             val bytes = threads.currentThreadAllocatedBytes - before
             check(exit == 0 && err.size() == 0 && out.toByteArray().contentEquals(expected)) {
-                "curl failed or redacted stdout changed"
+                "$command failed or redacted stdout changed"
             }
-            if (i >= 0) allocated[i] = bytes
+            if (i >= 0) {
+                allocated[i] = bytes
+                elapsed[i] = nanos
+            }
         }
-        println("${allocated.sorted()[RUNS / 2]} ${out.size()}")
+        println("${allocated.sorted()[RUNS / 2]} ${out.size()} ${elapsed.sorted()[RUNS / 2] / 1000}")
     }
 }
 
@@ -142,7 +150,9 @@ fun main(args: Array<String>) {
         val samples = meter.samples
         check(samples.size == WARMUP + RUNS) { "Unexpected reply count" }
         val (request, reply) = samples.first()
-        check(samples.all { it.request == request && it.reply == reply } && (reply < size) == (pair == "candidate/candidate")) {
+        // Both runtimes in the get benchmark already understand omitResponseBody.
+        val omitted = if (requestBody) pair.startsWith("candidate/") else pair == "candidate/candidate"
+        check(samples.all { it.request == request && it.reply == reply } && (reply < size) == omitted) {
             "Unexpected wire size, check classpaths"
         }
         val writer = samples.drop(WARMUP).map { it.writer }.sorted()[RUNS / 2]

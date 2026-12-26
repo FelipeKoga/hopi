@@ -52,3 +52,26 @@ candidate/base 8192 192 45 10212937 77916008 58489824 174
 base/base 8192 32 OOM
 candidate/candidate 8192 32 45 578 42032 306736 174
 ```
+
+## Reading the request body
+
+For `get 1 --body request`, use base `88889606` and the candidate. Both runtimes
+already support omitting the response. The probe checks the same 35 redacted output
+bytes without a newline and measures median wall time inside `runCli` in microseconds.
+
+```sh
+HOPI_BENCH_GET_REQUEST=1 sh benchmark/cli/curl/run.sh "$base/lib/*" "$candidate/lib/*"
+```
+
+On macOS arm64 with Corretto 17.0.13 and Kotlin 2.2.21, the candidate replaced
+the CLI classes compiled from Main.kt in the base installation. The heap cap was
+192 MiB. The request grew from 21 to 45 bytes. The store kept the full response.
+
+| Response | Reply bytes before → after | CLI allocated bytes before → after | Median µs before → after |
+| ---: | ---: | ---: | ---: |
+| 1 KiB | 1,957 → 578 | 312,880 → 305,944 | 1,396 → 1,057 |
+| 256 KiB | 319,851 → 578 | 2,466,408 → 304,632 | 7,380 → 1,285 |
+| 8 MiB | 10,212,937 → 578 | 58,487,728 → 304,632 | 90,065 → 1,120 |
+
+At 8 MiB with a 32 MiB CLI heap the base ran out of memory and the candidate
+finished. Timings cover a warm local socket exchange and vary with the host.
