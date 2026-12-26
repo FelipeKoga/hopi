@@ -1068,7 +1068,7 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         }
         if (maxBody != null && body.bytes.size > maxBody) {
             printError(environment.stderr, "hopi: note: showing $maxBody of ${body.bytes.size} bytes (--max-body)")
-            out.bytes(body.bytes.copyOf(maxBody.toInt()))
+            out.bytes(body.bytes, maxBody.toInt())
         } else {
             out.bytes(body.bytes)
         }

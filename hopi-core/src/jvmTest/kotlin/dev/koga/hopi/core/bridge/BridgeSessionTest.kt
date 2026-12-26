@@ -227,6 +227,24 @@ class BridgeSessionTest {
     }
 
     @Test
+    fun smallBodiesWithLargeHeadersKeepTheirFullRedactedDetails() {
+        val store = store()
+        val rows = listOf(
+            listOf("X-Long" to "a".repeat(65_536)),
+            List(100) { "X-Item" to "日本😀".repeat(12) },
+            listOf("Authorization" to "secret"),
+        ).map { headers -> complete(store.nextId(), textBody("ok")).copy(requestHeaders = headers) }
+        rows.forEach { store.submit(it) }
+        store.awaitIds(1, 2, 3)
+        val client = serve(store)
+        for (row in rows) {
+            val detail = client.request("""{"cmd":"get","id":${row.id}}""")
+            assertEquals(TransactionJson.bridgeDetail(row, store.redactor), detail)
+            assertFalse("secret" in detail)
+        }
+    }
+
+    @Test
     fun getOfALargeBodyArrivesWholeAsOneLineAmongOtherReplies() {
         val store = store()
         val id = store.nextId()

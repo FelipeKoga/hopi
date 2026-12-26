@@ -72,7 +72,9 @@ internal class StdoutClosedException(cause: IOException) : Exception(cause)
 
 /** Buffered UTF-8 line output. A write error means the reader went away. */
 internal class LineOutput(private val stream: OutputStream) {
-    private val writer = BufferedWriter(OutputStreamWriter(stream, Charsets.UTF_8), 64 * 1024)
+    // Raw body output never needs the UTF-8 encoder or its text buffer.
+    private val text = lazy { BufferedWriter(OutputStreamWriter(stream, Charsets.UTF_8), 64 * 1024) }
+    private val writer by text
 
     fun line(text: String) {
         try {
@@ -84,10 +86,10 @@ internal class LineOutput(private val stream: OutputStream) {
     }
 
     /** Raw bytes (a body), after the text written so far. */
-    fun bytes(data: ByteArray) {
+    fun bytes(data: ByteArray, length: Int = data.size) {
         flush()
         try {
-            stream.write(data)
+            stream.write(data, 0, length)
             stream.flush()
         } catch (e: IOException) {
             throw StdoutClosedException(e)
@@ -111,7 +113,7 @@ internal class LineOutput(private val stream: OutputStream) {
 
     fun flush() {
         try {
-            writer.flush()
+            if (text.isInitialized()) writer.flush() else stream.flush()
         } catch (e: IOException) {
             throw StdoutClosedException(e)
         }
