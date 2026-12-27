@@ -44,7 +44,7 @@ internal enum class ResponsePlan {
  */
 internal class Exchange(
     private val store: HopiStore,
-    private val pending: HttpTransaction,
+    pending: HttpTransaction,
     private val started: TimeSource.Monotonic.ValueTimeMark,
     private var upload: PendingUpload?,
     /** The rule applied to this request, or null: then nothing below differs from a request without rules. */
@@ -67,7 +67,8 @@ internal class Exchange(
     @Volatile
     private var responseBody: CapturedBody? = null
 
-    val method: String get() = pending.method
+    val method: String = pending.method
+    private var pending: HttpTransaction? = pending
 
     fun recordResponse(response: HttpResponse) {
         responseCode = response.status.value
@@ -189,10 +190,13 @@ internal class Exchange(
     }
 
     private fun withRequestBody(): HttpTransaction {
-        val request = upload ?: return pending
-        // The caller can keep Ktor's request attributes indefinitely, including this exchange.
+        // Only the terminal CAS winner gets here. A retained call no longer needs the
+        // pending snapshot, which can hold a captured upload even when upload is null.
+        val snapshot = checkNotNull(pending)
+        pending = null
+        val request = upload ?: return snapshot
         upload = null
-        return pending.copy(requestBody = request.takeBody())
+        return snapshot.copy(requestBody = request.takeBody())
     }
 
     private fun elapsedMs(): Long = started.elapsedNow().inWholeMilliseconds
