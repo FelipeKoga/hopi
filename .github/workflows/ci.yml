@@ -16,6 +16,8 @@ permissions:
   contents: read
 
 env:
+  # Only full repositories can be packaged for GitHub Releases.
+  REPO_ARTIFACT: ${{ github.event_name == 'pull_request' && 'consumer-repos' || 'publication-repos' }}
   # Xcode 27.1, the one this repository is built and verified with (README). The repository variables
   # HOPI_XCODE (an Xcode .app path) and HOPI_RUNNER (a runner label) replace it and the runner without
   # an edit, for instance /Applications/Xcode_26.6.app on macos-26.
@@ -87,10 +89,13 @@ jobs:
       - name: Upload the publication repositories
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: publication-repos
+          name: ${{ env.REPO_ARTIFACT }}
+          # checkPublication has already validated every Dokka jar. PR consumers
+          # resolve binaries and metadata and never request the API pages.
           path: |
             build/publication-check/
             gradle-plugin/build/functional-repo/
+            ${{ github.event_name == 'pull_request' && '!**/*-javadoc.jar*' || '' }}
           if-no-files-found: error
           retention-days: 14
           overwrite: true
@@ -132,7 +137,7 @@ jobs:
       - name: Download the publication repositories
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: publication-repos
+          name: ${{ env.REPO_ARTIFACT }}
           path: ${{ github.workspace }}
       # Then stops the daemon, so that compat/run.sh's builds (--no-daemon) have the memory to themselves.
       - name: Plugin TestKit tests on the floor
