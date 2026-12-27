@@ -1008,13 +1008,28 @@ public class BridgeSession(
      */
     private fun sendDetail(transaction: HttpTransaction) {
         if (!writerState.compareAndSet(IDLE, WRITING)) throw StopWriting
-        val out = StringBuilder(DETAIL_CHUNK_CHARS + 1024)
+        val out = StringBuilder(if (transaction.isSmallDetail()) 2048 else DETAIL_CHUNK_CHARS + 1024)
         TransactionJson.writeBridgeDetail(transaction, store.redactor, out, DETAIL_CHUNK_CHARS) {
             writeText(out, newline = false)
             out.setLength(0)
         }
         writeText(out, newline = true)
         if (!writerState.compareAndSet(WRITING, IDLE)) throw StopWriting
+    }
+
+    // Estimate the initial capacity only. Escapes can grow the builder without changing slice sizes.
+    private fun HttpTransaction.isSmallDetail(): Boolean {
+        if (capturedBytes > 1024L) return false
+        var left = 1024L - url.length - (finalUrl?.length ?: 0) - (error?.length ?: 0)
+        if (left < 0) return false
+        fun fits(headers: List<Pair<String, String>>): Boolean {
+            for ((name, value) in headers) {
+                left -= 8L + name.length + value.length
+                if (left < 0) return false
+            }
+            return true
+        }
+        return fits(requestHeaders) && fits(responseHeaders)
     }
 
     private fun writeRaw(line: CharSequence) = writeText(line, newline = true)
