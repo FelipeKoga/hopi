@@ -91,6 +91,52 @@ final class ReconnectTests: XCTestCase {
     }
 
     @MainActor
+    private func fetchDetail(reply: String?) async throws -> Session.Fetched {
+        let commands = Bridge()
+        let session = attached(Bridge(), commands)
+        let request = Task { await session.detail(17) }
+        try await until("get opens the command connection") { !commands.sent.isEmpty }
+        commands.hello()
+        XCTAssertEqual(commands.commands, ["hello", "get"])
+        XCTAssertEqual(commands.sent.last?["id"] as? Int64, 17)
+        if let reply { commands.reply(reply) } else { commands.disconnect() }
+        return await request.value
+    }
+
+    @MainActor
+    func testDetailReadsTheBodyWithoutRequiringAType() async throws {
+        for type in [#""type":"transaction","#, "", #""type":"other","#, #""type":1,"#] {
+            let reply = #"""
+            {\#(type)"id":17,"method":"GET","url":"u","state":"complete","code":200,
+             "request":{"headers":[]},"response":{"headers":[["Content-Type","text/plain"]],
+             "body":{"encoding":"utf8","text":"ok","truncated":false,"capturedBytes":2}}}
+            """#
+            guard case .found(let detail) = try await fetchDetail(reply: reply) else { return XCTFail(reply) }
+            XCTAssertEqual(detail.id, 17)
+            XCTAssertEqual(detail.code, 200)
+            XCTAssertEqual(detail.response?.body?.text, "ok")
+        }
+    }
+
+    @MainActor
+    func testDetailDistinguishesEvictionFromErrorsAndDisconnection() async throws {
+        let gone = #"{"type":"error","code":"NOT_FOUND","message":"evicted"}"#
+        guard case .gone = try await fetchDetail(reply: gone) else { return XCTFail(gone) }
+
+        let failures: [(String?, String)] = [
+            (#"{"type":"error","code":"UNSUPPORTED","message":"refused"}"#, "refused"),
+            (#"{"type":"error","code":"NOT_FOUND"}"#, "The app refused get."),
+            (#"{"type":"transaction","id":17}"#, "The app's reply could not be read."),
+            ("{", "The app's reply could not be read."),
+            (nil, "The app closed the connection."),
+        ]
+        for (reply, expected) in failures {
+            guard case .failed(let message) = try await fetchDetail(reply: reply) else { return XCTFail(expected) }
+            XCTAssertEqual(message, expected)
+        }
+    }
+
+    @MainActor
     func testClearRequiresSuccessAndACursorAndKeepsNewerRequests() async throws {
         let stream = Bridge(), commands = Bridge()
         let session = attached(stream, commands)

@@ -237,11 +237,13 @@ final class LogsTests: XCTestCase {
         let first = legacyDetail
         let incomplete = Data(#"{"type":"transaction","id":2,"method":"GET","url":"u","state":"pending"}"#.utf8)
         let rejected = Data(#"{"type":"error","code":"BAD_REQUEST","message":"invalid request"}"#.utf8)
+        let malformedError = Data(#"{"type":"error","code":"NOT_FOUND"}"#.utf8)
+        let wrongType = Data(#"{"type":"other","id":2,"method":"GET","url":"u","state":"pending","request":{"headers":[]}}"#.utf8)
         for format in Export.Format.allCases {
             let file = folder.appendingPathComponent("requests.\(format.fileExtension)")
             try old.write(to: file)
             // A second copy of the first reply is decodable but carries the wrong ID.
-            for second in [incomplete, first, rejected] {
+            for second in [incomplete, first, rejected, malformedError, wrongType] {
                 do {
                     _ = try await Export.write(format, ids: [1, 2], to: file, fetch: { id in
                         id == 1 ? first : second

@@ -109,25 +109,30 @@ final class Session {
         line.send(["cmd": "capture.set", "fullBodies": enabled])
     }
 
-    enum Fetched {
+    nonisolated enum Fetched: Decodable, Sendable {
         case found(Detail)
         /// The app no longer holds it (evicted or cleared).
         case gone
         /// The connection closed, or the reply could not be read: worth trying again.
         case failed(String)
+
+        // Share the decoder so checking for an error doesn't scan a large body twice.
+        init(from decoder: any Decoder) throws {
+            if (try? WireType(from: decoder))?.type == "error" {
+                let error = try? WireError(from: decoder)
+                self = error?.code == "NOT_FOUND" ? .gone : .failed(error?.message ?? "The app refused get.")
+            } else {
+                self = .found(try Detail(from: decoder))
+            }
+        }
     }
 
     /// The whole transaction, bodies included.
     func detail(_ id: Int64) async -> Fetched {
         guard let data = await request(["cmd": "get", "id": id]) else { return .failed(Self.gone.message) }
-        if (try? JSONDecoder().decode(WireType.self, from: data))?.type == "error" {
-            let error = try? JSONDecoder().decode(WireError.self, from: data)
-            return error?.code == "NOT_FOUND" ? .gone : .failed(error?.message ?? "The app refused get.")
-        }
-        let detail = await Task.detached(priority: .userInitiated) {
-            try? JSONDecoder().decode(Detail.self, from: data)
+        return await Task.detached(priority: .userInitiated) {
+            (try? JSONDecoder().decode(Fetched.self, from: data)) ?? .failed("The app's reply could not be read.")
         }.value
-        return detail.map(Fetched.found) ?? .failed("The app's reply could not be read.")
     }
 
     /// The `get` reply as the app sent it: one NDJSON export line.
