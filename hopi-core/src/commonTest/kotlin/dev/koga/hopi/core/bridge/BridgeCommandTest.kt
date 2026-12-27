@@ -23,6 +23,14 @@ class BridgeCommandTest {
     }
 
     @Test
+    fun newestIsOptionalAndFitsWithinThePage() {
+        assertEquals(BridgeCommand.List(4, 3, 2), ok("""{"cmd":"list","since":4,"limit":3,"newest":2}"""))
+        for (value in listOf("null", "0", "-1", "4", "true", "\"1\"", "4294967297")) {
+            invalid("""{"cmd":"list","limit":3,"newest":$value}""")
+        }
+    }
+
+    @Test
     fun getOnlyOmitsTheResponseBodyOnExplicitTrue() {
         assertEquals(BridgeCommand.Get(1), ok("""{"cmd":"get","id":1,"omitResponseBody":false}"""))
         assertEquals(

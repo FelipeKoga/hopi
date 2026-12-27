@@ -809,7 +809,7 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         val filter = TransactionFilter.of(args)
         var kept = ArrayDeque<Reply>()
         var dropped = 0L
-        withBridge(listRequest(args.since)) { client ->
+        withBridge(listRequest(args.since, newest = if (filter == null) args.limit else null)) { client ->
             dropped = client.hello.json.long("dropped") ?: 0
             kept = summaries(client, filter, args.limit)
         }
@@ -907,7 +907,8 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         }
         val filter = TransactionFilter.of(args)
         val limit = if (args.values["--limit"] != null) args.limit else MAX_LIMIT
-        val result = withBridge(listRequest(args.since)) { client ->
+        val newest = if (filter == null && "--limit" in args.values) limit else null
+        val result = withBridge(listRequest(args.since, newest)) { client ->
             val transactions = summaries(client, filter, limit) {
                 BridgeDecoder.summary(it.json, startedAtFallback = 0)
                     ?: throw notReachable("invalid transaction summary during export")
@@ -942,15 +943,19 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         }
     }
 
-    private fun listRequest(since: Long) =
-        BridgeClient.request("list").field("since", since).field("limit", MAX_LIMIT).endObject().toString()
+    private fun listRequest(since: Long, newest: Int? = null): String {
+        // Older bridges ignore newest. Keep full pages so the normal paging loop still works.
+        val request = BridgeClient.request("list").field("since", since).field("limit", MAX_LIMIT)
+        if (newest != null) request.field("newest", newest)
+        return request.endObject().toString()
+    }
 
     /**
      * `mark`: the newest transaction id, for `wait --since` and `list --since` after an action.
      * Plain text is the number alone, so `N=$(hopi mark)` needs no jq.
      */
     private fun mark() {
-        val newest = withBridge(listRequest(0)) { client -> baseline(client).newest }
+        val newest = withBridge(listRequest(0, newest = 1)) { client -> baseline(client).newest }
         out.line(if (args.json) JsonWriter().beginObject().field("type", "mark").field("since", newest).endObject().toString() else newest.toString())
     }
 
@@ -967,7 +972,7 @@ private class Cli(private val environment: CliEnvironment, private val out: Line
         fun tailRequest(since: Long) = BridgeClient.request("tail").field("since", since).endObject().toString()
         // With --since and no --full-bodies, tail goes out with the handshake, as before.
         val pipelined = when {
-            !explicit -> listRequest(0)
+            !explicit -> listRequest(0, newest = 1)
             full -> null
             else -> tailRequest(args.since)
         }
