@@ -130,17 +130,17 @@ class WalkerTest {
         assertEquals(18_000_000, slowWalker.pauseNanos())
     }
 
-    /** Two seconds: a long screen ends as partial in about two seconds, not ten. */
     @Test
-    fun theWallLimitIsTwoSeconds() {
-        assertEquals(2_000_000_000L, Limits.WALL_NANOS)
-    }
+    fun theWallLimitEndsTheWalkAtTwoSeconds() {
+        val before = FakeSource()
+        val shortWalk = Walker(before, flat(1), clock = { before.now })
+        before.now = 1_999_999_999L
+        assertNull(run(shortWalk).truncated)
+        assertEquals(1, before.reads)
 
-    @Test
-    fun theWallLimitEndsTheWalkAsTruncated() {
         val source = FakeSource()
-        val walker = Walker(source, flat(100), clock = { source.now })
-        source.now = 10_000_000_000
+        val walker = Walker(source, flat(1), clock = { source.now })
+        source.now = 2_000_000_000L
         run(walker)
         assertEquals("time", walker.truncated)
         assertEquals(0, source.reads)

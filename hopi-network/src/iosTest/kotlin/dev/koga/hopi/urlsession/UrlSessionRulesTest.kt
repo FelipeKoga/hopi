@@ -131,13 +131,15 @@ class UrlSessionRulesTest {
         assertFalse(hopi_us_test_lists_protocol(NSURLSessionConfiguration.defaultSessionConfiguration), "the default configuration is untouched")
         hopi_us_test_timing(true)
         try {
-            repeat(5) {
-                val url = Capture.url("/bytes?n=10")
-                val watch = Watch(url)
-                val done = HopiFxCompletion()
-                session.dataTaskWithURL(nsUrl(url), done.dataHandler()!!).resume()
-                done.awaitDone()
-                assertNull(watch.single().ruleId)
+            Watch.batch { observe ->
+                repeat(5) {
+                    val url = Capture.url("/bytes?n=10")
+                    val watch = observe(url)
+                    val done = HopiFxCompletion()
+                    session.dataTaskWithURL(nsUrl(url), done.dataHandler()!!).resume()
+                    done.awaitDone()
+                    assertNull(watch.single().ruleId)
+                }
             }
             assertEquals(5L, hopi_us_test_can_init_calls(), "one canInitWithTask: per task, and nothing more")
         } finally {
@@ -197,25 +199,27 @@ class UrlSessionRulesTest {
         val id = mock("/m-kinds", headers = listOf("X-Mock" to "1", "Content-Type" to "text/plain"))
         assertTrue(hopi_us_test_protocol_registered(), "registered for the shared session while rules exist")
         val before = requests("/m-kinds")
-        for (kind in SessionKind.entries) {
-            val session = session(kind)
-            val url = Capture.url("/m-kinds")
-            val watch = Watch(url)
-            val done = HopiFxCompletion()
-            session.dataTaskWithURL(nsUrl(url), done.dataHandler()!!).resume()
-            done.awaitDone()
-            assertNull(done.error, "$kind: ${done.error}")
-            assertEquals(418, done.status(), "$kind")
-            assertEquals("mocked", done.text(), "$kind")
-            assertEquals("1", (done.response as NSHTTPURLResponse).allHeaderFields["X-Mock"], "$kind")
-            val tx = watch.single()
-            assertEquals(id, tx.ruleId, "$kind")
-            assertEquals("mock", tx.ruleApplied, "$kind")
-            assertEquals(TransactionSource.URL_SESSION, tx.source)
-            assertEquals(418, tx.responseCode)
-            assertEquals("mocked", tx.responseBody!!.bytes.decodeToString(), "$kind: recorded by the byte path")
-            assertNull(tx.protocol, "$kind: no network protocol")
-            if (kind != SessionKind.Shared) session.finishTasksAndInvalidate()
+        Watch.batch { observe ->
+            for (kind in SessionKind.entries) {
+                val session = session(kind)
+                val url = Capture.url("/m-kinds")
+                val watch = observe(url)
+                val done = HopiFxCompletion()
+                session.dataTaskWithURL(nsUrl(url), done.dataHandler()!!).resume()
+                done.awaitDone()
+                assertNull(done.error, "$kind: ${done.error}")
+                assertEquals(418, done.status(), "$kind")
+                assertEquals("mocked", done.text(), "$kind")
+                assertEquals("1", (done.response as NSHTTPURLResponse).allHeaderFields["X-Mock"], "$kind")
+                val tx = watch.single()
+                assertEquals(id, tx.ruleId, "$kind")
+                assertEquals("mock", tx.ruleApplied, "$kind")
+                assertEquals(TransactionSource.URL_SESSION, tx.source)
+                assertEquals(418, tx.responseCode)
+                assertEquals("mocked", tx.responseBody!!.bytes.decodeToString(), "$kind: recorded by the byte path")
+                assertNull(tx.protocol, "$kind: no network protocol")
+                if (kind != SessionKind.Shared) session.finishTasksAndInvalidate()
+            }
         }
         assertEquals(before, requests("/m-kinds"), "nothing reached the server")
         assertEquals(3L, RuleEngine.get(id)!!.hits)

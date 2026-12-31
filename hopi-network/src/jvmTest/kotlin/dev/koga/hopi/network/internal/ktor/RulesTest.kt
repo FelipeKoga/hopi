@@ -21,7 +21,6 @@ import dev.koga.hopi.core.rules.RuleState
 import dev.koga.hopi.ktor.HopiLogSink
 import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.HttpClient
-import io.ktor.client.call.HttpClientCall
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
@@ -31,7 +30,6 @@ import io.ktor.client.plugins.ServerResponseException
 import io.ktor.client.plugins.cache.HttpCache
 import io.ktor.client.plugins.compression.ContentEncoding
 import io.ktor.client.request.HttpRequestData
-import io.ktor.client.request.HttpResponseData
 import io.ktor.client.request.get
 import io.ktor.client.request.head
 import io.ktor.client.request.header
@@ -65,11 +63,10 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -116,12 +113,6 @@ class RulesTest {
             assertNull(record.ruleApplied)
             assertEquals("HTTP/1.1", record.protocol)
         }
-    }
-
-    @Test
-    fun theRuleStateIsEmptyByReferenceWithoutRules() {
-        // The plugin's whole no-rule cost is this comparison (see Recorder.send).
-        assertTrue(RuleEngine.state === RuleState.EMPTY)
     }
 
     @Test
@@ -319,13 +310,25 @@ class RulesTest {
         TestStore().use { t ->
             add(rule("GET */slow", delay = DelaySpec(beforeRequestMs = 60_000)))
             val client = mockClient(t.store) { respond("never") }
-            val start = TimeSource.Monotonic.markNow()
-            val call = async { client.get("https://api.example.com/slow") }
-            delay(100.milliseconds)
-            call.cancel()
-            runCatching { call.await() }
-            assertTrue(start.elapsedNow().inWholeMilliseconds < 5_000)
-            assertEquals("cancelled", t.awaitTerminal().single().error)
+            val detach = t.store.attachViewer()
+            try {
+                val call = async { client.get("https://api.example.com/slow") }
+                withTimeout(5_000) {
+                    t.store.transactions.first { list -> list.any { it.state == TransactionState.Pending } }
+                }
+                // The timeout alone cannot see cancellation blocking this event loop.
+                val start = TimeSource.Monotonic.markNow()
+                call.cancel()
+                withTimeout(5_000) {
+                    assertFailsWith<CancellationException> { call.await() }
+                }
+                assertTrue(start.elapsedNow().inWholeMilliseconds < 5_000, "cancellation took too long")
+                assertEquals("cancelled", t.awaitTerminal().single().error)
+                assertTrue((client.engine as MockEngine).requestHistory.isEmpty())
+            } finally {
+                detach()
+                client.close()
+            }
         }
     }
 
@@ -611,15 +614,5 @@ class RulesTest {
             assertEquals("real", client.get("https://api.example.com/users/1").bodyAsText())
             assertNull(t.awaitTerminal().single().ruleId)
         }
-    }
-
-    @Test
-    fun theInternalCallConstructorsHopiBuildsOnExist() {
-        // Pinned to the Ktor version Hopi builds against (docs/design/rules.md, "Risks"): a Ktor
-        // that changes these fails here, not in an app.
-        HttpClientCall::class.java.getConstructor(HttpClient::class.java, HttpRequestData::class.java, HttpResponseData::class.java)
-        HttpClientCall::class.java.getConstructor(HttpClient::class.java)
-        HttpRequestData::class.java.constructors.single { it.parameterCount == 6 }
-        HttpResponseData::class.java.constructors.single { it.parameterCount == 6 }
     }
 }

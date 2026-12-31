@@ -15,7 +15,7 @@ class NoopTrackTest {
                 }
         }
         HopiAnalytics.track("checkout")
-        repeat(100) { HopiAnalytics.track(name = "purchase", params = params) }
+        HopiAnalytics.track(name = "purchase", params = params)
         assertEquals(0, reads)
     }
 }

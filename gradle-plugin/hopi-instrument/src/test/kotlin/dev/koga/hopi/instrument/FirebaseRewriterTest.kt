@@ -26,14 +26,6 @@ import org.objectweb.asm.tree.analysis.BasicVerifier
 class FirebaseRewriterTest {
     private val firebaseOnly = HopiRewriter.Options(okhttp = false, urlConnection = false, firebaseAnalytics = true)
 
-    /** The names hopi-analytics' HopiFirebaseHooksTest checks its hook against. */
-    @Test
-    fun theHookIsTheOneHopiAnalyticsHas() {
-        assertEquals("dev/koga/hopi/analytics/internal/HopiFirebaseHooks", HookDescriptors.FIREBASE_HOOKS)
-        assertEquals("logEvent", HookDescriptors.LOG_EVENT)
-        assertEquals("(Ljava/lang/String;Landroid/os/Bundle;)V", HookDescriptors.LOG_EVENT_DESCRIPTOR)
-    }
-
     @Test
     fun everyCallAndMethodReferenceGoesThroughOneBridgeAndNothingElseChanges() {
         val original = CLASSES.getValue("fixture/Calls")

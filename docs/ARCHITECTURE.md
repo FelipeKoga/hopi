@@ -2710,9 +2710,9 @@ reaches an external network.
 
 ## Performance budget
 
-The Ktor plugin's recorder, measured with a JVM benchmark against `ktor-client-mock`, plugin
-installed vs not (`HopiOverheadBenchmark` and `TeedBodyTest`, in `hopi-network`'s JVM tests since
-the runtime-split plan's stage 10, 2026-10-29, through the thin plugin's hooks; the figures in
+The Ktor recorder, measured against `ktor-client-mock` on the JVM
+with and without the plugin (`:hopi-network:jvmOverheadBenchmark` for the timing report,
+`TeedBodyTest` in `:hopi-network:jvmTest` for the allocation checks; the figures in
 GUIDE.md, "Measured performance", were measured on 2026-10-23, with the recorder inside
 `hopi-ktor`). The platform recorders state their own cost, measured on the emulator and the
 simulator, under "Android capture" and "URLSession capture" ("Measured"):

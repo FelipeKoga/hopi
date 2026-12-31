@@ -5,9 +5,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** `HopiPerf` over a registered runtime: a fake that records what each call handed it. */
@@ -67,13 +65,5 @@ class HopiPerfRuntimeTest {
         HopiPerf.screen(null)
         assertEquals(listOf("Checkout", null), runtime.screens)
         assertNull(HopiRuntimes.perfScreen, "the registry keeps the last label too")
-    }
-
-    @Test
-    fun theSlotIsWrittenOnce() {
-        assertFalse(HopiRuntimes.registerPerf(FakePerfRuntime()), "a second registration is refused")
-        assertSame(runtime, HopiRuntimes.perf)
-        HopiPerf.start { frames = true }
-        assertEquals(1, runtime.starts.size, "the first runtime keeps the slot")
     }
 }

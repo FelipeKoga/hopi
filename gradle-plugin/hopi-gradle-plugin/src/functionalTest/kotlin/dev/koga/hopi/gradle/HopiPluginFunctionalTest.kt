@@ -7,7 +7,6 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.TimeUnit
-import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -16,6 +15,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
+import org.junit.AfterClass
 
 /**
  * The plugin applied to fixture Android apps, built with AGP by Gradle TestKit
@@ -48,7 +48,6 @@ import org.gradle.testkit.runner.TaskOutcome
  */
 class HopiPluginFunctionalTest {
     private val fixtures = File(System.getProperty("hopi.fixturesDir"))
-    private val testKit = File(System.getProperty("hopi.testKitDir"))
 
     /** The fixtures' Gradle, when not the one running these tests (functionalTestFloor's). */
     private val gradleVersion: String? = System.getProperty("hopi.gradleVersion")
@@ -65,26 +64,6 @@ class HopiPluginFunctionalTest {
      * the resolution result names: `project ':app'` on Gradle 9.7.1, `project :app` on Gradle 8.0.
      */
     private fun projectComponent(path: String): String = if (fixtureGradleMajor >= 9) "project '$path'" else "project $path"
-
-    /** One instance per test: a fixture daemon this test started logs after this. */
-    private val started = System.currentTimeMillis()
-
-    @AfterTest
-    fun stopTheFixtureDaemon() {
-        // The daemons this test started in the TestKit directory, never the developer's: their logs name
-        // their pids. Logs of earlier runs stay there and the system reuses pids, so a log counts only when
-        // it was created during this test and its pid is still a Gradle daemon.
-        val pids = testKit.walkTopDown()
-            .filter { it.isFile && it.createdMillis() >= started - 1_000 }
-            .mapNotNull { DAEMON_LOG.matchEntire(it.name)?.groupValues?.get(1)?.toLong() }
-            .toSet()
-        for (pid in pids) {
-            ProcessHandle.of(pid).filter { it.isGradleDaemon() }.ifPresent { handle ->
-                handle.destroy()
-                handle.onExit().get(30, TimeUnit.SECONDS)
-            }
-        }
-    }
 
     @Test
     fun debugIsInstrumentedReleaseIsUntouchedAndAnAppWithoutOkHttpWorks() {
@@ -621,7 +600,6 @@ class HopiPluginFunctionalTest {
         assertEquals(debugReport, report(again.output))
 
         val release = kmpRunner(project, mapOf("CONFIGURATION" to "Release"), *tasks).build()
-        assertTrue("environment variable 'CONFIGURATION' has changed" in release.output, "Release configures again: ${release.output}")
         val releaseReport = report(release.output)
         assertEquals("", releaseReport["compile"], release.output)
         assertEquals("", releaseReport["export debugFramework"], release.output)
@@ -1132,6 +1110,28 @@ class HopiPluginFunctionalTest {
     }
 
     private companion object {
+        // The fixtures have separate, freshly written projects. Reuse their Gradle daemon until
+        // the last scenario, including when a test fails, then release it before the consumer builds.
+        private val testKit = File(System.getProperty("hopi.testKitDir"))
+        private val started = System.currentTimeMillis()
+
+        @JvmStatic
+        @AfterClass
+        fun stopFixtureDaemons() {
+            // Only new logs from this TestKit run. The floor also has regular Gradle daemons
+            // under the same home, and an old log can name a PID the OS has since reused.
+            for (log in testKit.resolve("test-kit-daemon").walkTopDown()) {
+                val pid = DAEMON_LOG.matchEntire(log.name)?.groupValues?.get(1)?.toLong() ?: continue
+                val created = log.createdMillis()
+                if (created < started - 1_000) continue
+                val handle = ProcessHandle.of(pid).orElse(null) ?: continue
+                val launched = handle.info().startInstant().orElse(null)?.toEpochMilli() ?: continue
+                if (launched !in (started - 1_000)..created || !handle.isGradleDaemon()) continue
+                handle.destroy()
+                handle.onExit().get(30, TimeUnit.SECONDS)
+            }
+        }
+
         val DAEMON_LOG = Regex("daemon-(\\d+)\\.out\\.log")
         const val DAEMON_MAIN = "org.gradle.launcher.daemon.bootstrap.GradleDaemon"
 

@@ -21,6 +21,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.TestTimeSource
 
 /** Kotlin app events and destinations through the real runtime, queue and store. */
 class DispatchCaptureTest {
@@ -289,7 +290,10 @@ class DispatchCaptureTest {
     private fun register(start: Boolean): AnalyticsPipeline {
         val pipeline = AnalyticsPipeline(AnalyticsStore(), summaryLog = false)
         if (start) pipeline.start()
-        assertTrue(HopiRuntimes.registerAnalytics(AnalyticsRuntime(pipeline)))
+        // A scheduling pause must not exhaust the map budget before ReadHook runs.
+        // DispatchProjectionTest advances this same clock to exercise the cutoff.
+        val projection = DispatchProjection(emptyList(), TestTimeSource())
+        assertTrue(HopiRuntimes.registerAnalytics(AnalyticsRuntime(pipeline, projection)))
         return pipeline
     }
 

@@ -114,7 +114,7 @@ providers.gradleProperty("hopi.simulator").orNull?.let { udid ->
 }
 
 // `-Phopi.hotpath` runs only the hot-path benchmarks (store updates, summary lines, hand-off CPU),
-// on the JVM and on the iOS simulator, printing `HOTPATH …` lines; without it they return at once.
+// on the JVM and on the iOS simulator, printing `HOTPATH …` lines.
 if (providers.gradleProperty("hopi.hotpath").isPresent) {
     tasks.named<Test>("jvmTest") {
         systemProperty("hopi.hotpath", "1")
@@ -127,5 +127,11 @@ if (providers.gradleProperty("hopi.hotpath").isPresent) {
         filter.includeTestsMatching("*HotPathBenchmark")
         outputs.upToDateWhen { false }
         testLogging { showStandardStreams = true }
+    }
+} else {
+    // Do not report the benchmarks' early returns as passing regression tests.
+    tasks.named<Test>("jvmTest") { filter.excludeTestsMatching("*HotPathBenchmark") }
+    tasks.withType<KotlinNativeSimulatorTest>().configureEach {
+        filter.excludeTestsMatching("*HotPathBenchmark")
     }
 }

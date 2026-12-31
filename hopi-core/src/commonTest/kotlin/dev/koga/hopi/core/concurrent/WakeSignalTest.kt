@@ -66,8 +66,7 @@ class WakeSignalTest {
             result.store(if (signal.doze(300_000_000)) 1 else 0)
             elapsed.store(mark.elapsedNow().inWholeMilliseconds)
         }
-        // The waiter is dozing once a mark finds it so; give it the moment to get there.
-        runBlocking { delay(50) }
+        waitFor("the doze") { signal.dozing }
         signal.mark()
         signal.mark()
         waitFor("the doze to end") { waiter.done }
@@ -83,7 +82,7 @@ class WakeSignalTest {
         val signal = WakeSignal()
         val result = AtomicInt(-1)
         val waiter = Waiter { result.store(if (signal.doze(60_000_000_000)) 1 else 0) }
-        runBlocking { delay(50) }
+        waitFor("the doze") { signal.dozing }
         signal.mark()
         signal.wake()
         waitFor("the doze to end") { waiter.done }

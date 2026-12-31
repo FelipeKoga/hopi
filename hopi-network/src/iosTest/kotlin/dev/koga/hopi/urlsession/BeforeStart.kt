@@ -1,5 +1,6 @@
 package dev.koga.hopi.urlsession
 
+import dev.koga.hopi.core.model.HttpTransaction
 import dev.koga.hopi.urlsession.fixtures.HopiFxCompletion
 import dev.koga.hopi.urlsession.fixtures.HopiFxPartialDelegate
 import dev.koga.hopi.urlsession.fixtures.HopiFxProxy
@@ -43,8 +44,12 @@ internal object BeforeStart {
     val uploadCreatedBeforeHandler = HopiFxCompletion()
     lateinit var resumedBeforeUrl: String
     val resumedBeforeHandler = HopiFxCompletion()
-    lateinit var suspendedBefore: NSURLSessionTask
-    lateinit var suspendedBeforeUrl: String
+    private lateinit var suspendedBefore: NSURLSessionTask
+    private lateinit var suspendedBeforeUrl: String
+    var suspendedCompleted = false
+        private set
+    lateinit var suspendedRecords: List<HttpTransaction>
+        private set
     val suspendedBeforeHandler = HopiFxCompletion()
 
     private var prepared = false
@@ -78,6 +83,19 @@ internal object BeforeStart {
         suspendedBefore.resume()
         awaitResponse(suspendedBefore)
         suspendedBefore.suspend()
+    }
+
+    // The first test to start capture may itself take longer than the request timeout.
+    // Finish this transition now, while the hooks are installed and before other traffic.
+    fun resumeAfterStart() {
+        val watch = Watch(suspendedBeforeUrl)
+        try {
+            suspendedBefore.resume()
+            // Report a missed callback in the owning test, whichever test started the hooks.
+            suspendedCompleted = suspendedBeforeHandler.waitFor(15.0)
+        } finally {
+            suspendedRecords = watch.all(300)
+        }
     }
 
     /**

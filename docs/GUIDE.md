@@ -1565,7 +1565,7 @@ version of the sample, the others in the phase 3 device acceptance.
 
 | What | Result |
 | --- | --- |
-| Added latency per request, JVM benchmark against `ktor-client-mock`, 1 KB JSON response (`HopiOverheadBenchmark`, 20 000 requests per arm, with the recorder inside the plugin; in `:hopi-network:jvmTest` since 2026-10-29, through the thin plugin's hooks, not measured again) | median +8.4 µs (p95 +10.4 µs) with `Content-Length`, +4.7 µs (p95 +10.1 µs) chunked; budget < 50 µs |
+| Added latency per request, JVM benchmark against `ktor-client-mock`, 1 KB JSON response (`HopiOverheadBenchmark`, 20 000 requests per arm, with the recorder inside the plugin; now opt-in via `:hopi-network:jvmOverheadBenchmark` through the thin plugin's hooks) | median +8.4 µs (p95 +10.4 µs) with `Content-Length`, +4.7 µs (p95 +10.1 µs) chunked; budget < 50 µs |
 | Idle, Android emulator (API 35), launcher on screen, 6 transactions stored | 0 frames over 10 s (`dumpsys gfxinfo`), 0 CPU ticks over 10 s (`/proc/<pid>/stat`) |
 | Idle, inspector screen open | 0 frames over 5 s |
 | Idle 60 s, launcher on screen, real vs noop build (emulator) | 0 CPU ticks for both after ART's post-install work; Hopi's bridge thread 0 ticks; 0 frames |
@@ -1803,6 +1803,8 @@ iOS simulator tests), the ABI dump checks (`checkLegacyAbi` on `hopi-api`, `hopi
 `hopi-start`, the runtimes' empty dumps and `hopi-connect`; `updateLegacyAbi` rewrites a dump) and
 the publication check. The base check, one Gradle invocation, is in
 [`AGENTS.md`, "Verify a change"](../AGENTS.md#verify-a-change).
+See the [test suite audit](TEST-SUITE.md) for coverage decisions, timings and how to
+repeat the tests without reusing cached results.
 
 GitHub Actions runs the base check and consumer matrix on macOS for pull requests and pushes
 to main. PRs targeting other branches always run the full build, even for documentation,
@@ -1840,6 +1842,10 @@ names (Gradle 8.0.2 from `compat/floor-gradle`, in `build/compat-home`, a Gradle
 own; see [`compat/README.md`](../compat/README.md)), and by
 `./gradlew :gradle-plugin:hopi-gradle-plugin:functionalTestFloor`, the plugin's TestKit tests on
 Gradle 8.0.2, AGP 8.0.2 and the Kotlin Gradle plugin 2.2.0; neither is part of `check`.
+
+Run `./gradlew :hopi-network:jvmOverheadBenchmark` for Ktor overhead against a 1 KB
+MockEngine response. The task prints median and p95 times with and without recording.
+The regression suite still checks body delivery, cancellation and bounded allocation.
 
 The giant-body benchmarks are opt-in and slow (minutes): run one module at a time with
 `./gradlew :hopi-network:jvmGiantBodyBenchmark` (the Ktor plugin's recorder; also `:hopi-core:`), `./gradlew :hopi-cli:testGiantBodyBenchmark` or

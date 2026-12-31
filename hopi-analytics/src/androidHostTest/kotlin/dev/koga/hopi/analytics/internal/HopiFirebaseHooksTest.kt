@@ -181,10 +181,15 @@ class HopiFirebaseHooksTest {
 
     @Test
     fun nothingARuntimeThrowsReachesTheApp() {
+        var calls = 0
         HopiRuntimes.registerAnalytics(object : HopiAnalyticsRuntime {
-            override fun track(provider: String, name: String, params: Map<String, Any?>, extras: Map<String, Any?>): Unit = throw StackOverflowError("runtime")
+            override fun track(provider: String, name: String, params: Map<String, Any?>, extras: Map<String, Any?>) {
+                calls++
+                throw StackOverflowError("runtime")
+            }
         })
         logEvent("purchase", Bundle().put("a", 1L))
+        assertEquals(1, calls, "the hook reached the throwing runtime")
     }
 
     /** Runs [call] with the real runtime and returns the one event it stored, redacted by Hopi's thread. */

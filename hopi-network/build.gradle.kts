@@ -312,6 +312,22 @@ fun fixturesArchive(targetName: String): TaskProvider<Exec> {
     }
 }
 
+// This reports measurements only. Keep the recorder and body assertions in jvmTest.
+tasks.named<Test>("jvmTest") {
+    filter.excludeTestsMatching("*HopiOverheadBenchmark")
+}
+
+tasks.register<Test>("jvmOverheadBenchmark") {
+    group = "verification"
+    description = "Measures Ktor recorder overhead against MockEngine."
+    val unitTests = tasks.named<Test>("jvmTest").get()
+    testClassesDirs = unitTests.testClassesDirs
+    classpath = unitTests.classpath
+    filter.includeTestsMatching("*HopiOverheadBenchmark")
+    outputs.upToDateWhen { false }
+    testLogging.showStandardStreams = true
+}
+
 // The giant-body benchmarks, beside the tests that skip them: the Ktor recorder's
 // (KtorGiantBodyBenchmark), ./gradlew :hopi-network:jvmGiantBodyBenchmark, and automatic Android
 // capture's (AndroidGiantBodyBenchmark), ./gradlew :hopi-network:androidHostGiantBodyBenchmark.

@@ -93,13 +93,13 @@ class UrlSessionCaptureTest {
     }
 
     @Test
-    fun completionHandlerApisOnEverySessionKind() {
+    fun completionHandlerApisOnEverySessionKind() = Watch.batch { observe ->
         for (kind in SessionKind.entries) {
             val session = session(kind)
             // dataTaskWithURL:completionHandler:
             run {
                 val url = Capture.url("/bytes?n=20000")
-                val watch = Watch(url)
+                val watch = observe(url)
                 val done = HopiFxCompletion()
                 session.dataTaskWithURL(nsUrl(url), done.dataHandler()!!).resume()
                 done.awaitDone()
@@ -109,7 +109,7 @@ class UrlSessionCaptureTest {
             // dataTaskWithRequest:completionHandler: with an HTTPBody
             run {
                 val url = Capture.url("/echo")
-                val watch = Watch(url)
+                val watch = observe(url)
                 val done = HopiFxCompletion()
                 val body = "hello from $kind".encodeToByteArray()
                 session.dataTaskWithRequest(post(url, body), done.dataHandler()!!).resume()
@@ -123,7 +123,7 @@ class UrlSessionCaptureTest {
             // uploadTaskWithRequest:fromData:completionHandler:
             run {
                 val url = Capture.url("/echo")
-                val watch = Watch(url)
+                val watch = observe(url)
                 val done = HopiFxCompletion()
                 val body = expectedBytes(70_000)
                 session.uploadTaskWithRequest(post(url), body.toNSData(), done.dataHandler()!!).resume()
@@ -136,7 +136,7 @@ class UrlSessionCaptureTest {
             // downloadTaskWithURL:completionHandler: — metadata and size, no body
             run {
                 val url = Capture.url("/bytes?n=90000")
-                val watch = Watch(url)
+                val watch = observe(url)
                 val done = HopiFxCompletion()
                 session.downloadTaskWithURL(nsUrl(url), done.downloadHandler()!!).resume()
                 done.awaitDone()
@@ -167,7 +167,7 @@ class UrlSessionCaptureTest {
     }
 
     @Test
-    fun everyDelegateShape() {
+    fun everyDelegateShape() = Watch.batch { observe ->
         val recorder = HopiFxRecorder()
         val sub = HopiFxSubDelegate()
         val proxied = HopiFxRecorder()
@@ -181,7 +181,7 @@ class UrlSessionCaptureTest {
             for (queue in listOf(NSOperationQueue.mainQueue, NSOperationQueue())) {
                 val session = NSURLSession.sessionWithConfiguration(NSURLSessionConfiguration.ephemeralSessionConfiguration, delegate as NSURLSessionDelegateProtocol?, queue)
                 val url = Capture.url("/bytes?n=60000&chunked=1&chunk=7000")
-                val watch = Watch(url)
+                val watch = observe(url)
                 val receiver = when (delegate) {
                     is HopiFxRecorder -> delegate
                     is HopiFxProxy -> delegate.target!!
@@ -247,13 +247,15 @@ class UrlSessionCaptureTest {
     fun nothingIsSentTwice() {
         val path = "/status"
         val before = hopi_fx_server_requests(path)
-        repeat(5) {
-            val url = Capture.url("$path?code=204")
-            val watch = Watch(url)
-            val done = HopiFxCompletion()
-            NSURLSession.sharedSession.dataTaskWithURL(nsUrl(url), done.dataHandler()!!).resume()
-            done.awaitDone()
-            watch.single()
+        Watch.batch { observe ->
+            repeat(5) {
+                val url = Capture.url("$path?code=204")
+                val watch = observe(url)
+                val done = HopiFxCompletion()
+                NSURLSession.sharedSession.dataTaskWithURL(nsUrl(url), done.dataHandler()!!).resume()
+                done.awaitDone()
+                watch.single()
+            }
         }
         assertEquals(before + 5, hopi_fx_server_requests(path), "every request reached the server exactly once")
     }
@@ -267,11 +269,11 @@ class UrlSessionCaptureTest {
         assertNull(Capture.store.transactions.value.firstOrNull { it.url == BeforeStart.resumedBeforeUrl })
         // Resumed before start(), suspended, resumed after: not recorded either (it would show part
         // of the body as all of it); its app still gets everything.
-        val suspended = Watch(BeforeStart.suspendedBeforeUrl)
-        BeforeStart.suspendedBefore.resume()
-        BeforeStart.suspendedBeforeHandler.awaitDone()
-        assertContentEquals(expectedBytes(3000), BeforeStart.suspendedBeforeHandler.data!!.toBytes())
-        suspended.none(300)
+        assertTrue(BeforeStart.suspendedCompleted, "the resumed task never completed")
+        val resumed = BeforeStart.suspendedBeforeHandler
+        assertNull(resumed.error)
+        assertContentEquals(expectedBytes(3000), assertNotNull(resumed.data).toBytes())
+        assertEquals(emptyList(), BeforeStart.suspendedRecords)
         // Created before, resumed after: recorded with its body.
         val watch = Watch(BeforeStart.createdNotResumedUrl)
         BeforeStart.createdNotResumed.resume()
@@ -296,10 +298,10 @@ class UrlSessionCaptureTest {
     }
 
     @Test
-    fun parallelTasksKeepTheirOwnBodies() {
+    fun parallelTasksKeepTheirOwnBodies() = Watch.batch { observe ->
         val session = session(SessionKind.Ephemeral)
         val urls = List(64) { Capture.url("/echo") }
-        val watches = urls.map { Watch(it) }
+        val watches = urls.map(observe)
         val handlers = urls.mapIndexed { i, url ->
             HopiFxCompletion().also { done ->
                 session.uploadTaskWithRequest(post(url), "body number $i ".repeat(i + 1).encodeToByteArray().toNSData(), done.dataHandler()!!).resume()
@@ -308,7 +310,7 @@ class UrlSessionCaptureTest {
         handlers.forEach { it.awaitDone() }
         watches.forEachIndexed { i, watch ->
             val body = "body number $i ".repeat(i + 1).encodeToByteArray()
-            val tx = assertComplete(watch.single(graceMs = 0), "POST", 200, response = body)
+            val tx = assertComplete(watch.single(), "POST", 200, response = body)
             assertContentEquals(body, tx.requestBody!!.bytes)
         }
         session.finishTasksAndInvalidate()
@@ -382,10 +384,10 @@ class UrlSessionCaptureTest {
     }
 
     @Test
-    fun statusesRedirectsAndEncodings() {
+    fun statusesRedirectsAndEncodings() = Watch.batch { observe ->
         for (code in listOf(204, 304)) {
             val url = Capture.url("/status?code=$code")
-            val watch = Watch(url)
+            val watch = observe(url)
             val done = HopiFxCompletion()
             NSURLSession.sharedSession.dataTaskWithURL(nsUrl(url), done.dataHandler()!!).resume()
             done.awaitDone()
@@ -394,14 +396,14 @@ class UrlSessionCaptureTest {
         }
         // HEAD
         val head = Capture.url("/bytes?n=500")
-        val headWatch = Watch(head)
+        val headWatch = observe(head)
         val headDone = HopiFxCompletion()
         NSURLSession.sharedSession.dataTaskWithRequest(post(head).apply { setHTTPMethod("HEAD") }, headDone.dataHandler()!!).resume()
         headDone.awaitDone()
         assertNull(assertComplete(headWatch.single(), "HEAD", 200).responseBody)
         // A redirect URLSession follows natively: one record, the final hop's response, both URLs.
         val redirect = Capture.url("/redirect?to=/bytes%3Fn%3D10")
-        val redirectWatch = Watch(redirect)
+        val redirectWatch = observe(redirect)
         val redirectDone = HopiFxCompletion()
         NSURLSession.sharedSession.dataTaskWithURL(nsUrl(redirect), redirectDone.dataHandler()!!).resume()
         redirectDone.awaitDone()
@@ -410,7 +412,7 @@ class UrlSessionCaptureTest {
         // No redirect: CFNetwork's canonical form of the URL (an empty path as "/", the scheme and
         // host lowercased) is not a final URL.
         for (url in listOf(Capture.url(""), Capture.url("/bytes?n=5").replaceFirst("http://", "HTTP://"))) {
-            val watch = Watch(url)
+            val watch = observe(url)
             val done = HopiFxCompletion()
             NSURLSession.sharedSession.dataTaskWithURL(nsUrl(url), done.dataHandler()!!).resume()
             done.awaitDone()
@@ -420,7 +422,7 @@ class UrlSessionCaptureTest {
         }
         // gzip: the body as the app receives it, decoded.
         val gzip = Capture.url("/gzip?n=40000")
-        val gzipWatch = Watch(gzip)
+        val gzipWatch = observe(gzip)
         val gzipDone = HopiFxCompletion()
         NSURLSession.sharedSession.dataTaskWithURL(nsUrl(gzip), gzipDone.dataHandler()!!).resume()
         gzipDone.awaitDone()
@@ -428,7 +430,7 @@ class UrlSessionCaptureTest {
         assertComplete(gzipWatch.single(), "GET", 200, response = expectedBytes(40000))
         // A binary content type: counted, not kept.
         val image = Capture.url("/bytes?n=30000&type=image/png")
-        val imageWatch = Watch(image)
+        val imageWatch = observe(image)
         val imageDone = HopiFxCompletion()
         NSURLSession.sharedSession.dataTaskWithURL(nsUrl(image), imageDone.dataHandler()!!).resume()
         imageDone.awaitDone()

@@ -45,8 +45,7 @@ class StoreWakeTest {
         waitFor("the consumer to sleep") { store.consumerSleeping }
         val wakes = store.consumerWakeups
         store.submit(pending(1))
-        // A wake would be immediate; the consumer stays asleep instead.
-        runBlocking { delay(300) }
+        // wake() changes PARKED synchronously, even before the waiter runs.
         assertEquals(wakes, store.consumerWakeups, "a start woke the consumer with no viewer")
         assertTrue(store.consumerSleeping)
         assertEquals(emptyList(), store.transactions.value)

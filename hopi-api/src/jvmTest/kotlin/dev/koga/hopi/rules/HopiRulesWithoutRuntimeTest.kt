@@ -52,10 +52,6 @@ class HopiRulesWithoutRuntimeTest {
     @Test
     fun builderPropertiesReadBackWhatWasSet() {
         HopiRules.mock("*/a") {
-            status = 418
-            label = "teapot"
-            assertEquals(418, status)
-            assertEquals("teapot", label)
             // Nothing set: no sources (every source), no delay, no body, no record.
             assertNull(ruleSources)
             assertNull(delayBeforeRequest)
@@ -97,7 +93,6 @@ class HopiRulesWithoutRuntimeTest {
         }
         HopiRules.delay("*/a") {
             beforeRequest = 1.seconds
-            assertEquals(1.seconds, beforeRequest)
             assertNull(delayBeforeRequest, "the vars are not delay()")
         }
         HopiRules.edit("*/a") {

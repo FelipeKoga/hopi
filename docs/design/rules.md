@@ -443,8 +443,7 @@ request it records:
    timeout applies to it as to a slow server.
 5. **Mock** (after the optional delay): the engine is not called. The plugin builds the
    `HttpClientCall` from `HttpRequestData` and `HttpResponseData` (Ktor's `HttpClientCall(client,
-   requestData, responseData)`, `@InternalAPI`, pinned to Ktor 3.5.2 with a test that fails when
-   Ktor changes it), runs it through `client.receivePipeline` exactly as an engine's call is run,
+   requestData, responseData)`, `@InternalAPI`), runs it through `client.receivePipeline` exactly as an engine's call is run,
    and finishes the send pipeline with it. Response validation (`expectSuccess`,
    `HttpCallValidator`), `ContentEncoding`, `BodyProgress` and Hopi's own response hooks therefore
    see the mock like a real response: a mocked 500 throws `ServerResponseException` where a real
@@ -1129,7 +1128,7 @@ Base check (every item runs in it unless marked):
   `HttpCache` does not store a mock or an edited response, while a client without it reads a
   mock's own `Cache-Control` (the recorder's `no-store` is conditional), and `HttpCookies` stores no
   cookie (Set-Cookie rejected); a body edit under `ContentEncoding` drops `Content-Encoding` and the app
-  reads the replacement; a `Content-Type` edit; the `HttpClientCall` constructor test.
+  reads the replacement; a `Content-Type` edit.
 - **Android host tests** (`:hopi-network:testAndroidHostTest`, OkHttp `MockWebServer`): a mock
   leaves the server's request count at 0 and app interceptors see it; request edit reaches the
   server; **an edit to a host the client pins with a wrong pin still fails with
@@ -1267,7 +1266,8 @@ Features first, end to end, then one review and hardening pass at the end:
 1. **Private URLSession pieces.** The private task factories may change; each is self-checked, and
    a failed check removes only the edits through that factory, with a notice line.
 2. **Ktor `@InternalAPI`.** `HttpClientCall`'s constructor and finishing the send pipeline with a
-   built call are Ktor internals; pinned by a test to the Ktor version Hopi builds against.
+   built call are Ktor internals. The mock and response edit tests exercise these calls with
+   the default Ktor version and with `-Phopi.ktorForward=true`.
 3. **Observable differences when a rule applies**, stated, not hidden: `task.originalRequest` is
    the edited request; `configuration.protocolClasses` lists Hopi's class; a delayed URLSession task
    reads `Suspended` during the delay and its timeouts start after it; an OkHttp mock has no
