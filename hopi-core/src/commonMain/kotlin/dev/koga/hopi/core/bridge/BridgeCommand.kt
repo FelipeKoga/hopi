@@ -21,7 +21,8 @@ public sealed interface BridgeCommand {
 
     public data object Hello : BridgeCommand
 
-    public data class List(public val since: Long, public val limit: Int) : BridgeCommand
+    /** [newest] selects a suffix of all retained transactions after [since], still in ID order. */
+    public data class List(public val since: Long, public val limit: Int, public val newest: Int? = null) : BridgeCommand
 
     /**
      * [trim] cuts the store's bodies back to the capture cap after queueing the reply.
@@ -210,7 +211,10 @@ public sealed interface BridgeCommand {
                     val since = nonNegative(fields, "since", 0) ?: return invalid("since")
                     val limit = nonNegative(fields, "limit", DEFAULT_LIMIT.toLong())
                         ?.takeIf { it in 1..MAX_LIMIT } ?: return invalid("limit")
-                    List(since, limit.toInt())
+                    val newest = if ("newest" in fields) {
+                        (fields["newest"] as? Long)?.takeIf { it in 1..limit }?.toInt() ?: return invalid("newest")
+                    } else null
+                    List(since, limit.toInt(), newest)
                 }
                 "get" -> Get(
                     requiredId(fields) ?: return idError(fields),
