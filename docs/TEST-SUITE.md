@@ -70,7 +70,9 @@ time ./gradlew --console=plain --max-workers=1 \
 
 ## Decisions
 
-The source inventory covers 1,251 declarations on the baseline and 1,243 after the audit.
+The local comparison covers 1,251 declarations on the baseline and 1,243 after the audit.
+The subsequent [CLI change](https://github.com/FelipeKoga/hopi/pull/47) added three
+CLI and two core cases. Retain all five, bringing the audited suite to 1,248.
 It counts Kotlin `@Test` declarations once per source file. A shared
 test can run on several targets. The module counts include opt-in benchmarks. Classify
 each test as **retain** unless listed below. Tests that delegate to helpers are counted
@@ -137,6 +139,28 @@ The overhead report is available with `./gradlew :hopi-network:jvmOverheadBenchm
 - URLSession batches leave each listener attached for at least 300 ms after its first
   transaction. The 64 parallel requests previously used a zero timeout that skipped
   receiving a duplicate altogether. Covered Ktor requests wait for a store pass.
+
+## First CI comparison
+
+Both checks included the CLI change. The base step includes compilation and testing.
+The Gradle reports give the duration of the same nine passing TestKit scenarios
+within that step. Runner wait is the time between job creation and start.
+
+| Check | Runner wait | Base step | TestKit | Failure |
+| --- | ---: | ---: | ---: | --- |
+| [Main, f0e6be0a](https://github.com/FelipeKoga/hopi/actions/runs/52040698178/job/160908549610) | 4s | 38m19s | 17m57.84s | USB socket cleanup |
+| [PR, af5053fc](https://github.com/FelipeKoga/hopi/actions/runs/53044154598/job/164250634162) | 5m14s | 26m46s | 11m12.82s | Bridge snapshot setup |
+
+The base step took 11m33s less and TestKit accounted for 6m45s of the difference.
+Runner loads can vary. Both checks failed before the consumer matrix, so these
+times cannot establish the change in end-to-end workflow duration.
+
+The new `newest` test could wait for a pending request with no viewer connected.
+Draining IDs 1, 3 and 4 before submitting the pending ID 5 reproduced the timeout.
+Connecting before waiting for the snapshot wakes the store and preserves the checks
+for missing IDs, pending state and the exclusive `since` boundary. The corrected
+test passed 50 forced and 100 ordinary JVM repetitions. Shutting down the test
+connections and waiting for closure left zero reader or writer threads in both runs.
 
 ## Historical CI
 
