@@ -99,7 +99,7 @@ internal class FakeUsbmuxd : AutoCloseable {
             } catch (_: IOException) {
                 return
             }
-            open += channel
+            if (!register(channel)) return
             thread(isDaemon = true, name = "fake-usbmuxd-client") { serve(channel) }
         }
     }
@@ -156,14 +156,21 @@ internal class FakeUsbmuxd : AutoCloseable {
             reply(channel, tag, result(3))
             return false
         }
-        reply(channel, tag, result(0))
-        val pair = listOf(channel, target)
-        val cut = AutoCloseable { pair.forEach(::release) }
-        relays.computeIfAbsent(device.udid) { ConcurrentHashMap.newKeySet() } += cut
-        open += target
-        thread(isDaemon = true, name = "fake-usbmuxd-relay") { pump(ChannelIn(channel), target.getOutputStream(), cut) }
-        thread(isDaemon = true, name = "fake-usbmuxd-relay") { pump(target.getInputStream(), ChannelOut(channel), cut) }
-        return true
+        if (!register(target)) return false
+        try {
+            val input = target.getInputStream()
+            val output = target.getOutputStream()
+            reply(channel, tag, result(0))
+            val pair = listOf(channel, target)
+            val cut = AutoCloseable { pair.forEach(::release) }
+            relays.computeIfAbsent(device.udid) { ConcurrentHashMap.newKeySet() } += cut
+            thread(isDaemon = true, name = "fake-usbmuxd-relay") { pump(ChannelIn(channel), output, cut) }
+            thread(isDaemon = true, name = "fake-usbmuxd-relay") { pump(input, ChannelOut(channel), cut) }
+            return true
+        } catch (e: IOException) {
+            release(target)
+            throw e
+        }
     }
 
     private fun pump(from: InputStream, to: OutputStream, cut: AutoCloseable) {
@@ -228,6 +235,14 @@ internal class FakeUsbmuxd : AutoCloseable {
         }
     }
 
+    private fun register(closeable: AutoCloseable): Boolean {
+        open += closeable
+        // close() may have already walked the set between accept/connect and registration.
+        if (server.isOpen) return true
+        release(closeable)
+        return false
+    }
+
     private fun release(closeable: AutoCloseable) {
         open -= closeable
         closeQuietly(closeable)
@@ -235,7 +250,8 @@ internal class FakeUsbmuxd : AutoCloseable {
 
     override fun close() {
         closeQuietly(server)
-        open.toList().forEach(::release)
+        // A relay can remove the last socket between toList()'s size check and iterator.next().
+        open.forEach(::release)
         directory.toFile().deleteRecursively()
     }
 

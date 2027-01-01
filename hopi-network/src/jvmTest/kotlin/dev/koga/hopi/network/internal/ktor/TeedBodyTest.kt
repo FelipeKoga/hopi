@@ -297,8 +297,9 @@ class TeedBodyTest {
             val tx = t.awaitTerminal().single()
             assertEquals(TransactionState.Failed, tx.state)
             assertEquals("cancelled", tx.error)
-            assertNotNull(source.closedCause, "the source is cancelled")
+            // Publishing the failed transaction can precede cancellation reaching the producer.
             withTimeout(10_000) { producer.join() }
+            assertNotNull(source.closedCause, "the source is cancelled")
         }
     }
 

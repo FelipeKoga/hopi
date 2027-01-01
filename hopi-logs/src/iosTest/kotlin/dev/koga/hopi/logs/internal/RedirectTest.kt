@@ -35,12 +35,13 @@ class RedirectTest {
         captured.restore()
         val lines = mutableListOf<String>()
         captured.read { line, _ -> lines += line }
+        // A broken forwarder should yield EOF instead of blocking the test forever.
+        close(ends[1])
         assertEquals(listOf("one", "two"), lines)
         val buffer = ByteArray(64)
         val count = buffer.usePinned { read(ends[0], it.addressOf(0), buffer.size.convert()) }.toInt()
         assertEquals("one\ntwo\n", buffer.decodeToString(0, count))
         close(ends[0])
-        close(ends[1])
         Unit
     }
 }

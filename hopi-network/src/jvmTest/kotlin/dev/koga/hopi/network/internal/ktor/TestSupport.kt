@@ -26,8 +26,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 
-internal class TestStore(channelCapacity: Int = HopiStore.DEFAULT_CHANNEL_CAPACITY) : AutoCloseable {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+internal class TestStore(
+    channelCapacity: Int = HopiStore.DEFAULT_CHANNEL_CAPACITY,
+    threaded: Boolean = false,
+) : AutoCloseable {
+    private val scope = if (threaded) null else CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val store = HopiStore(maxTotalBytes = 1L shl 30, scope = scope, channelCapacity = channelCapacity)
 
     /** Waits until at least [count] transactions are terminal and returns all of them. */
@@ -37,7 +40,7 @@ internal class TestStore(channelCapacity: Int = HopiStore.DEFAULT_CHANNEL_CAPACI
 
     override fun close() {
         store.close()
-        scope.cancel()
+        scope?.cancel()
     }
 }
 

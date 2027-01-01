@@ -13,19 +13,15 @@ class HopiAnalyticsTest {
         HopiRuntimes.resetForTests()
     }
 
-    @Test
-    fun withoutARuntimeTrackDoesNothingAndIsNotActive() {
-        assertFalse(HopiAnalytics.isActive)
-        HopiAnalytics.track("amplitude", "purchase", mapOf("plan" to "pro"))
-    }
-
     /** Off costs a slot read and a count: no copy, so a map that throws on any read goes through. */
     @Test
     fun withoutARuntimeTrackNeverReadsItsMapsAndOnlyCountsTheCall() {
+        assertFalse(HopiAnalytics.isActive)
         val unreadable = object : AbstractMap<String, Any?>() {
             override val entries: Set<Map.Entry<String, Any?>> get() = error("read while analytics is off")
         }
-        repeat(3) { HopiAnalytics.track("amplitude", "purchase", unreadable, unreadable) }
+        HopiAnalytics.track("amplitude", "purchase", unreadable)
+        repeat(2) { HopiAnalytics.track("amplitude", "purchase", unreadable, unreadable) }
         assertEquals(3, HopiRuntimes.droppedAnalyticsCalls)
     }
 

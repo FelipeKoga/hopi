@@ -5,6 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.TestTimeSource
 import platform.Foundation.NSCopyingProtocol
 import platform.Foundation.NSDate
 import platform.Foundation.NSMutableDictionary
@@ -26,7 +27,7 @@ class DispatchCaptureIosTest {
             "token" to "s3cr3t",
             "date" to NSDate(),
         )
-        val event = assertNotNull(DispatchProjection(emptyList()).event("purchase", params, "yes,one,price,ratio,none,text,token", 1))
+        val event = assertNotNull(DispatchProjection(emptyList(), TestTimeSource()).event("purchase", params, "yes,one,price,ratio,none,text,token", 1))
         assertEquals(
             mapOf<String, Any?>(
                 "yes" to true, "one" to 1L, "price" to 12.5, "ratio" to 0.1, "none" to null, "text" to "EUR", "token" to "<redacted>",
@@ -34,10 +35,10 @@ class DispatchCaptureIosTest {
             event.params,
         )
         assertFalse(event.partial)
-        val withDate = assertNotNull(DispatchProjection(emptyList()).event("purchase", params, "one,date", 1))
+        val withDate = assertNotNull(DispatchProjection(emptyList(), TestTimeSource()).event("purchase", params, "one,date", 1))
         assertEquals(mapOf<String, Any?>("one" to 1L), withDate.params)
         assertTrue(withDate.partial)
-        val app = assertNotNull(DispatchProjection(emptyList()).event("purchase", params, fields = null, timeMs = 1))
+        val app = assertNotNull(DispatchProjection(emptyList(), TestTimeSource()).event("purchase", params, fields = null, timeMs = 1))
         assertEquals(event.params, app.params)
         assertTrue(app.partial)
     }
@@ -62,10 +63,10 @@ class DispatchCaptureIosTest {
         dictionary.setObject("a@b.c", forKey = "email".asKey())
         @Suppress("UNCHECKED_CAST")
         val params = dictionary as Map<Any?, *>
-        val event = assertNotNull(DispatchProjection(emptyList()).event("purchase", params, "value,user.api.key.value,absent", 1))
+        val event = assertNotNull(DispatchProjection(emptyList(), TestTimeSource()).event("purchase", params, "value,user.api.key.value,absent", 1))
         assertEquals(mapOf<String, Any?>("value" to 12.5, "user.api.key.value" to "<redacted>"), event.params)
         assertFalse(event.partial)
-        val app = assertNotNull(DispatchProjection(listOf("email")).event("purchase", params, fields = null, timeMs = 1))
+        val app = assertNotNull(DispatchProjection(listOf("email"), TestTimeSource()).event("purchase", params, fields = null, timeMs = 1))
         assertEquals(event.params + ("email" to "<redacted>"), app.params)
         assertFalse(app.partial)
     }
@@ -77,7 +78,7 @@ class DispatchCaptureIosTest {
         val params = object : Map<String, Any?> by content {
             override fun get(key: String): Any? = error("get")
         }
-        val event = assertNotNull(DispatchProjection(emptyList()).event("purchase", params, "value", 1))
+        val event = assertNotNull(DispatchProjection(emptyList(), TestTimeSource()).event("purchase", params, "value", 1))
         assertEquals(mapOf<String, Any?>("value" to 1L), event.params)
     }
 

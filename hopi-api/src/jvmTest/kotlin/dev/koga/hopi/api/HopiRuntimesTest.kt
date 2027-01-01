@@ -27,12 +27,8 @@ class HopiRuntimesTest {
     }
 
     @Test
-    fun theKtorSlotIsEmptyUntilARuntimeRegisters() {
-        assertNull(HopiRuntimes.ktorHooks)
-    }
-
-    @Test
     fun theKtorSlotIsWrittenOnce() {
+        assertNull(HopiRuntimes.ktorHooks)
         val first = Any()
         assertTrue(HopiRuntimes.registerKtorHooks(first))
         assertFalse(HopiRuntimes.registerKtorHooks(Any()), "a second registration is refused")
@@ -55,16 +51,14 @@ class HopiRuntimesTest {
         assertTrue(HopiRuntimes.registerPerf(first))
         assertFalse(HopiRuntimes.registerPerf(FakePerfRuntime()), "a second registration is refused")
         assertSame(first, HopiRuntimes.perf)
-    }
-
-    @Test
-    fun theNetworkStatusIsFalseUntilANetworkToolRegisters() {
-        assertFalse(HopiRuntimes.networkStarted)
-        assertFalse(HopiRuntimes.okHttpInstrumented)
+        HopiPerf.start { frames = true }
+        assertEquals(1, first.starts.size, "the first runtime keeps the slot")
     }
 
     @Test
     fun theNetworkStatusIsWrittenOnce() {
+        assertFalse(HopiRuntimes.networkStarted)
+        assertFalse(HopiRuntimes.okHttpInstrumented)
         assertTrue(HopiRuntimes.registerNetwork(okHttpInstrumented = true))
         assertTrue(HopiRuntimes.networkStarted)
         assertTrue(HopiRuntimes.okHttpInstrumented)

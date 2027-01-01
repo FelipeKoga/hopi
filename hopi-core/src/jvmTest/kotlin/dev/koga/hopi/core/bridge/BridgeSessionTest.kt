@@ -34,13 +34,19 @@ class BridgeSessionTest {
     private val storeExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val storeScope = CoroutineScope(SupervisorJob() + storeExecutor.asCoroutineDispatcher())
     private val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val sessions = mutableListOf<Thread>()
+    private val sessions = mutableMapOf<MemoryConnection, Thread>()
 
     @AfterTest
     fun tearDown() {
-        sessionScope.cancel()
-        storeScope.cancel()
-        storeExecutor.shutdownNow()
+        try {
+            // Cancelling the scopes alone cannot unblock a reader waiting for client input.
+            sessions.keys.forEach { it.shutdown() }
+            sessions.keys.forEach { it.awaitClosed() }
+        } finally {
+            sessionScope.cancel()
+            storeScope.cancel()
+            storeExecutor.shutdownNow()
+        }
     }
 
     private fun store(maxEntries: Int = 10_000, terminalCapacity: Int = HopiStore.DEFAULT_TERMINAL_CHANNEL_CAPACITY) =
@@ -53,7 +59,7 @@ class BridgeSessionTest {
         liveCapacity: Int = BridgeSession.liveCapacityFor(store),
         info: BridgeInfo = BridgeInfo("dev.koga.sample", "jvm"),
     ): MemoryConnection {
-        sessions += thread(name = "test-session") {
+        sessions[connection] = thread(name = "test-session") {
             BridgeSession(connection, store, info, token, sessionScope, liveCapacity).run()
         }
         return connection
@@ -139,8 +145,9 @@ class BridgeSessionTest {
             val next = store.nextId()
             if (id != 2L) store.submit(if (id == 5L) pending(next) else complete(next))
         }
-        store.awaitIds(1, 3, 4, 5)
+        // Connecting wakes the store if the final pending write missed the last terminal batch.
         val client = serve(store)
+        store.awaitIds(1, 3, 4, 5)
         client.send("""{"cmd":"list","limit":2,"newest":2}""")
         assertEquals(4L, fields(client.nextLine())["id"])
         val last = fields(client.nextLine())
@@ -638,8 +645,9 @@ class BridgeSessionTest {
         client.endInput()
         serve(store, client)
         // The reader saw the half-close and finished while all but one line were still queued.
-        sessions.last().join(10_000)
-        assertFalse(sessions.last().isAlive)
+        val reader = sessions.getValue(client)
+        reader.join(10_000)
+        assertFalse(reader.isAlive)
         client.releaseWrites()
         assertEquals((1L..total).toList(), List(total) { fields(client.nextLine())["id"] })
         assertNull(client.nextLineOrEnd())

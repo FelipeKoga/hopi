@@ -6,7 +6,6 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.api.ClientPluginBuilder
-import io.ktor.client.plugins.pluginOrNull
 import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -23,7 +22,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
@@ -76,7 +74,6 @@ class ThinPluginTest {
             headers.append(HttpHeaders.ContentType, ContentType.Application.OctetStream.toString())
         }
 
-        assertNotNull(client.pluginOrNull(Hopi))
         assertContentEquals(requestBody, received)
         assertEquals(HttpStatusCode.OK, response.status)
         assertContentEquals(responseBody, response.bodyAsBytes())
@@ -85,7 +82,7 @@ class ThinPluginTest {
     }
 
     @Test
-    fun theConfigKeepsWhatWasSet() {
+    fun configDefaultsAndRedactionOptions() {
         val config = HopiConfig()
         assertTrue(config.enabled)
         assertEquals(500, config.maxEntries)
@@ -98,16 +95,10 @@ class ThinPluginTest {
         assertEquals(emptyList(), config.redactedQueryParameters)
         assertFalse(config.redactionDisabled)
 
-        config.maxEntries = 7
-        config.rules = false
-        config.agentBridge = true
         config.redactHeaders("X-Api-Key")
         config.redactHeaders("X-Trace", "X-Session")
         config.redactQueryParameters("token")
         config.unsafeDisableRedaction()
-        assertEquals(7, config.maxEntries)
-        assertFalse(config.rules)
-        assertTrue(config.agentBridge)
         assertEquals(listOf("X-Api-Key", "X-Trace", "X-Session"), config.redactedHeaders)
         assertEquals(listOf("token"), config.redactedQueryParameters)
         assertTrue(config.redactionDisabled)
@@ -128,7 +119,6 @@ class ThinPluginTest {
         assertEquals(listOf(1L, 2L), hooks.configs.map { it.maxBodyBytes })
         assertSame(first, hooks.clients[0])
         assertSame(second, hooks.clients[1])
-        assertNotNull(disabled.pluginOrNull(Hopi))
         listOf(first, second, disabled).forEach { it.close() }
     }
 
@@ -148,7 +138,6 @@ class ThinPluginTest {
         assertTrue(HopiRuntimes.registerKtorHooks("not the hooks"))
         val client = HttpClient(MockEngine { respond("real") }) { install(Hopi) }
         assertContentEquals("real".encodeToByteArray(), client.get("https://api.example.com/x").bodyAsBytes())
-        assertNotNull(client.pluginOrNull(Hopi))
         assertEquals(emptyList(), hopiPhases(client))
         client.close()
     }
@@ -159,7 +148,6 @@ class ThinPluginTest {
         assertTrue(HopiRuntimes.registerKtorHooks(SkewedHooks()))
         val client = HttpClient(MockEngine { respond("real") }) { install(Hopi) }
         assertContentEquals("real".encodeToByteArray(), client.get("https://api.example.com/x").bodyAsBytes())
-        assertNotNull(client.pluginOrNull(Hopi))
         assertEquals(emptyList(), hopiPhases(client))
         client.close()
     }

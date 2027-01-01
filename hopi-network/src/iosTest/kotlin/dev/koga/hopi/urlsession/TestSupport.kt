@@ -22,6 +22,7 @@ import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import platform.Foundation.NSData
@@ -72,24 +73,49 @@ internal object Capture {
             "network tool: ${starts.map { "${it.name}=${it.note}" }} (a tool that threw is missing; its notice is in the platform log)"
         }
         started = true
+        BeforeStart.resumeAfterStart()
     }
 }
 
-/** Records for one URL: exactly one is expected; [single] waits for it, then a short grace for a second. */
-internal class Watch(private val url: String) {
+/** Records for one URL. A batch keeps all its listeners active until the last URL has had its grace period. */
+internal class Watch private constructor(private val url: String, private val batched: Boolean) {
+    constructor(url: String) : this(url, batched = false)
+
     private val records = Channel<HttpTransaction>(Channel.UNLIMITED)
     private val remove = Capture.store.addEventListener { event ->
         if (event is TransactionEvent.Completed && event.transaction.url == url) records.trySend(event.transaction)
     }
 
-    fun single(timeoutMs: Long = 15_000, graceMs: Long = 300): HttpTransaction = runBlocking {
-        try {
-            val first = withTimeoutOrNull(timeoutMs) { records.receive() } ?: fail("no record for $url")
-            val second = withTimeoutOrNull(graceMs) { records.receive() }
-            assertEquals(null, second, "a second record for $url")
-            first
+    private fun first(): HttpTransaction = runBlocking {
+        withTimeoutOrNull(15_000) { records.receive() } ?: fail("no record for $url")
+    }
+
+    fun single(): HttpTransaction {
+        if (batched) return first()
+        return try {
+            first().also { checkDuplicates(listOf(this)) }
         } finally {
             remove()
+        }
+    }
+
+    companion object {
+        /** Each call to single() still waits for its own record. Only the duplicate check is shared. */
+        fun batch(block: ((String) -> Watch) -> Unit) {
+            val watches = mutableListOf<Watch>()
+            try {
+                block { url -> Watch(url, batched = true).also { watches += it } }
+                checkDuplicates(watches)
+            } finally {
+                watches.forEach { it.remove() }
+            }
+        }
+
+        private fun checkDuplicates(watches: List<Watch>) {
+            runBlocking { delay(300) }
+            for (watch in watches) {
+                assertTrue(watch.records.tryReceive().isFailure, "a second record for ${watch.url}")
+            }
         }
     }
 

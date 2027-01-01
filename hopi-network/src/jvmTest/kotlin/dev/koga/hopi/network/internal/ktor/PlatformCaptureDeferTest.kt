@@ -26,7 +26,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -46,7 +45,7 @@ class PlatformCaptureDeferTest {
 
     @Test
     fun anUncoveredEngineIsRecordedAsKtor() = runBlocking<Unit> {
-        TestStore().use { t ->
+        TestStore(threaded = true).use { t ->
             val client = mockClient(t.store) { respond("ok", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "text/plain")) }
             client.get("https://api.example.com/plain").bodyAsText()
             assertEquals(TransactionSource.KTOR, t.awaitTerminal().single().source)
@@ -55,7 +54,7 @@ class PlatformCaptureDeferTest {
 
     @Test
     fun aCoveredEngineIsLeftToThePlatformRecorderAndTheCallIsUnchanged() = runBlocking<Unit> {
-        TestStore().use { t ->
+        TestStore(threaded = true).use { t ->
             val sent = mutableListOf<ByteArray>()
             val payload = asciiBytes(300_000)
             val client = mockClient(t.store) { request ->
@@ -68,7 +67,7 @@ class PlatformCaptureDeferTest {
             val body = "request body".encodeToByteArray()
             assertContentEquals(payload, client.post("https://api.example.com/covered") { setBody(body) }.bodyAsBytes())
             assertContentEquals(body, sent.single())
-            delay(200)
+            assertTrue(t.store.awaitApplied(10_000), "the store did not drain")
             assertEquals(emptyList(), t.store.transactions.value, "the plugin recorded a covered request")
             // Another engine stays the plugin's.
             PlatformCapture.resetForTests()
@@ -79,7 +78,7 @@ class PlatformCaptureDeferTest {
 
     @Test
     fun aRequestWithItsOwnAcceptEncodingIsRecordedHereAndMarkedForARecorderThatHonorsTheMarker() = runBlocking<Unit> {
-        TestStore().use { t ->
+        TestStore(threaded = true).use { t ->
             val markers = mutableListOf<String?>()
             val client = mockClient(t.store) { request ->
                 markers += request.headers[PlatformCapture.PASS_THROUGH_HEADER]
@@ -89,7 +88,7 @@ class PlatformCaptureDeferTest {
             PlatformCapture.coverWithPassThrough(mockEngine)
             assertTrue(PlatformCapture.honorsPassThrough(client.engine::class.qualifiedName))
             client.get("https://api.example.com/decoded").bodyAsText()
-            delay(200)
+            assertTrue(t.store.awaitApplied(10_000), "the store did not drain")
             assertEquals(emptyList(), t.store.transactions.value, "no Accept-Encoding: the platform's record")
             assertEquals(listOf<String?>(null), markers)
 
@@ -105,7 +104,7 @@ class PlatformCaptureDeferTest {
 
     @Test
     fun aRecorderWithoutTheMarkerKeepsEveryRequestOfItsEngine() = runBlocking<Unit> {
-        TestStore().use { t ->
+        TestStore(threaded = true).use { t ->
             val markers = mutableListOf<String?>()
             val client = mockClient(t.store) { request ->
                 markers += request.headers[PlatformCapture.PASS_THROUGH_HEADER]
@@ -116,7 +115,7 @@ class PlatformCaptureDeferTest {
             // would remove a marker from the wire.
             PlatformCapture.cover(mockEngine)
             client.get("https://api.example.com/encoded") { header(HttpHeaders.AcceptEncoding, "gzip") }.bodyAsText()
-            delay(200)
+            assertTrue(t.store.awaitApplied(10_000), "the store did not drain")
             assertEquals(emptyList(), t.store.transactions.value)
             assertEquals(listOf<String?>(null), markers)
         }
@@ -124,7 +123,7 @@ class PlatformCaptureDeferTest {
 
     @Test
     fun aRequestTheEngineHasWhenItsEngineBecomesCoveredIsWithdrawnNotRecordedTwice() = runBlocking<Unit> {
-        TestStore().use { t ->
+        TestStore(threaded = true).use { t ->
             val events = ConcurrentLinkedQueue<TransactionEvent>()
             t.store.addEventListener { events += it }
             val payload = asciiBytes(100_000)
@@ -137,7 +136,7 @@ class PlatformCaptureDeferTest {
                 respond(ByteReadChannel(payload), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "text/plain"))
             }
             assertContentEquals(payload, client.get("https://api.example.com/in-flight").bodyAsBytes())
-            delay(200)
+            assertTrue(t.store.awaitApplied(10_000), "the store did not drain")
             assertEquals(emptyList(), t.store.transactions.value, "the plugin kept a record the platform recorder may also have")
             assertEquals(emptyList(), events.toList(), "nobody watched: nothing of the withdrawn record went out")
 
@@ -148,7 +147,7 @@ class PlatformCaptureDeferTest {
                 throw IOException("connection reset")
             }
             assertFailsWith<Throwable> { failing.get("https://api.example.com/reset") }
-            delay(200)
+            assertTrue(t.store.awaitApplied(10_000), "the store did not drain")
             assertEquals(emptyList(), t.store.transactions.value)
 
             // The next request of an engine still not covered is the plugin's, as before.
@@ -160,7 +159,7 @@ class PlatformCaptureDeferTest {
 
     @Test
     fun aWithdrawnRequestAViewerShowedPendingEndsThereWithTheReason() = runBlocking<Unit> {
-        TestStore().use { t ->
+        TestStore(threaded = true).use { t ->
             t.store.attachViewer()
             val ends = Channel<HttpTransaction>(Channel.UNLIMITED)
             t.store.addEventListener { if (it is TransactionEvent.Completed) ends.trySend(it.transaction) }
@@ -175,7 +174,7 @@ class PlatformCaptureDeferTest {
             assertEquals(TransactionState.Failed, end.state)
             assertEquals(WITHDRAWN, end.error)
             assertEquals(TransactionSource.KTOR, end.source)
-            delay(200)
+            assertTrue(t.store.awaitApplied(10_000), "the store did not drain")
             assertEquals(emptyList(), t.store.transactions.value, "the withdrawn record is not kept")
             assertTrue(ends.tryReceive().isFailure, "one end only")
         }

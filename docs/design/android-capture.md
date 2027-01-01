@@ -1024,8 +1024,9 @@ Built as designed, with the deviations below; each has its reason. Files: `gradl
   plugin then shares AGP's classloader, as in a real build. Dependencies come from the developer's
   cache read-only (`GRADLE_RO_DEP_CACHE`; AGP 9.4.0 and its dependencies resolved from it), with
   network as the fallback (the first run downloaded 58 MB of Kotlin build tools into the TestKit
-  directory; an offline run is untested); the TestKit directory is the plugin's `build/testkit`, and its daemons
-  are stopped after each test by the pids their logs name (`ProcessHandle.destroy`), so no
+  directory; an offline run is untested); the TestKit directory is the plugin's `build/testkit`, and the fixtures
+  reuse their daemon across fresh projects. After the class finishes, only Gradle daemons
+  identified by new logs under `test-kit-daemon` are stopped (`ProcessHandle.destroy`), so no
   `--stop` can reach the developer's daemon. The fixture's `hopi-android`/`hopi-android-noop` are
   Java stand-ins with the runtime's class names (the plugin prefers a project of that name to the
   coordinates); the real runtime is covered by its own tests and the sample. A third fixture app

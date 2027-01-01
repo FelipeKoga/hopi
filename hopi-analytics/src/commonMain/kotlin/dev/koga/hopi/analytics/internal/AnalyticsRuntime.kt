@@ -11,18 +11,19 @@ import dev.koga.hopi.core.perf.perfWallClockMs
  * which redacts and stores it. Never throws to the app; a full queue counts the event as dropped.
  *
  * The provider-free `track` calls and `HopiAnalytics.destination` use [DispatchProjection].
- * Only the requested scalars are kept, credentials ([credentialKeys] and the
+ * Only the requested scalars are kept, credentials (the configured keys and the
  * defaults) are masked before anything is copied, even after `unsafeDisableRedaction()`, and the
  * event is never written to the summary log.
  */
 @HopiInternalApi
-public class AnalyticsRuntime(
+public class AnalyticsRuntime internal constructor(
     private val pipeline: AnalyticsPipeline,
-    credentialKeys: Collection<String>,
+    private val projection: DispatchProjection,
 ) : HopiAnalyticsRuntime {
-    public constructor(pipeline: AnalyticsPipeline) : this(pipeline, emptyList())
+    public constructor(pipeline: AnalyticsPipeline, credentialKeys: Collection<String>) :
+        this(pipeline, DispatchProjection(credentialKeys))
 
-    private val projection = DispatchProjection(credentialKeys)
+    public constructor(pipeline: AnalyticsPipeline) : this(pipeline, emptyList())
 
     override fun track(provider: String, name: String, params: Map<String, Any?>, extras: Map<String, Any?>) {
         try {

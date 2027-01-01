@@ -1,5 +1,7 @@
 package dev.koga.hopi.core.perf
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -7,9 +9,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The watchdog on a real thread and clock: a stall over the threshold is one hang with the
- * "main" thread's stack, a short one none, and an idle main thread leaves the watchdog asleep
- * with no timer (no wake at all).
+ * The watchdog on a real thread and clock. HangDetectorTest covers the threshold boundary
+ * with a controlled clock. Here the real waiter must park, wake and capture the main stack.
  */
 class HangWatchdogTest {
     private val busy = BusyState()
@@ -36,51 +37,38 @@ class HangWatchdogTest {
         watchdogThread.join(2_000)
     }
 
-    private fun unit(ms: Long) {
-        busy.begin(platform.nowMs())
-        stall(ms)
-        busy.end(platform.nowMs())
+    private fun stall() {
+        // Keep this named frame on the main stack through all three real samples. A late
+        // wake can legitimately reset the detector's clock when it detects a process freeze.
+        waitFor("three watchdog samples") { data.hangs.since(0).singleOrNull()?.stacks?.size == 3 }
     }
-
-    private fun stall(ms: Long) = Thread.sleep(ms)
 
     @Test
     fun aStallOverTheThresholdIsOneHangWithTheMainStack() {
         main = Thread.currentThread()
-        // A 50 ms unit that really ran under the 150 ms threshold: Thread.sleep overshoots on a
-        // contended runner, so a try that took 100 ms or more is retried and its hangs not counted.
-        // Twelve tries, not five: a loaded CI runner can overshoot several in a row, and the
-        // check still needs one clean try, so a real hang on every try would still fail.
-        var prior: Int
-        var took: Long
-        var tries = 0
-        do {
-            prior = data.hangs.count
-            val start = platform.nowMs()
-            unit(50)
-            took = platform.nowMs() - start
-            Thread.sleep(400)
-        } while (took >= 100 && ++tries < 12)
-        assertTrue(took < 100, "no 50 ms unit ran under 100 ms in 12 tries")
-        assertEquals(prior, data.hangs.count, "50 ms is no hang")
-        // Idle long enough for the one doze: the watchdog sleeps with no timer.
-        val deadline = System.nanoTime() + 2_000_000_000
-        while (!busy.signal.sleeping && System.nanoTime() < deadline) Thread.sleep(5)
-        assertTrue(busy.signal.sleeping)
+        waitFor("the initial untimed sleep") { busy.signal.sleeping }
         val wakes = busy.signal.wakeups
         Thread.sleep(300)
         assertEquals(wakes, busy.signal.wakeups, "an idle main thread wakes nothing")
+        assertEquals(0, data.hangs.count)
 
-        // Samples are due 150, 300 and 600 ms into the unit: the stall leaves the last one 400 ms
-        // of slack, since a loaded runner can wake the watchdog late.
-        unit(1_000)
-        val end = System.nanoTime() + 2_000_000_000
-        while ((data.hangs.since(0).drop(prior).singleOrNull()?.ended != true) && System.nanoTime() < end) Thread.sleep(5)
-        val hang = data.hangs.since(0).drop(prior).single()
-        assertTrue(hang.ended)
-        assertTrue(hang.durationMs in 950..2_000, "${hang.durationMs}")
+        val begun = platform.nowMs()
+        busy.begin(begun)
+        stall()
+        busy.end(platform.nowMs())
+        waitFor("the hang to end") { data.hangs.since(0).singleOrNull()?.ended == true }
+        val hang = data.hangs.since(0).single()
+        assertTrue(hang.durationMs in 600..(platform.nowMs() - begun), "$hang")
         assertEquals(3, hang.stacks.size, "stacks at 150, 300 and 600 ms")
         assertTrue(hang.stacks.all { stack -> stack.any { "stall" in it } }, hang.stacks.toString())
+    }
+}
+
+private fun waitFor(description: String, ready: () -> Boolean) {
+    val start = System.nanoTime()
+    while (!ready()) {
+        assertTrue(System.nanoTime() - start < 10_000_000_000L, "timed out waiting for $description")
+        Thread.sleep(5)
     }
 }
 
@@ -108,7 +96,14 @@ class LeasedHangWatchdogTest {
         override fun fire() = Unit
     }
     private val detector = HangDetector(busy, platform, data, thresholdMs = 150)
-    private val watchdog = HangWatchdog(busy, detector, platform::nowMs, lease)
+    private val parked = CountDownLatch(1)
+    private val leasedBusy = object : MainBusy by busy {
+        override fun doze(nanos: Long) {
+            if (nanos == lease.msUntilDue() * 1_000_000) parked.countDown()
+            busy.doze(nanos)
+        }
+    }
+    private val watchdog = HangWatchdog(leasedBusy, detector, platform::nowMs, lease)
     private val watchdogThread = thread(name = "hopi-perf-hang") { watchdog.run() }
 
     @AfterTest
@@ -119,23 +114,15 @@ class LeasedHangWatchdogTest {
 
     @Test
     fun aHangUnderALeaseIsDetectedAfterAnIdleStretch() {
-        busy.begin(platform.nowMs())
-        busy.end(platform.nowMs())
-        // Idle past the deadline and any doze: the watchdog is in its lease-bounded sleep, parked.
-        Thread.sleep(600)
-        assertTrue(busy.signal.dozing, "the watchdog sleeps, bounded by the lease")
-
+        // Distinguish the 600 s lease wait from the initial 150 ms idle doze.
+        assertTrue(parked.await(10, TimeUnit.SECONDS), "no lease-bounded sleep")
+        waitFor("the watchdog to park") { busy.signal.dozing }
         val begun = platform.nowMs()
         busy.begin(begun)
-        // Detected while the unit still runs; a loaded runner can be late to it, so wait for it.
-        val detectBy = System.nanoTime() + 2_000_000_000
-        while (data.hangs.count == 0 && System.nanoTime() < detectBy) Thread.sleep(5)
-        assertTrue(data.hangs.count == 1, "a running unit under a lease was not detected")
-        Thread.sleep((begun + 500 - platform.nowMs()).coerceAtLeast(0))
+        waitFor("detection during the running unit") { data.hangs.count == 1 }
         busy.end(platform.nowMs())
-        val end = System.nanoTime() + 2_000_000_000
-        while (data.hangs.since(0).single().ended.not() && System.nanoTime() < end) Thread.sleep(5)
+        waitFor("the leased hang to end") { data.hangs.since(0).singleOrNull()?.ended == true }
         val hang = data.hangs.since(0).single()
-        assertTrue(hang.ended && hang.durationMs in 450..3_000, "$hang")
+        assertTrue(hang.durationMs in 150..(platform.nowMs() - begun), "$hang")
     }
 }

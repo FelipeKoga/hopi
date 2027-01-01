@@ -2,6 +2,7 @@ package dev.koga.hopi.core.rules
 
 import dev.koga.hopi.core.json.parseJsonTree
 import dev.koga.hopi.core.model.HttpTransaction
+import java.lang.management.ManagementFactory
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -74,41 +75,42 @@ class RuleMatchVectorsTest {
         // Classic backtracking blow-ups: many stars against a long input that almost matches.
         // Each ends in a star, so the literal suffix check cannot reject the input up front.
         //
-        // No absolute time limit: it measured the machine's load as much as the matcher. Instead
-        // the same pattern runs on an input 8x longer. Linear matching costs about 8x as much,
-        // quadratic about 64x, so a ratio under 24 (the geometric middle, ~22.6) separates them.
-        // Each size takes the fastest of several alternating rounds after a warm-up, so a pause from load or
-        // the JIT inflates neither side for good; the ratio then depends on the algorithm alone.
+        // Time this thread so preemption on a busy CI runner does not look like backtracking.
+        // Keep the wall clock fallback for JVMs without thread CPU accounting.
+        val threads = ManagementFactory.getThreadMXBean()
+        val now = if (threads.isCurrentThreadCpuTimeSupported && threads.isThreadCpuTimeEnabled) {
+            { threads.currentThreadCpuTime }
+        } else {
+            System::nanoTime
+        }
+        // An 8x larger input should cost about 8x for linear matching and 64x for quadratic.
+        // Keep the 24x bound and stop measuring each pattern as soon as it passes.
         val patterns = listOf("/*a*a*a*a*a*a*a*a*a*a*a*a*b*", "**a**a**a**a**a**a**a**a**b**", "/" + "*a".repeat(60) + "*b*", "/" + "**a".repeat(80) + "**b**")
         val small = "/" + "a".repeat(1_000)
         val large = "/" + "a".repeat(8_000)
         for (pattern in patterns) {
             val glob = Glob.compile(pattern, Glob.Mode.PATH)
             repeat(200) { assertEquals(false, glob.matches(small)) }
-            // A quadratic matcher is over 24 on every attempt; linear only on one whose every
-            // round was slowed by load. So up to three attempts, passing when any one is under 24.
-            val attempts = (1..3).map {
+            val ratios = mutableListOf<Double>()
+            for (attempt in 1..3) {
                 var smallNanos = Long.MAX_VALUE
                 var largeNanos = Long.MAX_VALUE
-                // Alternate the sizes so a load burst that hits one of them cannot skew the ratio.
                 repeat(9) {
-                    smallNanos = minOf(smallNanos, round(glob, small))
-                    largeNanos = minOf(largeNanos, round(glob, large))
+                    smallNanos = minOf(smallNanos, round(glob, small, now))
+                    largeNanos = minOf(largeNanos, round(glob, large, now))
                 }
-                Triple(largeNanos.toDouble() / smallNanos, smallNanos, largeNanos)
+                val ratio = largeNanos.toDouble() / smallNanos
+                ratios += ratio
+                if (ratio < 24.0) break
             }
-            assertTrue(
-                attempts.any { it.first < 24.0 },
-                "'$pattern': 8x the input cost " + attempts.joinToString { "%.1fx (%d ns, %d ns)".format(it.first, it.second, it.third) } + " in three attempts",
-            )
+            assertTrue(ratios.last() < 24.0, "'$pattern': 8x the input cost $ratios times as much")
         }
     }
 
-    /** The time of one round of 50 matches of [input], in nanoseconds. */
-    private fun round(glob: Glob, input: String): Long {
-        val started = System.nanoTime()
+    private fun round(glob: Glob, input: String, now: () -> Long): Long {
+        val started = now()
         repeat(50) { assertEquals(false, glob.matches(input)) }
-        return System.nanoTime() - started
+        return now() - started
     }
 
     /** Pattern semantics by exhaustive recursion: `**` any run, `*` (path) any run without `/`. */
